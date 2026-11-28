@@ -16,6 +16,7 @@ pub struct Language {
 pub const ENGLISH: Language = Language { tag: "en", name: "ENGLISH" };
 pub const CHINESE: Language = Language { tag: "zh-CN", name: "简体中文" };
 pub const CHINESE_TRADITIONAL: Language = Language { tag: "zh-TW", name: "繁體中文" };
+pub const JAPANESE: Language = Language { tag: "ja", name: "日本語" };
 pub const FRENCH: Language = Language { tag: "fr", name: "FRANÇAIS" };
 pub const GERMAN: Language = Language { tag: "de", name: "DEUTSCH" };
 pub const SPANISH: Language = Language { tag: "es", name: "ESPAÑOL" };
@@ -27,8 +28,22 @@ pub const RUSSIAN: Language = Language { tag: "ru", name: "РУССКИЙ" };
 pub const UKRAINIAN: Language = Language { tag: "uk", name: "УКРАЇНСЬКА" };
 pub const THAI: Language = Language { tag: "th", name: "ไทย" };
 
-pub const LANGUAGES: &[Language] =
-    &[ENGLISH, CHINESE, CHINESE_TRADITIONAL, FRENCH, GERMAN, SPANISH, ITALIAN, PORTUGUESE, POLISH, TURKISH, RUSSIAN, UKRAINIAN, THAI];
+pub const LANGUAGES: &[Language] = &[
+    ENGLISH,
+    CHINESE,
+    CHINESE_TRADITIONAL,
+    JAPANESE,
+    FRENCH,
+    GERMAN,
+    SPANISH,
+    ITALIAN,
+    PORTUGUESE,
+    POLISH,
+    TURKISH,
+    RUSSIAN,
+    UKRAINIAN,
+    THAI,
+];
 
 impl Language {
     /// Written in Cyrillic: the UI's Latin font has no letters for it.
@@ -36,9 +51,9 @@ impl Language {
         matches!(self.tag, "ru" | "uk")
     }
 
-    /// Written in han: the UI's Latin font has none of the characters.
+    /// Uses Han characters, which the UI's Latin font lacks.
     pub fn is_cjk(&self) -> bool {
-        matches!(self.tag, "zh-CN" | "zh-TW")
+        matches!(self.tag, "zh-CN" | "zh-TW" | "ja")
     }
 
     pub fn find(tag: &str) -> Option<Self> {

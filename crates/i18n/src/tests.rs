@@ -62,6 +62,9 @@ fn a_system_tag_matches_ours_by_language() {
     assert_eq!(closest("zh-Hant-TW"), Some(CHINESE_TRADITIONAL));
     assert_eq!(closest("zh-HK"), Some(CHINESE_TRADITIONAL));
     assert_eq!(closest("zh-MO"), Some(CHINESE_TRADITIONAL));
+    assert_eq!(closest("ja-JP"), Some(JAPANESE));
+    assert_eq!(closest("JA_jp"), Some(JAPANESE));
+    assert_eq!(Language::find("ja"), Some(JAPANESE));
     assert_eq!(closest("fr-CA"), Some(FRENCH));
     assert_eq!(closest("de-AT"), Some(GERMAN));
     assert_eq!(closest("es-MX"), Some(SPANISH));
@@ -76,11 +79,11 @@ fn a_system_tag_matches_ours_by_language() {
 }
 
 #[test]
-fn only_the_cyrillic_languages_need_another_font() {
+fn the_languages_that_need_cyrillic_and_cjk_fonts() {
     let cyrillic: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cyrillic()).map(|language| language.tag).collect();
     assert_eq!(cyrillic, ["ru", "uk"]);
     let cjk: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cjk()).map(|language| language.tag).collect();
-    assert_eq!(cjk, ["zh-CN", "zh-TW"]);
+    assert_eq!(cjk, ["zh-CN", "zh-TW", "ja"]);
 }
 
 #[test]

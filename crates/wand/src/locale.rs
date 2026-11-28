@@ -34,6 +34,7 @@ mod tests {
         assert_eq!(served("fr"), "fr-FR");
         assert_eq!(served("fr-CA"), "fr-FR");
         assert_eq!(served("zh-Hans"), "zh-CN");
+        assert_eq!(served("ja"), "ja-JP");
         assert_eq!(served("EN"), "en-US");
         assert_eq!(served("xx"), "en-US");
         assert_eq!(served("pt-PT"), "pt-BR");
