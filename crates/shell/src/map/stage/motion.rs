@@ -65,7 +65,7 @@ impl Stage {
         let part = 1. - (-seconds / WALK).exp();
         let (dx, dy) = (target.at.x - shown.at.x, target.at.y - shown.at.y);
         let length = dx.hypot(dy);
-        shown.at = if length < NEAR || length >= JUMP { target.at } else { Point { x: shown.at.x + dx * part, y: shown.at.y + dy * part } };
+        shown.at = if !(NEAR..JUMP).contains(&length) { target.at } else { Point { x: shown.at.x + dx * part, y: shown.at.y + dy * part } };
         shown.bearing = match (shown.bearing, target.bearing) {
             (Some(from), Some(to)) if arc(from.angle, to.angle).abs() >= TILT => {
                 Some(Bearing { angle: from.angle + arc(from.angle, to.angle) * part, ..to })
