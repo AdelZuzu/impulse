@@ -82,6 +82,8 @@ fn a_system_tag_matches_ours_by_language_then_script() {
     assert_eq!(tag("pt-PT"), Some("pt-BR"));
     assert_eq!(tag("uk-UA"), Some("uk"));
     assert_eq!(tag("zh-Hans-CN"), Some("zh-CN"));
+    assert_eq!(tag("ja-JP"), Some("ja"));
+    assert_eq!(tag("JA_jp"), Some("ja"));
     assert_eq!(tag("xx-YY"), None);
 }
 
@@ -94,6 +96,8 @@ fn every_shipped_language_has_its_file_and_english_comes_first() {
     }
     let cyrillic: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cyrillic()).map(|language| language.tag).collect();
     assert_eq!(cyrillic, ["ru", "uk"]);
+    let cjk: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cjk()).map(|language| language.tag).collect();
+    assert_eq!(cjk, ["zh-CN", "ja"]);
 }
 
 #[test]

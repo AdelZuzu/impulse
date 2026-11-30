@@ -16,6 +16,14 @@
     "fallbacks": ["Microsoft YaHei UI"]
   },
   {
+    "tag": "ja",
+    "name": "日本語",
+    "script": "cjk",
+    "match": ["ja"],
+    "fonts": ["Yu Gothic UI", "Meiryo"],
+    "fallbacks": ["Yu Gothic UI", "Meiryo", "Chakra Petch"]
+  },
+  {
     "tag": "fr",
     "name": "Français",
     "script": "latin",
