@@ -34,6 +34,12 @@
     html {
         @apply font-sans;
     }
+
+    html:lang(ja) {
+        font-family:
+            "Yu Gothic UI", "Hiragino Sans", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", system-ui,
+            sans-serif;
+    }
 }
 
 @layer utilities {

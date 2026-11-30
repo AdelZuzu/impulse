@@ -1,0 +1,523 @@
+## Shared
+
+off = OFF
+on = ON
+# A number's marks: between thousands, before decimals.
+number-group = ,
+number-decimal = .
+
+## Tray: Windows menu words
+
+tray-open = Impulseを開く
+tray-stop = トレーナーを停止
+tray-overlay = オーバーレイ
+tray-quit = 終了
+
+## Failures: a kind's words fit after "It could not be loaded:"
+
+failure-offline = ネットワークに接続されていません
+failure-signed-out = ログインしていません
+failure-not-found = 見つかりません
+failure-unsupported = まだサポートされていません
+failure-setup-needed = 必要な設定がありません。設定の「アプリ」を確認してください
+failure-game-not-found = ゲームが見つかりませんでした
+failure-launch-failed = ランチャーがゲームを起動できませんでした。詳細はログを確認してください
+failure-not-started = 制限時間内にゲームが起動しませんでした。ランチャーを確認してから再試行してください
+failure-not-running = 制限時間内にゲームが起動しませんでした。手動で起動してから再試行してください
+failure-external-launch = このトレーナーは手動で起動したゲームでのみ動作します。ゲームを起動してから「起動 + アタッチ」を押してください
+failure-game-exited = トレーナーが読み込まれる前にゲームが終了しました
+failure-refused = 拒否されました
+failure-elevation = ゲームが管理者権限で実行されています。アタッチするには確認ダイアログで許可してください
+failure-protected = ゲームの保護機能によってトレーナーがブロックされています
+failure-needs-64 = このトレーナーにはゲームの64ビット版が必要です。64ビット版を起動してください
+failure-needs-32 = このトレーナーにはゲームの32ビット版が必要です。32ビット版を起動してください
+failure-load-failed = トレーナーをゲームに読み込めませんでした。詳細はログを確認してください
+failure-trainer-failed = ゲーム内でトレーナーを起動できませんでした。詳細はログを確認してください
+failure-restart = ゲームはすでに実行されています。ゲームを終了してから、ここで起動してください
+failure-internal = 問題が発生しました。詳細はログを確認してください
+failure-place = { $why }：設定の「アプリ」を確認してください
+
+## Page
+
+catalog-failed-tag = [ カタログなし ]
+catalog-failed = ゲームカタログを利用できません
+catalog-failed-body = ダウンロードできませんでした：{ $why }。Impulseは次回起動時に再試行します。
+library-filter = フィルター
+picker-filter = ゲーム名
+page-search = { $trainers } 件のトレーナーを検索
+page-search-none = トレーナーを検索
+page-search-key = CTRL K
+page-add-game = ゲームを追加
+page-get-on = { $store } で入手
+page-add-manually = ゲームを手動で追加…
+page-signed-out = 未ログイン
+page-elevated = 管理者権限で実行中：管理者権限で実行されているゲームに確認なしでアタッチできます
+page-overlay = オーバーレイ
+page-star = お気に入り
+page-folder = ゲームのフォルダを開く
+page-launcher = { $launcher } で開く
+page-source = ゲームのオプション
+page-overlay-default = オーバーレイ：設定に従う
+page-overlay-in-game = オーバーレイ：ゲーム内
+page-overlay-over = オーバーレイ：ゲーム画面上
+page-custom = カスタム
+page-live = 実行中
+page-active = { $active }/{ $total } 有効
+page-idle = 待機中
+page-log = ログ
+page-binding = キーを押してください · ESC キャンセル · BKSP デフォルトに戻す
+page-binding-unbind = キーを押してください · ESC キャンセル · BKSP デフォルトに戻す · DEL 割り当て解除
+page-hotkeys-on = ホットキー ON
+page-hotkeys-off = ホットキー OFF
+disclaimer-title = ご利用の前に
+disclaimer-body = Impulseは、お使いの{ $sources }のアカウントとインストール済みのアプリを利用する非公式クライアントです。このPCに保存されているアプリのログインセッションを利用してログインし、そのフォルダ内のファイルを使用して、ゲームやトレーナーの情報をサービスに代わりにリクエストします。パスワードを要求することはなく、これらのリクエストを除き、アカウントデータはこのPC内に保持されます。Impulseはサービスの運営元とは無関係であり、公認もされていません。オンラインゲームでトレーナーを使用するとアカウントが停止される可能性があります。自己責任で使用してください。
+disclaimer-accept = 同意する
+disclaimer-exit = 終了
+signed-out-title = ログイン失敗
+signed-out-body = Impulseは{ $sources }にログインできませんでした。このPCにアプリがインストールされ、ログイン済みであることと、インターネットに接続されていることを確認してから再試行してください。ログインに成功するまでトレーナーを読み込めません。
+signed-out-retry = 再試行
+signed-out-why = 理由：{ $why }
+signed-out-trying = ログイン中…
+signed-out-close = 閉じる
+
+## Library
+
+library-favorites = お気に入り
+library-games = ゲーム
+library-no-match = 一致するゲームがありません
+library-add = + 追加
+library-live = 実行中
+library-scanning-tag = [ スキャン中 ]
+library-scanning = インストール済みのゲームを検索中
+library-scanning-body = ゲームカタログとランチャーの情報を読み込んでいます。
+library-empty-tag = [ ゲームなし ]
+library-empty = インストール済みのゲームが見つかりませんでした
+library-empty-body = ImpulseはSteam、Epic、GOG、Ubisoft、Xbox、Rockstar、EAから、対応するトレーナーがあるゲームを探します。
+library-source-exe = EXE  { $file }
+library-source-add = + .EXEを追加
+library-source-change = .EXEを変更
+library-source-remove = .EXEの登録解除
+library-source-trainer = トレーナーを変更…
+library-source-own-trainer = 元のトレーナーに戻す
+
+## Picker
+
+picker-title = ゲームを追加
+picker-owned = 複数のゲームが一致しました：該当するゲームを選択してください
+picker-unowned = カタログに一致するゲームがありません：名前で検索してください
+picker-in-library = { $store }  ライブラリ内
+picker-prompt = ゲームの.exeを選択
+picker-trainer-title = トレーナーを選択
+picker-trainer = 同じゲームの別ストア版を優先し、その後は名前順に表示します：異なるビルド用のトレーナーは動作しない場合があります
+picker-in-use = 使用中
+picker-find-title = ゲームを検索
+picker-find = すべてのトレーナーを名前で検索 · ↑ ↓ で選択、ENTERで開く
+
+## Cheats
+
+cheats-failed-tag = [ データなし ]
+cheats-failed = チート項目の一覧がダウンロードされていません
+cheats-failed-body = ダウンロードできませんでした：{ $why }。ゲームを開くとImpulseが再試行します。
+cheats-filter = チート項目を絞り込み
+cheats-pinned = 固定済み
+cheats-kept = 初回ダウンロード後はディスクに保存されます。
+cheats-notes = プレイ前にお読みください
+cheats-no-trainer-tag = [ トレーナーなし ]
+cheats-no-trainer = { $game } のトレーナーはまだありません
+cheats-no-trainer-body = このゲームのトレーナーはまだありません。公開され次第、Impulseのライブラリに表示されます。
+cheats-other-store = このストア版のトレーナーはまだありませんが、{ $store } 版にはあります。ストアによってビルドが異なるため、動作しない場合があります。
+cheats-use-trainer = { $store } 版のトレーナーを使用
+cheats-other-trainer = 別のトレーナー…
+cheats-not-installed = 未インストール · チート項目を使用するにはゲームを追加してください
+cheats-loading-tag = [ 読み込み中 ]
+cheats-loading = チート項目の一覧を読み込み中
+cheats-shown = { $shown } 件のチート項目
+cheats-no-match = 条件に一致するチート項目がありません
+cheats-updated = ゲームが更新されました
+cheats-updated-body = このビルドはトレーナーが対応しているものより新しいため、トレーナーが更新されるまでチート項目が動作しない場合があります。
+cheats-set = 設定
+cheats-set-done = OK
+cheats-execute = 適用
+cheats-execute-done = 適用済み
+cheats-save = 保存
+cheats-saved = 保存済み { $saved }
+cheats-save-tip = ゲームの終了時に有効だったチート項目を、次回起動時に再び有効にします。
+cheats-reset = リセット
+cheats-no-collections = コレクションなし
+cheats-collect-tip = 現在有効になっているチート項目をコレクションとして保存します。
+cheats-edit = 編集
+cheats-delete = 削除
+cheats-name-field = 名前
+cheats-cancel = キャンセル
+cheats-name = 名前
+cheats-icon = アイコン
+cheats-collection-mods = { $mods } 件のチート項目
+cheats-edit-collection = コレクションを編集
+cheats-new-collection = 新しいコレクション
+
+## Hotkeys
+
+hotkeys-press-keys = キーを押してください
+hotkeys-off = OFF
+hotkeys-in-game = ゲーム内
+hotkeys-global = グローバル
+hotkeys-enabled = ホットキー
+hotkeys-enabled-hint = ゲーム実行中のトレーナーのホットキー
+hotkeys-works-in = 有効範囲
+hotkeys-works-in-hint = ゲーム内：ゲームが最前面にある場合のみ有効
+hotkeys-bind-hint = ESC キャンセル · BKSP デフォルトに戻す · DEL 割り当て解除
+hotkeys-clash = { $keys } は { $name } で使用されています
+hotkeys-clash-overlay = { $keys } はオーバーレイ用に予約されています
+hotkeys-keep = 重複を許可
+hotkeys-rebind = 再割り当て
+hotkeys-shared-tip = 別のチート項目にもこのホットキーが割り当てられています：両方が作動します
+
+## Trainer
+
+trainer-none = トレーナーなし
+trainer-mods = { $count } 件のチート項目
+trainer-from = { $store } 版トレーナー
+trainer-version = V{ $version }
+trainer-version-unknown = バージョン不明
+trainer-not-installed = 未インストール
+trainer-update-pending = 更新待ち
+trainer-sessions = { $count ->
+    *[other] { $count } セッション
+}
+trainer-played-min = { $count } 分プレイ
+trainer-played-hours = { $hours } 時間プレイ
+
+## Run
+
+run-no-cheats = チート項目の一覧が読み込まれていません
+run-preparing = トレーナーを準備中
+run-launching = ゲームを起動中
+run-waiting = ゲームの起動待ち
+run-attaching = トレーナーを読み込み中
+run-stopping = トレーナーを停止中
+run-stop = 停止
+run-launch = 起動 + アタッチ
+run-enter = ENTER
+run-session = セッション
+run-last-session = 前回のセッション
+run-active = 有効
+run-hotkeys = ホットキー
+run-idle = トレーナー待機中 · 起動後に操作可能
+run-unconfirmed-title = ゲームが更新されました
+run-unconfirmed-body = このビルドはトレーナーが対応しているものより新しいため、トレーナーが更新されるまで一部のチート項目が動作しない場合があります。それでもプレイしますか？
+run-unconfirmed-skip = 常にプレイ
+run-ask-cancel = キャンセル
+run-unconfirmed-play = そのままプレイ
+run-unconfirmed-ask = ゲーム更新時に確認
+run-unconfirmed-ask-hint = ゲームのビルドがトレーナーの対応ビルドより新しい場合、起動前に確認します
+run-outside-title = ゲームを手動で起動してください
+run-outside-body = このトレーナーはImpulse以外から起動したゲームにのみアタッチできますが、ゲームが実行されていません。ゲームを起動し、読み込みが完了してから「起動 + アタッチ」を押してください。
+run-outside-start = ゲームを起動
+
+## Map
+
+teleport-failed = テレポート失敗：{ $why }
+map-failed-tag = [ マップなし ]
+map-failed = マップを利用できません
+map-failed-body = 読み込めませんでした：{ $why }。
+map-title = マップ
+map-none = このゲームのインタラクティブマップはありません
+map-link = マップを関連付ける
+map-unlink = マップの関連付けを解除
+map-link-title = マップを関連付ける
+map-link-caption = このゲームに該当するタイトルを選択してください
+map-link-empty = その名前のタイトルがマップの提供元に見つかりませんでした。
+map-refresh = 更新
+map-loading-tag = [ 読み込み中 ]
+map-loading = マップを読み込み中
+map-loading-body = ピンとタイルは初回読み込み後にディスクに保存されます。
+map-search = 場所、グループ、キーワードを検索
+map-unfinished = マップは作成中です。ピンが不足していたり、位置が変更されたりする場合があります。
+map-found = 発見済み
+map-found-count = 発見済み
+map-mark-found = 発見済みにする
+map-unfound = 未発見のみ
+map-show-all = すべて表示
+map-hide-all = すべて非表示
+map-teleport = テレポート
+map-filter-teleport = テレポートのみ
+map-teleport-here = ここにテレポート
+map-teleport-height = テレポート時の高さ
+map-teleport-height-hint = マップのピンや地点にテレポートする際に加算する高さ（ゲーム内の単位）
+map-pin-position = プレイヤーの現在位置にピンを配置
+map-confirm = 確認
+map-delete = 削除
+map-add-pin = カスタムピンを追加
+map-my-pin = カスタムピン
+map-my-pins = カスタムピン
+map-pin-name = カスタムピン { $number }
+map-name-field = ピンの名前
+map-note-field = メモ
+map-no-pins = マップを右クリックしてピンを追加できます。
+map-regions = エリア
+map-layer-regions = エリア
+map-places = { $places } か所
+map-no-matches = 一致する項目がありません。グループ名や短いキーワードで検索してください。
+map-nearby = 周辺
+map-copy = コピー
+map-copied = コピー済み
+map-hide-group = { $group } をマップ上で非表示
+map-pin-hide = このピンを非表示
+map-pin-unhide = このピンを表示
+map-pin-move = 移動
+map-add-media = メディアを追加
+map-hidden-pins = 非表示のピン
+map-pin-drag = ALT + ドラッグで移動
+map-video = 動画
+map-photo = 写真
+map-layer-labels = 地名
+map-layer-clusters = 近くのピンをまとめる
+map-layer-mini-clusters = ミニマップでもまとめる
+map-layer-rises = 周辺の高低差
+map-axis-x = X
+map-axis-y = Y
+map-axis-z = Z
+
+## Overlay
+
+overlay-dock-mods = チート項目
+overlay-dock-map = マップ
+overlay-dock-session = セッション
+overlay-dock-minimap = ミニマップ
+overlay-minimap-tag = [ ミニマップ ]
+overlay-no-live-map = リアルタイムマップ利用不可
+overlay-no-live-map-hint = マップのあるゲームで、プレイヤーの位置を取得できるトレーナーが実行されている間、プレイヤーの位置に追従します。
+overlay-mode = モード
+overlay-mode-hint = ゲーム内モードでは、対応するゲームの画面内にオーバーレイを描画し、ゲームのフォーカスを維持します
+overlay-mode-over = ゲーム画面上
+overlay-mode-in-game = ゲーム内
+overlay-hotkey = ホットキー
+overlay-hotkey-hint = 他のアプリやチート項目で使用されていない修飾キーと1つのキーの組み合わせ。ゲームが最前面にある間のみ有効
+overlay-minimap-hotkey = ミニマップのホットキー
+overlay-minimap-hotkey-hint = ミニマップの表示・非表示を切り替えます。ゲームが最前面にある間のみ有効
+overlay-zoom-in-hotkey = ミニマップを拡大
+overlay-zoom-in-hotkey-hint = ミニマップを拡大します。ゲームが最前面にある間のみ有効
+overlay-zoom-out-hotkey = ミニマップを縮小
+overlay-zoom-out-hotkey-hint = ミニマップを縮小します。ゲームが最前面にある間のみ有効
+overlay-pin-here-hotkey = 現在位置にピンを追加
+overlay-pin-here-hotkey-hint = 現在位置にゲームのスクリーンショット付きのピンを追加します。ゲームが最前面にある間のみ有効
+overlay-exclusive-title = 排他フルスクリーン
+overlay-exclusive-body = このゲームは排他フルスクリーンで実行されています。オーバーレイが表示されなかったり、ゲームが最小化されたりする場合があります。快適に使用するには、ゲームの画面設定でボーダーレスウィンドウに切り替えてください。
+overlay-exclusive-chip = 排他フルスクリーン：ボーダーレスに切り替えてください
+overlay-exclusive-skip = 今後表示しない
+overlay-exclusive-ok = OK
+overlay-exclusive-ask-hint = 排他フルスクリーンのゲームでオーバーレイを開いたときに確認します
+
+## Settings
+
+settings = 設定
+settings-appearance = 外観
+settings-overlay = オーバーレイ
+settings-hotkeys = ホットキー
+settings-app = アプリ
+settings-resources = リソース
+settings-plugins = プラグイン
+settings-about = アプリ情報
+accent = アクセントカラー
+accent-hint = 実行中の状態を示す色
+accent-lime = ライム
+accent-amber = アンバー
+accent-cyan = シアン
+accent-white = ホワイト
+sidebar = サイドバー
+sidebar-hint = ゲーム一覧の各行の先頭に表示する項目
+sidebar-number = 番号
+sidebar-thumbnail = サムネイル
+panels = パネル
+panels-hint = マップとセッションをチート項目の上または横に表示
+panels-top = 上
+panels-side = 横
+reduce-motion = アニメーションを減らす
+reduce-motion-hint = 実行中表示の点滅や画面遷移のアニメーションを無効にします
+language = 言語
+language-hint = Impulse自体の表示言語
+language-system = システム
+close-to-tray = 閉じるとトレイに格納
+close-to-tray-hint = 閉じるボタンでImpulseを非表示にします。終了するにはトレイアイコンを使用してください
+hide-from-capture = キャプチャに映さない
+hide-from-capture-hint = スクリーンショット、録画、配信にImpulseのウィンドウが映らないようにします
+hide-from-capture-inside = ゲーム内オーバーレイはゲーム画面の一部です。Impulseのウィンドウのみ非表示になり、ゲーム内に描画された内容は非表示になりません
+folder-path = フォルダのパス
+folder-select = フォルダを選択
+settings-sounds = 効果音
+sounds-toggle-on = ON切り替え時
+sounds-toggle-on-hint = チート項目の有効化時に上昇音を再生
+sounds-toggle-off = OFF切り替え時
+sounds-toggle-off-hint = チート項目の無効化時に下降音を再生
+sounds-slider = スライダー
+sounds-slider-hint = 値が1段階変わるごとに音が鳴ります。ドラッグ中は頻繁に鳴ります
+sounds-number = 数値
+sounds-number-hint = 値が変わると音が鳴ります
+sounds-button = ボタン
+sounds-button-hint = ボタン式のチート項目を適用するとクリック音が鳴ります
+sounds-selection = 選択肢
+sounds-selection-hint = 別の選択肢を選ぶと音が鳴ります
+sounds-listen = 試聴
+sounds-choose = 代わりに再生するWAVファイルを選択
+sounds-reset = 内蔵の効果音に戻す
+sounds-refused = WAVファイルではないか、1 MBを超えています
+sounds-prompt = WAVファイルを選択
+
+## Remote
+
+remote = リモート操作パネル
+remote-open = リモート操作パネル：スマートフォンからImpulseを操作
+remote-switch = スマートフォンからのアクセス
+remote-hint = 同じネットワーク上のスマートフォンからImpulseを操作
+remote-address = アドレス
+remote-address-hint = スマートフォンのカメラで読み取ってください。コードは1回限り有効で、5分ごとに更新されます
+remote-failed = 待ち受けに使用できるネットワークアドレスがありません
+remote-devices = デバイス
+remote-devices-hint = ペアリング済みのスマートフォンとブラウザ。ペアリングを解除すると即座にログアウトされます
+remote-no-devices = デバイスなし
+remote-device = デバイス { $number }
+remote-unknown-device = ブラウザ
+remote-revoke = 解除
+remote-trust = 暗号化されていないHTTP通信：同じネットワーク上の誰でも通信内容を閲覧できます。信頼できるネットワークでのみ使用してください。
+remote-tips = スマートフォンが接続できない場合
+remote-tip-network = スマートフォンはこのPCと同じネットワークに接続する必要があります。モバイルデータ通信、ゲストWi-Fi、VPNは使用しないでください。
+remote-tip-firewall = Windowsファイアウォールが確認なしでImpulseをブロックする場合があります。特にパブリックネットワークで発生します。ネットワークをプライベートに変更するか、Windowsセキュリティ > ファイアウォールとネットワーク保護 > ファイアウォールによるアプリケーションの許可 でImpulseを許可してください。
+remote-tip-isolation = 一部のルーターではWi-Fiデバイス間の通信が遮断されています（AP分離またはクライアント分離）。この機能を無効にするか、別のネットワークを使用してください。
+remote-note-changed = 一覧が変更されました。再試行してください。
+remote-note-not-live = 先にゲームを起動してください。
+remote-note-busy = 別のセッションが実行中か、トレーナーの準備ができていません。
+remote-note-nothing-on = 先にチート項目を有効にしてください。
+remote-note-name = 先にコレクション名を入力してください。
+
+## Plugins
+
+plugins-install = インストール
+plugins-install-hint = manifest.jsonを含むフォルダまたは.zipファイル。インストール前にアクセス先を確認して許可します
+plugins-folder = フォルダ
+plugins-zip = ZIP
+plugins-pick-folder = プラグインのフォルダを選択
+plugins-pick-zip = プラグインの.zipファイルを選択
+plugins-none = プラグインがインストールされていません
+plugins-approve-title = { $name } { $version } をインストールしますか？
+plugins-replaces = バージョン { $version } を置き換えます
+plugins-hosts = データ取得先
+plugins-links = リンクを開く先
+plugins-no-hosts = なし
+plugins-new = 新規
+plugins-sandbox = プラグインはサンドボックス内で実行され、これらのホストにのみアクセスできます。信頼できるプラグインだけをインストールしてください。
+plugins-approve = 許可
+plugins-cancel = キャンセル
+plugins-version = バージョン { $version }、使用容量 { $size }
+plugins-remove = アンインストール
+plugins-value = 値
+
+## Resources
+
+media-pictures = 画像
+media-pictures-hint = ゲームのアートワークとピンの画像
+media-tiles = マップタイル
+media-tiles-hint = 開いたマップの地形画像
+media-videos = 動画
+media-videos-hint = ピンの動画
+resources-reading = 容量を確認中…
+resources-in-use = 使用容量
+resources-in-use-hint = ImpulseがこのPCに保存しているすべてのデータ
+resources-clear = 削除
+resources-on-restart = 再起動時
+resources-clears-on-restart = 再起動時に削除
+resources-clear-caches = すべてのキャッシュを削除
+resources-clear-caches-hint = 下記のユーザーデータは保持されます
+resources-clear-all = すべて削除
+resources-limit = メディア容量上限
+resources-limit-hint = 上限を超えると、最も長く使用されていないメディアから削除されます
+resources-limit-500m = 500 MB
+resources-limit-1g = 1 GB
+resources-limit-2g = 2 GB
+resources-limit-5g = 5 GB
+resources-limit-none = 制限なし
+resources-kept = 保持されるデータ
+resources-progress = マップの進捗
+resources-progress-hint = 発見済みのピンとカスタムピン
+resources-hotkeys = ホットキー
+resources-hotkeys-hint = 割り当てたキー
+resources-logs = ログ
+resources-logs-hint = 最大2ファイル。ログ画面で閲覧可能
+resources-bytes = { $size } B
+resources-kilobytes = { $size } KB
+resources-megabytes = { $size } MB
+resources-gigabytes = { $size } GB
+
+## Log
+
+log-title = ログ
+log-error = エラー
+log-warn = 警告
+log-info = 情報
+log-debug = デバッグ
+log-filter = ログを絞り込み
+log-follow = 自動スクロール
+log-copy-all = すべてコピー
+log-copy = { $count } 件をコピー
+log-copied = コピー済み
+log-clear = 削除
+log-folder = フォルダ
+log-detail-empty = 行をクリックすると、ログの全文を表示・選択できます
+
+## About
+
+about-version = バージョン { $version }
+about-tagline = 無料かつオープンソース
+about-intro = Impulseは一人の開発者が空き時間を使って開発している、無料のオープンソースソフトウェアです。スター、バグ報告、コーヒー代の支援が開発の励みになります。
+about-github = GITHUB
+about-github-hint = ソースコードの閲覧、リリースの確認、他の人にも見つけてもらえるようにスターを付ける
+about-star = スターを付ける
+about-discord = DISCORD
+about-discord-hint = 質問、ゲームや機能のリクエスト、他のユーザーとの交流
+about-join = 参加
+about-bug = バグを見つけましたか？
+about-bug-hint = 発生した問題と期待していた動作をIssueに記載してください。ステータスバーの「ログ」が役立ちます
+about-report = 報告
+about-support = Impulseを支援
+about-support-hint = 無料かつオープンソース。コーヒー代の支援がアップデートに費やす時間を支えます
+about-coffee = コーヒーをおごる
+about-contact = お問い合わせ
+about-contact-hint = その他のお問い合わせや非公開の内容については：{ $address }
+about-email = メール
+alpha = ALPHA
+plugins-alpha-hint = プラグインは実験的な機能です。形式が変更され、アップデート後にプラグインが動作しなくなる場合があります。
+remote-copy = アドレスをコピー
+
+## Updates
+
+update-title = アップデート
+update-state-idle = バージョン { $version }
+update-state-current = 最新バージョン { $version } を使用しています
+update-state-skipped = バージョン { $version } はスキップされています。「今すぐ確認」で再度表示されます
+update-state-checking = アップデートを確認中…
+update-state-available = バージョン { $version } が利用可能です
+update-state-downloading = { $version } をダウンロード中…
+update-state-ready = { $version } の準備ができました。Impulseを再起動してインストールしてください
+update-check-failed = リリースフィードに接続できませんでした
+update-install-failed = アップデートをインストールできませんでした
+update-check = 今すぐ確認
+update-changelog = 変更履歴
+update-channel = 更新チャンネル
+update-channel-hint = プレリリース版は早期に公開されますが、不安定な場合があります。安定版に戻してもダウングレードはされません
+update-channel-stable = 安定版
+update-channel-pre = プレリリース版
+update-auto = アップデートを確認
+update-auto-hint = 起動時と数時間ごとに確認します。リリース一覧のみを取得し、ユーザー情報は送信しません
+update-title-available = アップデートがあります
+update-title-new = { $version } の更新内容
+update-from-to = { $current } から { $latest } へ
+update-later = 後で
+update-skip = このバージョンをスキップ
+update-restart = 今すぐ再起動
+update-close = 閉じる
+update-busy = トレーナーが実行中です。Impulseを終了するとアップデートがインストールされます
+update-no-notes = リリースノートなし
+update-chip-available = { $version } に更新
+update-chip-downloading = ダウンロード中…
+update-chip-ready = 再起動して更新
+update-changelog-hint = 各リリースでの変更内容
+update-open = 開く

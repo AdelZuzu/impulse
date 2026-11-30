@@ -9,8 +9,8 @@ use std::{
 
 use gpui_kit::{App, Global, SharedString};
 use i18n::{
-    Arg, CHINESE, CHINESE_TRADITIONAL, Catalog, ENGLISH, FRENCH, GERMAN, ITALIAN, Key, Language, POLISH, PORTUGUESE, RUSSIAN, SPANISH,
-    THAI, TURKISH, UKRAINIAN,
+    Arg, CHINESE, CHINESE_TRADITIONAL, Catalog, ENGLISH, FRENCH, GERMAN, ITALIAN, JAPANESE, Key, Language, POLISH, PORTUGUESE, RUSSIAN,
+    SPANISH, THAI, TURKISH, UKRAINIAN,
 };
 use model::{Failure, FailureKind, Files, Locale, SourceId, Text};
 use rustc_hash::{FxHashMap, FxHasher};
@@ -23,6 +23,7 @@ static FILES: LazyLock<Files> = LazyLock::new(|| {
         (ENGLISH, include_str!("../../locales/en.ftl")),
         (CHINESE, include_str!("../../locales/zh-CN.ftl")),
         (CHINESE_TRADITIONAL, include_str!("../../locales/zh-TW.ftl")),
+        (JAPANESE, include_str!("../../locales/ja.ftl")),
         (FRENCH, include_str!("../../locales/fr.ftl")),
         (GERMAN, include_str!("../../locales/de.ftl")),
         (SPANISH, include_str!("../../locales/es.ftl")),
@@ -232,10 +233,19 @@ fn kind(kind: FailureKind) -> Key {
 #[cfg(test)]
 mod tests {
     use i18n::{
-        Arg, CHINESE, CHINESE_TRADITIONAL, ENGLISH, FRENCH, GERMAN, ITALIAN, POLISH, PORTUGUESE, RUSSIAN, SPANISH, THAI, TURKISH, UKRAINIAN,
+        Arg, CHINESE, CHINESE_TRADITIONAL, ENGLISH, FRENCH, GERMAN, ITALIAN, JAPANESE, POLISH, PORTUGUESE, RUSSIAN, SPANISH, THAI, TURKISH,
+        UKRAINIAN,
     };
 
     use super::{Texts, key};
+
+    #[test]
+    fn japanese_formats_session_counts_with_the_same_wording() {
+        let texts = Texts::new(JAPANESE, &[]);
+        assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 1u32.into())]).as_ref(), "1 セッション");
+        assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 3u32.into())]).as_ref(), "3 セッション");
+        assert_eq!(texts.digits("3,645 1.5"), "3,645 1.5");
+    }
 
     #[test]
     fn a_number_takes_the_language_marks() {

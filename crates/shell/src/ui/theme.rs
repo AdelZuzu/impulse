@@ -7,7 +7,7 @@ use gpui_kit::{
     component::{Theme, ThemeMode},
     px, rgb,
 };
-use i18n::{CHINESE_TRADITIONAL, Key, Language};
+use i18n::{CHINESE_TRADITIONAL, JAPANESE, Key, Language};
 
 use super::key;
 
@@ -19,6 +19,9 @@ const UI_CYRILLIC: &str = "Exo 2";
 const UI_CJK: &str = "Microsoft YaHei UI";
 /// The UI font of Traditional Chinese: Windows ships this one with Traditional glyph forms.
 const UI_CJK_TRADITIONAL: &str = "Microsoft JhengHei UI";
+/// These Windows families cover kana and Japanese forms of Han characters.
+const UI_JAPANESE: &str = "Yu Gothic UI";
+const UI_JAPANESE_FALLBACK: &str = "Meiryo";
 pub const MONO: &str = "JetBrains Mono";
 
 // The type scale, px: every fixed text size is one of these.
@@ -83,9 +86,9 @@ macro_rules! font {
 /// The look the user chose and their language's font, for every widget to read; set by `Settings`.
 pub struct Look {
     pub accent: u32,
+    language: Language,
     ui: &'static str,
-    /// `ui` falling back to the CJK family: DirectWrite shapes a run with the one face it is given, so han in a game's
-    /// title, a pin's name or a mono field would take a family Windows picks.
+    /// The root's font gives DirectWrite explicit fallbacks for game titles, pin names and mono fields.
     font: gpui_kit::Font,
 }
 
@@ -104,11 +107,17 @@ pub fn ui_font_of(cx: &App) -> gpui_kit::Font {
     cx.global::<Look>().font.clone()
 }
 
-fn ui_family(language: Language) -> &'static str {
+fn ui_family(language: Language, font_names: &[String]) -> &'static str {
     if language.is_cyrillic() {
         UI_CYRILLIC
     } else if language == CHINESE_TRADITIONAL {
         UI_CJK_TRADITIONAL
+    } else if language == JAPANESE {
+        // DirectWrite can report localized names, depending on the Windows display language.
+        [(UI_JAPANESE, "游ゴシック UI"), (UI_JAPANESE_FALLBACK, "メイリオ")]
+            .into_iter()
+            .find(|(family, localized)| font_names.iter().any(|name| name.eq_ignore_ascii_case(family) || name == localized))
+            .map_or(UI, |(family, _)| family)
     } else if language.is_cjk() {
         UI_CJK
     } else {
@@ -118,10 +127,14 @@ fn ui_family(language: Language) -> &'static str {
 
 /// Sets the look; false when it already was. Exo 2 joins the font system when a language first needs it.
 pub fn set_look(cx: &mut App, accent: u32, language: Language) -> bool {
-    let ui = ui_family(language);
-    if cx.try_global::<Look>().is_some_and(|look| look.accent == accent && look.ui == ui) {
+    if cx.try_global::<Look>().is_some_and(|look| look.accent == accent && look.language == language) {
         return false;
     }
+    let (ui, fallbacks): (&str, &[&str]) = if language == JAPANESE {
+        (ui_family(language, &cx.text_system().all_font_names()), &[UI_JAPANESE, UI_JAPANESE_FALLBACK, UI])
+    } else {
+        (ui_family(language, &[]), &[UI, UI_CJK])
+    };
     if ui == UI_CYRILLIC {
         static LOADED: Once = Once::new();
         LOADED.call_once(|| {
@@ -131,9 +144,8 @@ pub fn set_look(cx: &mut App, accent: u32, language: Language) -> bool {
     }
     Theme::global_mut(cx).font_family = ui.into();
     let mut font = gpui_kit::font(ui);
-    // Thai where the family has none (a mono field) takes Chakra Petch's, han YaHei's.
-    font.fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(vec![UI.to_owned(), UI_CJK.to_owned()]));
-    cx.set_global(Look { accent, ui, font });
+    font.fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(fallbacks.iter().map(|family| (*family).to_owned()).collect()));
+    cx.set_global(Look { accent, language, ui, font });
     true
 }
 
@@ -182,12 +194,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_language_without_latin_letters_gets_the_font_that_has_them() {
-        assert_eq!(ui_family(ENGLISH), UI);
-        assert_eq!(ui_family(RUSSIAN), UI_CYRILLIC);
-        assert_eq!(ui_family(UKRAINIAN), UI_CYRILLIC);
-        assert_eq!(ui_family(CHINESE), UI_CJK);
-        assert_eq!(ui_family(CHINESE_TRADITIONAL), UI_CJK_TRADITIONAL);
-        assert_eq!(ui_family(THAI), UI);
+    fn a_language_gets_a_font_for_its_script() {
+        assert_eq!(ui_family(ENGLISH, &[]), UI);
+        assert_eq!(ui_family(RUSSIAN, &[]), UI_CYRILLIC);
+        assert_eq!(ui_family(UKRAINIAN, &[]), UI_CYRILLIC);
+        assert_eq!(ui_family(CHINESE, &[]), UI_CJK);
+        assert_eq!(ui_family(CHINESE_TRADITIONAL, &[]), UI_CJK_TRADITIONAL);
+        assert_eq!(ui_family(THAI, &[]), UI);
+    }
+
+    #[test]
+    fn japanese_prefers_yu_gothic_ui_then_meiryo_when_available() {
+        assert_eq!(ui_family(JAPANESE, &["メイリオ".into(), "Yu Gothic UI".into()]), UI_JAPANESE);
+        assert_eq!(ui_family(JAPANESE, &["メイリオ".into()]), UI_JAPANESE_FALLBACK);
+        assert_eq!(ui_family(JAPANESE, &[UI_CJK.into()]), UI);
     }
 }
