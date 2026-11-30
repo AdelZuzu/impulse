@@ -18,7 +18,7 @@ mod xbox;
 
 use std::{
     collections::HashMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -27,7 +27,7 @@ use model::{Game, Installation, Origin, Ref, StoreId};
 
 pub use custom::{Custom, install, owners};
 pub use start::start;
-pub use store::{store_link, store_name};
+pub use store::{store_links, store_name};
 
 struct App {
     store_id: String,
@@ -66,13 +66,7 @@ pub fn same_install(record: &Game, game: &Game, store_id: &StoreId) -> bool {
 /// Scans every launcher for `games`, then the executables the user picked (blocking: registry and
 /// file reads). A game has one launcher's install at most, and its picked one after it.
 pub fn scan(games: &[Game], custom: &[Custom]) -> Vec<Installation> {
-    // Several editions can share a store id.
-    let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
-    for game in games {
-        for id in &game.store_ids {
-            by_store_id.entry(id.as_str().to_ascii_lowercase()).or_default().push(game);
-        }
-    }
+    let by_store_id = index_by_store_id(games);
     let apps = [
         timed("steam", steam::apps),
         timed("epic", epic::apps),
@@ -92,8 +86,9 @@ pub fn scan(games: &[Game], custom: &[Custom]) -> Vec<Installation> {
 }
 
 /// One install per game: of its store ids found, the one its record lists first. An install whose record's version file
-/// gives no build is none: the game is gone or no longer the one the record describes. A record gives way to one with its
-/// version file that the launcher names; then a title has one install per location.
+/// gives no build is none: the game is gone or no longer the one the record describes; a package's file that is there but
+/// refuses reading is one, its build unknown. A record gives way to one with its version file that the launcher names; then
+/// a title has one install per location.
 fn launched(games: &[Game], by_store_id: &HashMap<String, Vec<&Game>>, apps: impl Iterator<Item = App>) -> Vec<Installation> {
     let mut best = HashMap::<&Ref, (usize, Installation)>::new();
     for app in apps {
@@ -108,7 +103,8 @@ fn launched(games: &[Game], by_store_id: &HashMap<String, Vec<&Game>>, apps: imp
             }
             let install = installation(game, Origin::Launcher(id.clone()), app.location.clone(), app.alternates.clone());
             // A record naming no version file stays: another release of its title may have the trainer.
-            if install.build.is_some() || game.exe.is_none() {
+            let protected = || id.store() == "uwp" && game.exe.as_deref().is_some_and(|exe| present(&install.location.join(exe)));
+            if install.build.is_some() || game.exe.is_none() || protected() {
                 best.insert(&game.id, (rank, install));
             }
         }
@@ -166,6 +162,17 @@ fn final_path(path: &Path) -> Option<PathBuf> {
     })
 }
 
+fn index_by_store_id(games: &[Game]) -> HashMap<String, Vec<&Game>> {
+    // Several editions can share a store id.
+    let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
+    for game in games {
+        for id in &game.store_ids {
+            by_store_id.entry(id.as_str().to_ascii_lowercase()).or_default().push(game);
+        }
+    }
+    by_store_id
+}
+
 /// The launcher's name and the URI of the game's page in it, for the stores that have one.
 pub fn page(store_id: &StoreId) -> Option<(&'static str, String)> {
     let id = store_id.id();
@@ -174,17 +181,21 @@ pub fn page(store_id: &StoreId) -> Option<(&'static str, String)> {
     let digits = only(|b| b.is_ascii_digit());
     match store_id.store() {
         "steam" if digits => Some(("Steam", format!("steam://nav/games/details/{id}"))),
-        "gog" if digits => Some(("GOG Galaxy", format!("goggalaxy://openGameView/{id}"))),
+        "gog" if gog::valid_id(id) => Some(("GOG Galaxy", format!("{}{id}", store::GOG_OPEN))),
         "uwp" if only(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) => {
-            Some(("Microsoft Store", format!("ms-windows-store://pdp/?PFN={id}")))
+            Some(("Microsoft Store", format!("{}?PFN={id}", store::STORE_PDP)))
         }
         _ => None,
     }
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
-    norm(a) == norm(b)
+    model::normalize_folder(a) == model::normalize_folder(b)
+}
+
+/// A file that is there, one that refuses even its attributes too: a store package's protected executable does.
+fn present(path: &Path) -> bool {
+    fs::metadata(path).map_or_else(|e| e.kind() == io::ErrorKind::PermissionDenied, |meta| meta.is_file())
 }
 
 #[cfg(test)]
@@ -231,12 +242,7 @@ pub(crate) mod tests {
             game("4", None, &["steam:5"]),
             versioned("5", &["steam:9"]),
         ];
-        let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
-        for game in &games {
-            for id in &game.store_ids {
-                by_store_id.entry(id.as_str().to_owned()).or_default().push(game);
-            }
-        }
+        let by_store_id = index_by_store_id(&games);
         let app = |id: &str| App::new(id.into(), base.join(id.replace(':', "_")));
         let apps = ["steam:5", "steam:6", "gog:7", "steam:9", "gog:8"].map(app);
         let installs = launched(&games, &by_store_id, apps.into_iter());
@@ -264,7 +270,7 @@ pub(crate) mod tests {
         ];
         let builds = version::build(&dir, "v.jar", false).into_iter().collect();
         games[1].trainer = Some(model::Offer { id: games[1].id.clone(), cheats: 1, builds, revision: None });
-        let by_store_id = HashMap::from([("steam:1".to_owned(), games.iter().collect::<Vec<_>>())]);
+        let by_store_id = index_by_store_id(&games);
         let found = |name| {
             let app = App::new("steam:1".into(), dir.clone()).named(name);
             launched(&games, &by_store_id, [app].into_iter()).iter().map(|install| install.game.id().to_owned()).collect::<Vec<_>>()
@@ -289,6 +295,31 @@ pub(crate) mod tests {
         assert!(!final_real.to_string_lossy().starts_with(r"\\?\"), "{final_real:?}");
         assert!(install.alternates.iter().any(|folder| same_path(folder, &final_real)), "{:?}", install.alternates);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_package_whose_file_refuses_reading_is_installed_without_a_build() {
+        let base = std::env::temp_dir().join(format!("impulse-protected-{}", std::process::id()));
+        let exe = base.join("Game.exe");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(&exe, b"MZ").unwrap();
+        // Everyone is denied the folder's list and the file's attributes, as on a store package's protected folder.
+        let icacls = |path: &Path, args: &[&str]| {
+            let done = std::process::Command::new("icacls").arg(path).args(args).output().unwrap();
+            assert!(done.status.success(), "{done:?}");
+        };
+        icacls(&exe, &["/deny", "*S-1-1-0:(RA,R)"]);
+        icacls(&base, &["/deny", "*S-1-1-0:(RD)"]);
+        let games = [game("1", Some("Game.exe"), &["uwp:Game_8w"]), game("2", Some("Gone.exe"), &["uwp:Game_8w"])];
+        let by_store_id = index_by_store_id(&games);
+        let installs = launched(&games, &by_store_id, [App::new("uwp:Game_8w".into(), base.clone())].into_iter());
+        let picked = install(&games[0], &exe).map(|install| install.build);
+        icacls(&base, &["/remove:d", "*S-1-1-0"]);
+        icacls(&exe, &["/remove:d", "*S-1-1-0"]);
+        fs::remove_dir_all(&base).unwrap();
+        let found: Vec<_> = installs.iter().map(|install| (install.game.id(), install.build)).collect();
+        assert_eq!(found, [("1", None)], "a missing file is no install");
+        assert_eq!(picked, Some(None), "a picked one that refuses reading is there");
     }
 
     #[test]

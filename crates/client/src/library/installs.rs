@@ -10,7 +10,7 @@ use crate::storage::{Paths, Stored};
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Installs {
-    installs: Vec<Install>,
+    installs: Option<Vec<Install>>,
 }
 
 /// An `Installation` with its ids as text.
@@ -53,17 +53,17 @@ impl Install {
     }
 }
 
-/// The last scan's installs; none before the first (blocking).
-pub(super) fn kept(paths: &Paths) -> Vec<Installation> {
-    Stored::<Installs>::load(paths.installs()).installs.iter().filter_map(Install::installation).collect()
+/// The last scan's installs; `None` before a first scan completed (blocking).
+pub(super) fn kept(paths: &Paths) -> Option<Vec<Installation>> {
+    Stored::<Installs>::load(paths.installs()).installs.as_ref().map(|list| list.iter().filter_map(Install::installation).collect())
 }
 
 /// Keeps `installed` for the next start; an unchanged list is not written again (blocking).
 pub(super) fn keep(paths: &Paths, installed: &[Installation]) {
     let installs: Vec<Install> = installed.iter().map(Install::of).collect();
     let mut file = Stored::<Installs>::load(paths.installs());
-    if file.installs != installs {
-        file.edit(|file| file.installs = installs);
+    if file.installs.as_ref() != Some(&installs) {
+        file.edit(|file| file.installs = Some(installs));
     }
 }
 
@@ -79,7 +79,9 @@ mod tests {
     fn the_last_scan_is_kept_for_the_next_start() {
         let dir = env::temp_dir().join(format!("impulse-installs-{}", process::id()));
         let paths = Paths::new(dir.clone());
-        assert!(kept(&paths).is_empty());
+        assert!(kept(&paths).is_none());
+        keep(&paths, &[]);
+        assert!(kept(&paths).as_deref().is_some_and(|list| list.is_empty()));
         let game = Ref::new(&SourceId::new("wand").unwrap(), "82102");
         let launcher = Installation {
             game: game.clone(),
@@ -92,7 +94,7 @@ mod tests {
         let origin = Origin::Picked(r"D:\Copy\game.exe".into());
         let picked = Installation { game, origin, location: r"D:\Copy".into(), alternates: Vec::new(), build: None, app: None };
         keep(&paths, &[launcher.clone(), picked.clone()]);
-        let again = kept(&paths);
+        let again = kept(&paths).unwrap();
         assert_eq!(again.len(), 2);
         assert!(again.iter().zip([&launcher, &picked]).all(|(a, b)| a.game == b.game && a.origin == b.origin && a.location == b.location));
         assert_eq!((again[0].build, again[1].build), (Some(1793791052), None));

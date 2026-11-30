@@ -3,40 +3,62 @@
 use std::sync::Arc;
 
 use client::Registry;
-use gpui_kit::{App, Context, Entity, FocusHandle, IntoElement, Render, Window, prelude::*, rgb};
+use gpui_kit::{App, Context, Entity, IntoElement, Render, Window};
 use i18n::Arg;
+use tweak_ui::{
+    Role,
+    widgets::{DialogHandle, Press, Size, Variant, button, dialog},
+};
 
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{message, pledge},
+        dialog::{card, message, show},
         key,
         text::{t, text, tf},
-        theme::*,
-        widgets::button,
     },
 };
 
 pub struct Disclaimer {
     settings: Entity<Settings>,
     registry: Arc<Registry>,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl Disclaimer {
     pub fn new(settings: Entity<Settings>, registry: Arc<Registry>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
-        let disclaimer = Self { settings, registry, focus: cx.focus_handle() };
-        if disclaimer.is_open(cx) {
-            // The dialog's key handling and its Tab trap work only while the focus is in it.
-            disclaimer.focus.focus(window, cx);
-        }
+        // Accepted: the dialog goes.
+        cx.observe_in(&settings, window, |view, _, window, cx| view.sync(window, cx)).detach();
+        let mut disclaimer = Self { settings, registry, dialog: None };
+        disclaimer.sync(window, cx);
         disclaimer
     }
 
     /// Not accepted yet, and some source has an account to speak of.
     pub fn is_open(&self, cx: &App) -> bool {
         !self.settings.read(cx).prefs().disclaimer_seen && !self.registry.account_names().is_empty()
+    }
+
+    /// The dialog is up while the notice is due.
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        match (self.is_open(cx), has) {
+            (true, false) => {
+                let view = cx.entity();
+                // Nothing runs before the notice is accepted: only its buttons end it.
+                let notice =
+                    dialog(t(cx, key::DISCLAIMER_TITLE), move |_, _, cx| card(t(cx, key::DISCLAIMER_TITLE), 560., None, view.clone(), cx))
+                        .persistent();
+                self.dialog = show(notice, window, cx);
+            }
+            (false, true) => {
+                if let Some(handle) = &self.dialog {
+                    handle.close(window, cx);
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
     }
 }
 
@@ -48,17 +70,16 @@ pub(super) fn account_sources(registry: &Registry, cx: &App) -> String {
 impl Render for Disclaimer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let names = account_sources(&self.registry, cx);
-        let accent = rgb(accent(cx));
         let buttons = [
             // Nothing runs before the notice is accepted, and the tray icon goes with the app.
-            button(&t(cx, key::DISCLAIMER_EXIT)).id("disclaimer-exit").on_click(cx.listener(|_, _, _, cx| cx.quit())),
-            button(&t(cx, key::DISCLAIMER_ACCEPT)).id("disclaimer-accept").border_color(accent).text_color(accent).on_click(cx.listener(
+            button("disclaimer-exit", t(cx, key::DISCLAIMER_EXIT), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(cx.listener(|_, _, _, cx| cx.quit())),
+            button("disclaimer-accept", t(cx, key::DISCLAIMER_ACCEPT), Variant::Solid, Role::Accent, Size::Md, cx).on_press(cx.listener(
                 |view, _, _, cx| {
                     view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.disclaimer_seen = true, cx));
                 },
             )),
         ];
-        let body = message(tf(cx, key::DISCLAIMER_BODY, &[("sources", Arg::Str(&names))]), buttons);
-        pledge("disclaimer", t(cx, key::DISCLAIMER_TITLE), 560., &self.focus, body, cx)
+        message(tf(cx, key::DISCLAIMER_BODY, &[("sources", Arg::Str(&names))]), buttons, cx)
     }
 }

@@ -20,6 +20,7 @@ export type State = {
     /** The code this page came with was refused: used, expired, or tried too often. */
     refused: boolean;
     hello: Of<'hello'> | null;
+    locale: Of<'locale'> | null;
     games: Game[];
     trainer: Of<'trainer'> | null;
     values: Of<'values'> | null;
@@ -34,6 +35,7 @@ export const initial: State = {
     link: 'connecting',
     refused: false,
     hello: null,
+    locale: null,
     games: [],
     trainer: null,
     values: null,
@@ -47,6 +49,8 @@ export function reduce(state: State, view: View): State {
     switch (view.type) {
         case 'hello':
             return { ...state, hello: view };
+        case 'locale':
+            return { ...state, locale: view };
         case 'library':
             return { ...state, games: view.games };
         case 'trainer':

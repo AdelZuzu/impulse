@@ -3,6 +3,31 @@
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
 The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version.
 
+## [0.8.0] - 2026-12-01
+
+### Features
+
+- A new look, and it is yours to change. Impulse is now drawn with its own UI kit, [tweak-ui](https://github.com/tweak-for-me/tweak-ui): new menus, dialogs, sliders and tooltips, Tab and the arrow keys through every control, and a tip on any text cut short.
+- Settings, APPEARANCE: dark or light; the HUD style or a soft one; flat, subtle or glass panels; a background (grid, noise, plain, or your own picture or video, with its blur and dim); density, motion, corners and text size; the accent from a swatch, any color, or AUTO from your picture; every color by role. Save looks by name, switch between them, or copy one as JSON to share. GAME BANNER turns off the game's art behind its title.
+- Any installed font for the interface and for numbers: INTERFACE FONT and MONO FONT (APPEARANCE, ADVANCED). A font file put in the locales folder's `fonts` is offered too, after a restart. (#30)
+- Japanese (Settings, APP, LANGUAGE). (#45, #47; thanks @rain2542)
+- Translate Impulse yourself: the language list shows how much of each language is translated, and EXPORT writes the language's file into the locales folder (OPEN FOLDER) with what it lacks as comments to fill in. A file there goes over the shipped texts (OVERRIDE) at RELOAD, without a restart. The phone panel follows the app's language, your file included.
+- The game's ⋯ menu has a VERSION row: play an older release of its trainer, listed with its date and number of mods, until Impulse closes.
+- Without Microsoft Edge WebView2 Runtime, the sign-in notice says so and links GET WEBVIEW2, instead of reading as offline. TRY AGAIN works once it is installed, without a restart.
+
+### Fixes
+
+- An Xbox (Game Pass) game whose files Windows protects is listed, its build unknown, and + ADD takes its exe instead of refusing it for lack of permission. (#46)
+- A store game whose start crashed halfway (its launcher moved aside, no stand-in yet) starts again: Impulse puts the launcher back first. (#50; thanks @w0wzahh)
+- A game update that replaced the launcher during a run keeps the new launcher when the run ends, instead of getting the old one back.
+- A trainer with a malformed mod loads without that mod, instead of not at all.
+- A hotkey whose key was let go on the lock screen or over a UAC prompt works at its next press.
+- A hung WebView2 no longer stalls the games and trainers for good: it is restarted after 150 s. An expired sign-in asks to sign in again instead of showing offline.
+- The window no longer stalls while the hotkeys start or stop with a run.
+- Map regions you hid stay hidden after a language change, and those hidden in 0.7.0 stay hidden.
+- Cached pictures whose addresses differ only in punctuation no longer show each other.
+- A damaged settings file that could not be set aside is no longer written over.
+
 ## [0.7.0] - 2026-11-28
 
 ### Features

@@ -8,27 +8,30 @@ use std::{path::PathBuf, sync::Arc};
 use anyhow::Result;
 use futures::channel::oneshot;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, ScrollHandle, SharedString, Subscription, Window,
+    App, Context, Entity, IntoElement, PathPromptOptions, Render, ScrollHandle, SharedString, Subscription, Window,
     component::{
         h_flex,
-        input::{Input, InputEvent, InputState, MoveDown, MoveUp},
+        input::{InputEvent, InputState},
         scroll::ScrollableElement,
         v_flex,
     },
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
-use i18n::Arg;
+use i18n::{Arg, Key};
 use model::Ref;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{DialogHandle, ListBox, Press, badge, clipped, dialog, drives, list_option, text, text_field},
+};
 
 use super::{Found, Library};
 use crate::ui::{
-    dialog::dialog,
+    dialog::{card, show},
+    input::input,
     key,
     text::{t, tf},
-    theme::*,
-    widgets::{badge, input, list_row, mono},
 };
 use client::{
     Load,
@@ -47,6 +50,18 @@ enum Purpose {
     Find { finds: Vec<Find> },
 }
 
+impl Purpose {
+    /// The dialog's title and its caption over the filter.
+    fn words(&self) -> (Key, Key) {
+        match self {
+            Purpose::Add { owned: true, .. } => (key::PICKER_TITLE, key::PICKER_OWNED),
+            Purpose::Add { owned: false, .. } => (key::PICKER_TITLE, key::PICKER_UNOWNED),
+            Purpose::Trainer { .. } => (key::PICKER_TRAINER_TITLE, key::PICKER_TRAINER),
+            Purpose::Find { .. } => (key::PICKER_FIND_TITLE, key::PICKER_FIND),
+        }
+    }
+}
+
 /// A row of `games[at]`, its texts made once.
 struct Choice {
     at: usize,
@@ -59,7 +74,7 @@ struct Choice {
 impl Choice {
     fn of(games: &[model::Game], at: usize) -> Self {
         let record = &games[at];
-        Self { at, name: record.name.to_uppercase().into(), search: record.name.to_lowercase(), store: store_of(record).into() }
+        Self { at, name: record.name.clone().into(), search: record.name.to_lowercase(), store: store_of(record).into() }
     }
 }
 
@@ -81,17 +96,22 @@ struct Picker {
 
 pub struct GamePicker {
     library: Entity<Library>,
+    /// What the last dialog showed: it stays for the card's exit, and the next one replaces it.
     picker: Option<Picker>,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl GamePicker {
-    pub fn new(library: Entity<Library>, cx: &mut Context<Self>) -> Self {
-        Self { library, picker: None, focus: cx.focus_handle() }
+    pub fn new(library: Entity<Library>) -> Self {
+        Self { library, picker: None, dialog: None }
     }
 
-    pub fn is_open(&self) -> bool {
-        self.picker.is_some()
+    pub fn is_open(&self, cx: &App) -> bool {
+        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+    }
+
+    fn title(&self) -> Key {
+        self.picker.as_ref().map_or(key::PICKER_TITLE, |picker| picker.purpose.words().0)
     }
 
     /// Asks for the game's executable, then adds it or opens the picker.
@@ -163,15 +183,26 @@ impl GamePicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A late answer (ADD GAME's file lookup) may come while the search is open: it replaces it.
+        self.dismiss(window, cx);
         let (filter, relabel) = input(key::PICKER_FILTER, window, cx);
-        let typed = cx.subscribe(&filter, |view, _, event: &InputEvent, cx| match event {
+        let typed = cx.subscribe_in(&filter, window, |view, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => view.refilter(cx),
-            InputEvent::PressEnter { .. } => view.choose_selected(cx),
+            InputEvent::PressEnter { .. } => view.choose_selected(window, cx),
             _ => {}
         });
-        filter.update(cx, |filter, cx| filter.focus(window, cx));
         let (shown, scroll, _typed) = (Vec::new(), ScrollHandle::new(), Subscription::join(typed, relabel));
-        self.picker = Some(Picker { purpose, games, choices, shown, selected: 0, scroll, subject, filter, _typed });
+        self.picker = Some(Picker { purpose, games, choices, shown, selected: 0, scroll, subject, filter: filter.clone(), _typed });
+        let (view, closed) = (cx.entity(), cx.weak_entity());
+        let list =
+            dialog(t(cx, self.title()), move |handle, _, cx| card(t(cx, view.read(cx).title()), 520., Some(handle), view.clone(), cx))
+                .on_close(move |_, cx| {
+                    // Whoever waits on it (the overlay's focus) reads `is_open` again.
+                    closed.update(cx, |_, cx| cx.notify()).ok();
+                });
+        self.dialog = show(list, window, cx);
+        // After the dialog took the focus for its card.
+        filter.update(cx, |filter, cx| filter.focus(window, cx));
         self.refilter(cx);
     }
 
@@ -192,52 +223,42 @@ impl GamePicker {
         cx.notify();
     }
 
-    /// Moves the selection `by` rows, round the ends.
-    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let Some(picker) = self.picker.as_mut().filter(|picker| !picker.shown.is_empty()) else { return };
-        picker.selected = (picker.selected as isize + by).rem_euclid(picker.shown.len() as isize) as usize;
-        picker.scroll.scroll_to_item(picker.selected);
-        cx.notify();
-    }
-
-    fn choose_selected(&mut self, cx: &mut Context<Self>) {
+    fn choose_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.picker.as_ref().and_then(|picker| Some(picker.choices[*picker.shown.get(picker.selected)?].at));
         if let Some(at) = at {
-            self.choose(at, cx);
+            self.choose(at, window, cx);
         }
     }
 
-    fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Some(Picker { purpose, games, .. }) = self.picker.take() else { return };
-        match purpose {
-            Purpose::Add { exe, .. } => self.library.update(cx, |library, cx| library.add(exe, games, at, cx)),
+    fn choose(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(picker) = self.picker.as_ref().filter(|_| self.is_open(cx)) else { return };
+        let games = picker.games.clone();
+        match &picker.purpose {
+            Purpose::Add { exe, .. } => self.library.update(cx, |library, cx| library.add(exe.clone(), games, at, cx)),
             Purpose::Trainer { game, .. } => {
                 let record = games[at].id.clone();
-                self.library.update(cx, |library, cx| library.set_trainer(&game, Some(record), cx));
+                self.library.update(cx, |library, cx| library.set_trainer(game, Some(record), cx));
             }
             Purpose::Find { .. } => {
                 let record = games[at].id.clone();
                 self.library.update(cx, |library, cx| library.browse(record, cx));
             }
         }
-        cx.notify();
+        self.dismiss(window, cx);
     }
 
     /// Closes the dialog, as entering the overlay does.
-    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if self.picker.take().is_some() {
-            cx.notify();
+    pub fn dismiss(&self, window: &mut Window, cx: &mut App) {
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
         }
-    }
-
-    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.dismiss(cx);
     }
 }
 
 impl Render for GamePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(picker) = self.picker.as_ref() else { return div().into_any_element() };
+        let tk = tokens(cx);
         let library = self.library.read(cx);
         let rows = picker.shown.iter().enumerate().map(|(row, &index)| {
             let choice = &picker.choices[index];
@@ -254,69 +275,58 @@ impl Render for GamePicker {
                 Purpose::Find { finds } if finds[index].listed => (tf(cx, key::PICKER_IN_LIBRARY, &[("store", Arg::Str(store))]), mods),
                 Purpose::Find { .. } => (SharedString::default(), mods),
             };
-            list_row(("choice", at), row == picker.selected)
+            list_option(("choice", at), choice.name.clone(), row == picker.selected, cx)
                 .h(px(32.))
                 .flex_none()
-                .px(px(10.))
-                .gap(px(12.))
+                .px(tk.u(2.5))
+                .gap(tk.u(3.))
                 .justify_between()
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(at, cx)))
-                .child(mono(choice.name.clone(), TYPE_SMALL).text_color(rgb(TEXT_2)).min_w_0().truncate())
+                .on_activate(cx.listener(move |view, _, window, cx| view.choose(at, window, cx)))
+                .child(clipped(("choice-name", at), Text::Name, choice.name.clone()).text_color(tk.color.text_2).min_w_0())
                 .child(
                     h_flex()
                         .flex_none()
-                        .gap(px(12.))
-                        .when_some(mods, |tags, mods| tags.child(mono(mods, TYPE_CAPTION).text_color(rgb(DIM))))
-                        .child(mono(tag, TYPE_CAPTION).text_color(rgb(FAINT)))
-                        .when(in_use, |tags| tags.child(badge(t(cx, key::PICKER_IN_USE), accent(cx)))),
+                        .gap(tk.u(3.))
+                        .when_some(mods, |tags, mods| tags.child(text(Text::Tag, mods, cx).text_color(tk.color.text_3)))
+                        .child(text(Text::Tag, tag, cx).text_color(tk.color.text_4))
+                        .when(in_use, |tags| tags.child(badge(t(cx, key::PICKER_IN_USE), Role::Accent, cx))),
                 )
         });
-        let (title, caption) = match picker.purpose {
-            Purpose::Add { owned: true, .. } => (key::PICKER_TITLE, key::PICKER_OWNED),
-            Purpose::Add { owned: false, .. } => (key::PICKER_TITLE, key::PICKER_UNOWNED),
-            Purpose::Trainer { .. } => (key::PICKER_TRAINER_TITLE, key::PICKER_TRAINER),
-            Purpose::Find { .. } => (key::PICKER_FIND_TITLE, key::PICKER_FIND),
-        };
-        let field = h_flex()
-            .h(px(36.))
-            .px(px(10.))
-            .border_1()
-            .border_color(line(0.14))
-            .bg(rgb(SUNKEN))
-            .child(Input::new(&picker.filter).appearance(false).px_0().font_family(MONO).text_size(px(TYPE_FIELD)));
-        let body = v_flex()
-            .p(px(16.))
-            .gap(px(12.))
-            // Ahead of the field's own: the arrows move the selection.
-            .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
-                view.step(-1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
-                view.step(1, cx);
-                cx.stop_propagation();
-            }))
+        let (title, caption) = picker.purpose.words();
+        let title = t(cx, title);
+        let view = cx.weak_entity();
+        let field = drives(
+            text_field(&picker.filter, title.clone()),
+            picker.shown.len(),
+            picker.selected,
+            Some(picker.scroll.clone()),
+            move |at, _, cx| {
+                view.update(cx, |view, cx| {
+                    if let Some(picker) = view.picker.as_mut() {
+                        picker.selected = at;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+        );
+        let list = ListBox::new(
+            div().id("choices").max_h(px(320.)).overflow_y_scroll().track_scroll(&picker.scroll).flex().flex_col(),
+            title,
+            Some(picker.selected),
+        )
+        .driven()
+        .rows(rows);
+        v_flex()
+            .p(tk.u(4.))
+            .gap(tk.u(3.))
             .when(!picker.subject.is_empty(), |body| {
-                body.child(mono(picker.subject.clone(), TYPE_LABEL).text_color(rgb(MUTED)).min_w_0().truncate())
+                body.child(clipped("picker-subject", Text::Code, picker.subject.clone()).text_color(tk.color.text_3).min_w_0())
             })
-            .child(mono(t(cx, caption), TYPE_CAPTION).text_color(rgb(DIM)))
+            .child(text(Text::Meta, t(cx, caption), cx).text_color(tk.color.text_3))
             .child(field)
-            .child(
-                div()
-                    .relative()
-                    .child(
-                        div()
-                            .id("choices")
-                            .max_h(px(320.))
-                            .overflow_y_scroll()
-                            .track_scroll(&picker.scroll)
-                            .flex()
-                            .flex_col()
-                            .children(rows),
-                    )
-                    .vertical_scrollbar(&picker.scroll),
-            );
-        dialog("picker", t(cx, title), 520., &self.focus, Self::close, body, cx).into_any_element()
+            .child(div().relative().child(list).vertical_scrollbar(&picker.scroll))
+            .into_any_element()
     }
 }
 

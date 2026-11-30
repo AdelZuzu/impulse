@@ -1,64 +1,43 @@
-//! Wand's messages, one const per message of `locales/en.ftl`; `checks` holds the two together.
+//! Wand's messages, one const per `wand-*` message of the app's `locales/en.ftl`; `checks` holds the two together.
 
 use model::Text;
 
-const FILES: [(&str, &str); 14] = [
-    ("en", include_str!("../locales/en.ftl")),
-    ("zh-CN", include_str!("../locales/zh-CN.ftl")),
-    ("zh-TW", include_str!("../locales/zh-TW.ftl")),
-    ("ja", include_str!("../locales/ja.ftl")),
-    ("fr", include_str!("../locales/fr.ftl")),
-    ("de", include_str!("../locales/de.ftl")),
-    ("es", include_str!("../locales/es.ftl")),
-    ("it", include_str!("../locales/it.ftl")),
-    ("pt-BR", include_str!("../locales/pt-BR.ftl")),
-    ("pl", include_str!("../locales/pl.ftl")),
-    ("tr", include_str!("../locales/tr.ftl")),
-    ("ru", include_str!("../locales/ru.ftl")),
-    ("uk", include_str!("../locales/uk.ftl")),
-    ("th", include_str!("../locales/th.ftl")),
-];
-
-pub fn files() -> model::Files {
-    FILES.iter().map(|&(tag, source)| (tag.into(), source.into())).collect()
-}
-
 pub struct Key(&'static str);
 
-pub const STORE_MAPS: Key = Key("store-maps");
-pub const STORE_MAPS_HINT: Key = Key("store-maps-hint");
-pub const STORE_CATALOG: Key = Key("store-catalog");
-pub const STORE_CATALOG_HINT: Key = Key("store-catalog-hint");
-pub const STORE_TRAINERS: Key = Key("store-trainers");
-pub const STORE_TRAINERS_HINT: Key = Key("store-trainers-hint");
-pub const STORE_TRAINER_FILES: Key = Key("store-trainer-files");
-pub const STORE_TRAINER_FILES_HINT: Key = Key("store-trainer-files-hint");
-pub const STORE_BROWSER: Key = Key("store-browser");
-pub const STORE_BROWSER_HINT: Key = Key("store-browser-hint");
-pub const FOLDER: Key = Key("folder");
-pub const FOLDER_HINT: Key = Key("folder-hint");
-pub const FOLDER_EMPTY: Key = Key("folder-empty");
-pub const FOLDER_UNSET: Key = Key("folder-unset");
-pub const CATEGORY_CHALLENGE: Key = Key("category-challenge");
-pub const CATEGORY_ENEMIES: Key = Key("category-enemies");
-pub const CATEGORY_GAME: Key = Key("category-game");
-pub const CATEGORY_INVENTORY: Key = Key("category-inventory");
-pub const CATEGORY_PHYSICS: Key = Key("category-physics");
-pub const CATEGORY_PLAYER: Key = Key("category-player");
-pub const CATEGORY_STATS: Key = Key("category-stats");
-pub const CATEGORY_TELEPORT: Key = Key("category-teleport");
-pub const CATEGORY_VEHICLES: Key = Key("category-vehicles");
-pub const CATEGORY_WEAPONS: Key = Key("category-weapons");
-pub const SIGNED_OUT: Key = Key("signed-out");
-pub const NOT_INSTALLED: Key = Key("not-installed");
-pub const PROBE_FAILED: Key = Key("probe-failed");
-pub const PROBE_OK: Key = Key("probe-ok");
-pub const PROXY_MISSING: Key = Key("proxy-missing");
-pub const PROXY_FAILED: Key = Key("proxy-failed");
-pub const PROXY_RESTART: Key = Key("proxy-restart");
-pub const SERVICE_SILENT: Key = Key("service-silent");
-pub const ACTIVATE_UNSUPPORTED: Key = Key("activate-unsupported");
-pub const TRAINER_FILE_MISSING: Key = Key("trainer-file-missing");
+pub const STORE_MAPS: Key = Key("wand-store-maps");
+pub const STORE_MAPS_HINT: Key = Key("wand-store-maps-hint");
+pub const STORE_CATALOG: Key = Key("wand-store-catalog");
+pub const STORE_CATALOG_HINT: Key = Key("wand-store-catalog-hint");
+pub const STORE_TRAINERS: Key = Key("wand-store-trainers");
+pub const STORE_TRAINERS_HINT: Key = Key("wand-store-trainers-hint");
+pub const STORE_TRAINER_FILES: Key = Key("wand-store-trainer-files");
+pub const STORE_TRAINER_FILES_HINT: Key = Key("wand-store-trainer-files-hint");
+pub const STORE_BROWSER: Key = Key("wand-store-browser");
+pub const STORE_BROWSER_HINT: Key = Key("wand-store-browser-hint");
+pub const FOLDER: Key = Key("wand-folder");
+pub const FOLDER_HINT: Key = Key("wand-folder-hint");
+pub const FOLDER_EMPTY: Key = Key("wand-folder-empty");
+pub const FOLDER_UNSET: Key = Key("wand-folder-unset");
+pub const CATEGORY_CHALLENGE: Key = Key("wand-category-challenge");
+pub const CATEGORY_ENEMIES: Key = Key("wand-category-enemies");
+pub const CATEGORY_GAME: Key = Key("wand-category-game");
+pub const CATEGORY_INVENTORY: Key = Key("wand-category-inventory");
+pub const CATEGORY_PHYSICS: Key = Key("wand-category-physics");
+pub const CATEGORY_PLAYER: Key = Key("wand-category-player");
+pub const CATEGORY_STATS: Key = Key("wand-category-stats");
+pub const CATEGORY_TELEPORT: Key = Key("wand-category-teleport");
+pub const CATEGORY_VEHICLES: Key = Key("wand-category-vehicles");
+pub const CATEGORY_WEAPONS: Key = Key("wand-category-weapons");
+pub const SIGNED_OUT: Key = Key("wand-signed-out");
+pub const NOT_INSTALLED: Key = Key("wand-not-installed");
+pub const PROBE_FAILED: Key = Key("wand-probe-failed");
+pub const PROBE_OK: Key = Key("wand-probe-ok");
+pub const PROXY_MISSING: Key = Key("wand-proxy-missing");
+pub const PROXY_FAILED: Key = Key("wand-proxy-failed");
+pub const PROXY_RESTART: Key = Key("wand-proxy-restart");
+pub const SERVICE_SILENT: Key = Key("wand-service-silent");
+pub const ACTIVATE_UNSUPPORTED: Key = Key("wand-activate-unsupported");
+pub const TRAINER_FILE_MISSING: Key = Key("wand-trainer-file-missing");
 
 pub fn text(key: Key) -> Text {
     Text::key(&crate::source(), key.0)

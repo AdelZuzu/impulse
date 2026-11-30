@@ -99,7 +99,7 @@ pub fn hash_of(path: &Path) -> io::Result<String> {
     fs::read(path).map(|bytes| sha256(&bytes))
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 

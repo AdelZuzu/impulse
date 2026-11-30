@@ -39,9 +39,7 @@ impl Chord {
                 0x12 => 0xA4,
                 vk => vk,
             };
-            let full = |chord: Chord| chord.keys().count() == MAX_KEYS || chord.contains(vk);
-            // A key held twice takes two bytes, yet the keyboard reports it once: it could never match.
-            if bit(vk).is_none() && held.chord().is_some_and(full) {
+            if !held.takes(vk) {
                 return None;
             }
             held.press(vk);
@@ -93,6 +91,12 @@ fn bit(vk: u8) -> Option<u8> {
 pub struct Held(u64);
 
 impl Held {
+    /// Whether a press of `vk` adds to the chord: a modifier always does, any other key only below the most keys and
+    /// not held already (it would take two bytes, yet the keyboard reports it once: it could never match).
+    pub fn takes(&self, vk: u8) -> bool {
+        bit(vk).is_some() || !self.chord().is_some_and(|chord| chord.keys().count() == MAX_KEYS || chord.contains(vk))
+    }
+
     pub fn press(&mut self, vk: u8) {
         match bit(vk) {
             Some(bit) => self.0 |= u64::from(bit),

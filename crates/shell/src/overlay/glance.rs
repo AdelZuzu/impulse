@@ -16,6 +16,8 @@ use gpui_kit::{
 use model::CanvasEvent;
 use topmost::Area;
 
+use tweak_ui::{tokens, widgets::brackets};
+
 use super::{
     Layer, Playing,
     docks::{self, Docks},
@@ -25,7 +27,6 @@ use super::{
 use crate::{
     map::{LiveMap, Minimap},
     settings::Settings,
-    ui::{theme::*, widgets::brackets},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -324,7 +325,7 @@ struct Card {
 
 impl Render for Card {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().relative().size_full().border_1().border_color(line(0.14)).child(self.minimap.clone()).children(brackets(cx))
+        div().relative().size_full().border_1().border_color(tokens(cx).color.stroke_2).child(self.minimap.clone()).children(brackets(cx))
     }
 }
 

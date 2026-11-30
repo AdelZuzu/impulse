@@ -12,9 +12,9 @@ use std::{
 use anyhow::{Result, bail, ensure};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures::{
-    StreamExt,
+    SinkExt, StreamExt,
     channel::{
-        mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
+        mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded},
         oneshot,
     },
 };
@@ -34,6 +34,7 @@ const SESSION: &str = "/tophat.TophatService/Session";
 const SIDE_STREAMS: [&str; 2] = ["/tophat.TophatService/TelemetrySession", "/tophat.TophatService/EventsSession"];
 // A trainer's buffer messages are small; this only bounds what a local peer can make us hold.
 const MAX_MESSAGE: usize = 16 << 20;
+const INBOUND_BACKLOG: usize = 16;
 // Before `register` the peer is unauthenticated, so it gets a tiny budget: a few streams, a small
 // first message and a deadline.
 const REGISTER_MAX: usize = 4 << 10;
@@ -51,7 +52,7 @@ const UNIMPLEMENTED: u16 = 12;
 /// One service's message stream: whole flatbuffers messages each way.
 /// Dropping `outgoing` ends the session; `incoming` ends when the service goes away.
 pub struct Channel {
-    pub incoming: UnboundedReceiver<Vec<u8>>,
+    pub incoming: Receiver<Vec<u8>>,
     pub outgoing: UnboundedSender<Vec<u8>>,
 }
 
@@ -148,7 +149,7 @@ async fn session(body: RecvStream, mut respond: SendResponse<Bytes>, waiters: &W
     let mut inbound = Inbound::new(body, REGISTER_MAX);
     let first = tokio::time::timeout(REGISTER_WITHIN, inbound.next()).await;
     let client_id = match first {
-        Ok(Ok(Some(message))) => registered(&message),
+        Ok(Ok(Some(message))) => registered_id(&message),
         _ => None,
     };
     let Some(client_id) = client_id else {
@@ -157,40 +158,40 @@ async fn session(body: RecvStream, mut respond: SendResponse<Bytes>, waiters: &W
     let Some(waiter) = waiters.lock().unwrap().remove(&client_id) else {
         return reject(respond, PERMISSION_DENIED);
     };
-    let (to_consumer, incoming) = unbounded();
+    let (to_consumer, incoming) = channel(INBOUND_BACKLOG);
     let (outgoing, from_consumer) = unbounded();
     if waiter.send(Channel { incoming, outgoing }).is_err() {
         return reject(respond, CANCELLED);
     }
     inbound.max = MAX_MESSAGE;
     let mut send = respond.send_response(grpc_response()?, false)?;
-    tokio::select! {
-        () = read_loop(inbound, to_consumer) => {}
-        () = write_loop(&mut send, from_consumer) => {}
-    }
-    // Whichever side ended first, the call completes normally for the peer.
-    let _ = send.send_trailers(status(OK));
+    let code = tokio::select! {
+        res = read_loop(inbound, to_consumer) => match res {
+            Ok(()) => OK,
+            Err(err) => {
+                log::debug!("tophat read: {err}");
+                INVALID_ARGUMENT
+            }
+        },
+        () = write_loop(&mut send, from_consumer) => OK,
+    };
+    let _ = send.send_trailers(status(code));
     Ok(())
 }
 
 /// The client id of a `register` message; its `source` field.
-fn registered(message: &[u8]) -> Option<String> {
+fn registered_id(message: &[u8]) -> Option<String> {
     let table = Table::root(message)?;
     (table.text(0) == "register").then(|| table.text(4))
 }
 
-async fn read_loop(mut inbound: Inbound, to_consumer: UnboundedSender<Vec<u8>>) {
-    loop {
-        match inbound.next().await {
-            Ok(Some(message)) => {
-                if to_consumer.unbounded_send(message).is_err() {
-                    return;
-                }
-            }
-            Ok(None) => return,
-            Err(err) => return log::debug!("tophat read: {err}"),
+async fn read_loop(mut inbound: Inbound, mut to_consumer: Sender<Vec<u8>>) -> Result<()> {
+    while let Some(message) = inbound.next().await? {
+        if to_consumer.send(message).await.is_err() {
+            return Ok(());
         }
     }
+    Ok(())
 }
 
 async fn write_loop(send: &mut SendStream<Bytes>, mut from_consumer: UnboundedReceiver<Vec<u8>>) {
@@ -220,7 +221,8 @@ fn grpc_response() -> Result<Response<()>> {
 
 /// A gRPC "trailers-only" response: the call failed before any message.
 fn reject(mut respond: SendResponse<Bytes>, code: u16) -> Result<()> {
-    let response = Response::builder().status(200).header("content-type", "application/grpc").header("grpc-status", code).body(())?;
+    let mut response = grpc_response()?;
+    response.headers_mut().insert("grpc-status", code.into());
     respond.send_response(response, true)?;
     Ok(())
 }
@@ -367,6 +369,14 @@ mod tests {
         send.send_data(Bytes::new(), true).unwrap();
         assert!(soon(channel.incoming.next()).await.is_none());
         assert_eq!(trailer_status(&mut body).await, "0");
+    }
+
+    #[tokio::test]
+    async fn malformed_frame_ends_a_registered_session_with_invalid_argument() {
+        let server = Server::start().unwrap();
+        let (mut send, mut body, _channel) = session(&server, "client-1").await;
+        put(&mut send, Bytes::from_static(&[1, 0, 0, 0, 0]));
+        assert_eq!(trailer_status(&mut body).await, "3");
     }
 
     #[tokio::test]

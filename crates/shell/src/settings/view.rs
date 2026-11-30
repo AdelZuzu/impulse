@@ -1,27 +1,26 @@
-//! The SETTINGS dialog: its tabs, APPEARANCE and APP here; the others are views of their own slices.
-
-use std::iter;
+//! The SETTINGS dialog: its tabs, APPEARANCE (`appearance.rs`) and APP here; the others are views of their own slices.
 
 use gpui_kit::{
-    AnyView, App, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, IntoElement, Render, SharedString, Window,
-    component::{h_flex, input::InputState, scroll::ScrollableElement, v_flex},
+    AnyView, App, Context, Div, Entity, EventEmitter, IntoElement, Render, SharedString, Window,
+    component::{h_flex, input::InputState, scroll::ScrollableElement},
     div,
     prelude::*,
-    px, rgb,
+    px,
+};
+use i18n::Key;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{DialogHandle, WithTip, badge, clipped, hint, icon, name, switch, tabs, tip},
 };
 
-use i18n::{Key, LANGUAGES, Language};
-
-use super::{Folders, Lead, Panels, Prefs, Settings, Shown};
+use super::{Folders, Prefs, Settings, Shown, fonts::Face, look_fields::LookFields};
 use crate::ui::{
     assets::Icon,
-    dialog::dialog,
-    dropdown::{Marked, dropdown, trigger},
+    dialog::{show, titled},
     key,
     text::t,
-    theme::*,
-    widgets::{badge, choice, icon, list_row, mono, segmented, square, switch, tracked},
 };
+use client::looks::Refused;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -46,11 +45,21 @@ const TABS: [(Key, Tab); 8] = [
     (key::SETTINGS_ABOUT, Tab::About),
 ];
 
-/// The dialog's open list: a folder row's picks or the languages.
+/// The dialog's open list: a folder row's picks, the languages, the stages or a font picker's families.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Menu {
     Folder(usize),
     Language,
+    Stage,
+    Font(Face),
+}
+
+/// Which folds of the APPEARANCE tab are open.
+#[derive(Default)]
+pub(super) struct Folds {
+    pub details: bool,
+    pub color: bool,
+    pub advanced: bool,
 }
 
 /// The tabs other slices draw.
@@ -67,15 +76,20 @@ pub struct Tabs {
 pub struct Looked;
 
 pub struct SettingsView {
-    settings: Entity<Settings>,
+    pub(super) settings: Entity<Settings>,
     pub(super) folders: Entity<Folders>,
     // The folder rows' path fields, one per row of `folders`.
     pub(super) fields: Vec<Entity<InputState>>,
+    pub(super) look_fields: LookFields,
     pub(super) menu: Option<Menu>,
+    /// Why the last look was not saved or renamed.
+    pub(super) refused: Option<Refused>,
+    /// The id of the saved look whose name is being edited.
+    pub(super) renaming: Option<u32>,
+    pub(super) folds: Folds,
     tabs: Tabs,
     tab: Tab,
-    open: bool,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl EventEmitter<Looked> for SettingsView {}
@@ -85,164 +99,110 @@ impl SettingsView {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&folders, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&folders, window, |view, folders, &Shown(at), window, cx| view.folder_shown(folders, at, window, cx)).detach();
-        Self { settings, folders, fields: Vec::new(), menu: None, tabs, tab: Tab::Appearance, open: false, focus: cx.focus_handle() }
+        let look_fields = LookFields::new(window, cx);
+        let view = Self {
+            settings,
+            folders,
+            fields: Vec::new(),
+            look_fields,
+            menu: None,
+            refused: None,
+            renaming: None,
+            folds: Folds::default(),
+            tabs,
+            tab: Tab::Appearance,
+            dialog: None,
+        };
+        view.fields_follow(window, cx);
+        view
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open
+    pub fn is_open(&self, cx: &App) -> bool {
+        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A focused filter would keep taking keys behind the modal, and Escape closes it.
-        self.focus.focus(window, cx);
-        self.open = true;
+        if self.is_open(cx) {
+            return;
+        }
+        // What the last look left open or refused is cleared as the next opens: the card drew it through its exit.
+        (self.menu, self.refused, self.renaming) = (None, None, None);
+        self.dialog = show(titled(key::SETTINGS, 640., cx.entity(), cx), window, cx);
         // An update may have installed a newer version since the last look.
         self.folders.update(cx, |folders, cx| folders.scan(cx));
+        self.fields_follow(window, cx);
         cx.emit(Looked);
         cx.notify();
     }
 
-    pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.open = false;
-        self.menu = None;
-        cx.notify();
+    pub fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
+        }
     }
 
-    fn edit_prefs(&self, change: impl FnOnce(&mut Prefs), cx: &mut App) {
+    pub(super) fn edit_prefs(&self, change: impl FnOnce(&mut Prefs), cx: &mut App) {
         self.settings.update(cx, |settings, cx| settings.edit(change, cx));
     }
 
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex().min_w(px(168.)).flex_none().py(px(8.)).border_r_1().border_color(line(0.07)).bg(rgb(SUNKEN)).children(
-            TABS.into_iter().map(|(name, tab)| {
-                let current = tab == self.tab;
-                list_row(name.0, current)
-                    .h(px(34.))
-                    .px(px(14.))
-                    .gap(px(10.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(if current { TEXT_BRIGHT } else { DIM }))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.tab = tab;
-                        cx.emit(Looked);
-                        cx.notify();
-                    }))
-                    .child(div().w(px(6.)).when(current, |cell| cell.child(square(6., rgb(accent(cx))))))
-                    .child(tracked(&t(cx, name), TYPE_SMALL, 0.12).flex_nowrap())
-                    .when(tab == Tab::Plugins, |item| item.child(badge(t(cx, key::ALPHA), WARN)))
-            }),
-        )
+        let at = TABS.iter().position(|&(_, tab)| tab == self.tab).unwrap_or_default();
+        let plugins = TABS.iter().position(|&(_, tab)| tab == Tab::Plugins).unwrap_or_default();
+        let (alpha, view) = (t(cx, key::ALPHA), cx.weak_entity());
+        let strip = tabs("settings-tabs", t(cx, key::SETTINGS), TABS.map(|(name, _)| t(cx, name)), at, move |at, _, cx| {
+            view.update(cx, |view, cx| {
+                view.tab = TABS[at].1;
+                cx.emit(Looked);
+                cx.notify();
+            })
+            .ok();
+        })
+        .vertical()
+        .badge(plugins, alpha.clone(), badge(alpha, Role::Warning, cx));
+        let tk = tokens(cx);
+        div().w(px(168.)).flex_none().py(tk.u(2.)).border_r_1().border_color(tk.color.stroke_1).child(strip)
     }
 
     fn app(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let folders = self.folder_rows(cx);
+        let language = self.language_row(cx);
         let prefs = self.settings.read(cx).prefs();
         let (close_to_tray, hidden, ask_unconfirmed) = (!prefs.quit_on_close, prefs.hide_from_capture, !prefs.skip_unconfirmed_warning);
-        let names: Vec<SharedString> =
-            languages().map(|ours| ours.map_or_else(|| t(cx, key::LANGUAGE_SYSTEM), |ours| ours.name.into())).collect();
-        let current = languages().position(|ours| ours == prefs.chosen()).unwrap_or_default();
-        let width = px(160.);
-        let shown = trigger("language", names[current].clone()).w(width);
-        let open = self.menu == Some(Menu::Language);
-        let language = dropdown(shown, Menu::Language, open_menu, open, names, Marked::chosen(&[current]), width, cx, |view, at, _, cx| {
-            let tag = languages().nth(at).flatten().map(|ours| ours.tag.to_owned());
-            view.edit_prefs(|prefs| prefs.language = tag, cx);
-        });
-        v_flex()
+        let in_game = prefs.overlay_in_game();
+        let toggle = |id: &'static str, name: Key, about: Key, note: Option<Key>, on: bool, set: fn(&mut Prefs, bool)| {
+            noted(t(cx, name), t(cx, about), note.map(|note| t(cx, note)), cx).child(
+                switch(id, t(cx, name), on, cx).on_press(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| set(prefs, !on), cx))),
+            )
+        };
+        // The in-game overlay is drawn in the game's own picture, which a capture takes whole.
+        let inside = in_game.then_some(key::HIDE_FROM_CAPTURE_INSIDE);
+        let tk = tokens(cx);
+        div()
+            .flex()
+            .flex_col()
             .flex_1()
             .min_w_0()
-            .px(px(18.))
-            .py(px(6.))
+            .px(tk.u(4.5))
+            .py(tk.u(1.5))
             .children(folders)
-            .child(row(t(cx, key::LANGUAGE), t(cx, key::LANGUAGE_HINT), 64.).mt(px(12.)).border_t_1().child(language))
+            .child(language)
+            .child(toggle("close-to-tray", key::CLOSE_TO_TRAY, key::CLOSE_TO_TRAY_HINT, None, close_to_tray, |p, on| p.quit_on_close = !on))
+            // On until ALWAYS PLAY was pressed in the question itself.
+            .child(toggle("unconfirmed-ask", key::RUN_UNCONFIRMED_ASK, key::RUN_UNCONFIRMED_ASK_HINT, None, ask_unconfirmed, |p, on| {
+                p.skip_unconfirmed_warning = !on
+            }))
             .child(
-                row(t(cx, key::CLOSE_TO_TRAY), t(cx, key::CLOSE_TO_TRAY_HINT), 64.).child(
-                    switch("close-to-tray", close_to_tray, cx)
-                        .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.quit_on_close = close_to_tray, cx))),
-                ),
-            )
-            .child(row(t(cx, key::RUN_UNCONFIRMED_ASK), t(cx, key::RUN_UNCONFIRMED_ASK_HINT), 64.).child(
-                // On until ALWAYS PLAY was pressed in the question itself.
-                switch("unconfirmed-ask", ask_unconfirmed, cx).on_click(
-                    cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.skip_unconfirmed_warning = ask_unconfirmed, cx)),
-                ),
-            ))
-            .child(
-                row(t(cx, key::HIDE_FROM_CAPTURE), t(cx, key::HIDE_FROM_CAPTURE_HINT), 64.).child(
-                    switch("hide-from-capture", hidden, cx)
-                        .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.hide_from_capture = !hidden, cx))),
-                ),
-            )
-            .child(
-                h_flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .py(px(12.))
-                    .child(icon(Icon::Info, 13., rgb(FAINT)))
-                    .child(mono(t(cx, key::HIDE_FROM_CAPTURE_INSIDE), TYPE_LABEL).flex_1().min_w_0().text_color(rgb(FAINT))),
-            )
-    }
-
-    fn appearance(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let prefs = self.settings.read(cx).prefs();
-        let (accent, lead, panels, reduce_motion) = (prefs.accent(), prefs.lead, prefs.panels, prefs.reduce_motion);
-        let swatches = ACCENTS.map(|(name, color, label)| {
-            let current = color == accent;
-            v_flex()
-                .id(name)
-                .items_center()
-                .gap(px(5.))
-                .cursor_pointer()
-                .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.set_accent(color), cx)))
-                .child(
-                    div()
-                        .size(px(28.))
-                        .p(px(3.))
-                        .border_1()
-                        .border_color(if current { rgb(color) } else { line(0.16) })
-                        .child(div().size_full().bg(rgb(color))),
-                )
-                .child(mono(t(cx, label), TYPE_TAG).text_color(rgb(if current { TEXT } else { FAINT })))
-        });
-        let lead = |id: &'static str, label: Key, choose: Lead| {
-            choice(id, t(cx, label), lead == choose, cx)
-                .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.lead = choose, cx)))
-        };
-        let panels = |id: &'static str, label: Key, choose: Panels| {
-            choice(id, t(cx, label), panels == choose, cx)
-                .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.panels = choose, cx)))
-        };
-        v_flex()
-            .flex_1()
-            .px(px(18.))
-            .py(px(6.))
-            .child(row(t(cx, key::ACCENT), t(cx, key::ACCENT_HINT), 72.).child(h_flex().gap(px(10.)).children(swatches)))
-            .child(row(t(cx, key::SIDEBAR), t(cx, key::SIDEBAR_HINT), 64.).child(
-                segmented().h(px(26.)).child(lead("lead-number", key::SIDEBAR_NUMBER, Lead::Number)).child(lead(
-                    "lead-thumbnail",
-                    key::SIDEBAR_THUMBNAIL,
-                    Lead::Thumbnail,
-                )),
-            ))
-            .child(row(t(cx, key::PANELS), t(cx, key::PANELS_HINT), 64.).child(
-                segmented().h(px(26.)).child(panels("panels-top", key::PANELS_TOP, Panels::Top)).child(panels(
-                    "panels-side",
-                    key::PANELS_SIDE,
-                    Panels::Side,
-                )),
-            ))
-            .child(
-                row(t(cx, key::REDUCE_MOTION), t(cx, key::REDUCE_MOTION_HINT), 64.).border_b_0().child(
-                    switch("reduce-motion", reduce_motion, cx)
-                        .on_click(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| prefs.reduce_motion = !reduce_motion, cx))),
-                ),
+                toggle("hide-from-capture", key::HIDE_FROM_CAPTURE, key::HIDE_FROM_CAPTURE_HINT, inside, hidden, |p, on| {
+                    p.hide_from_capture = on
+                })
+                .border_b_0(),
             )
     }
 }
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = h_flex().items_stretch().min_h(px(300.)).child(self.tabs(cx)).child(
+        div().flex().items_stretch().min_h(px(300.)).child(self.tabs(cx)).child(
             div().id("settings-page").flex_1().min_w_0().overflow_y_scrollbar().child(match self.tab {
                 Tab::Appearance => self.appearance(cx).into_any_element(),
                 Tab::Overlay => self.tabs.overlay.clone().into_any_element(),
@@ -253,28 +213,52 @@ impl Render for SettingsView {
                 Tab::Plugins => self.tabs.plugins.clone().into_any_element(),
                 Tab::About => self.tabs.about.clone().into_any_element(),
             }),
-        );
-        dialog("settings", t(cx, key::SETTINGS), 640., &self.focus, |view: &mut Self, _, cx| view.close(cx), body, cx)
+        )
     }
 }
 
-/// The language menu: the system's (`None`), then each language we ship.
-fn languages() -> impl Iterator<Item = Option<Language>> {
-    iter::once(None).chain(LANGUAGES.iter().copied().map(Some))
+/// A setting's name over what it does (none: no line).
+pub fn label(title: impl Into<SharedString>, about: impl Into<SharedString>, cx: &App) -> Div {
+    described(title, about.into(), None, false, cx)
 }
 
-pub(super) fn open_menu(view: &mut SettingsView) -> &mut Option<Menu> {
-    &mut view.menu
+/// `note`: a yellow (i) after the name, the text in its tip.
+/// `cut`: the hint stays on one line, cut where the box ends, its whole in a tip.
+fn described(title: impl Into<SharedString>, about: SharedString, note: Option<SharedString>, cut: bool, cx: &App) -> Div {
+    let tk = tokens(cx);
+    // Ids of their own: a tab's rows share one id scope, and a tip is keyed by its id.
+    let note = note.map(|note| div().id(note.clone()).child(icon(Icon::Info.path(), 13., tk.color.warning.ink)).tip(tip(note)));
+    let label = div().flex().flex_col().child(h_flex().gap(tk.u(1.5)).child(name(title, cx)).children(note));
+    if about.is_empty() {
+        return label;
+    }
+    // A pixel over the kit's hint: the HUD's mono hint reads small in a settings row.
+    let size = tk.text(tk.character.of_text(Text::Hint).size) + px(1.);
+    let about = match cut {
+        true => clipped(about.clone(), Text::Hint, about).text_color(tk.color.text_3).text_size(size).into_any_element(),
+        false => hint(about, cx).text_size(size).into_any_element(),
+    };
+    // A caps title starts lower in its line than a hint ends, so the pair sits 2 px low in its row: the pad lifts it.
+    label.pb(px(4.)).child(about)
 }
 
-pub fn label(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
-    v_flex()
-        .gap(px(4.))
-        .child(tracked(&title.into(), TYPE_BODY, 0.1).font_weight(FontWeight::SEMIBOLD))
-        .child(mono(hint, TYPE_LABEL).font_weight(FontWeight::NORMAL).text_color(rgb(FAINT)))
+/// A setting's row: the control the caller adds keeps its width; the hint takes one line. Without one the row is tighter.
+pub fn row(title: impl Into<SharedString>, about: impl Into<SharedString>, cx: &App) -> Div {
+    noted(title, about, None, cx)
 }
 
-/// The control the caller adds keeps its width; a long hint wraps.
-pub fn row(title: impl Into<SharedString>, hint: impl Into<SharedString>, height: f32) -> Div {
-    h_flex().min_h(px(height)).gap(px(16.)).border_b_1().border_color(line(0.07)).child(label(title, hint).flex_1().min_w_0())
+/// A `row` whose name carries a note: what matters to some of its users only.
+pub fn noted(title: impl Into<SharedString>, about: impl Into<SharedString>, note: Option<SharedString>, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let about = about.into();
+    let (least, pad) = if about.is_empty() { (0., 1.) } else { (56., 2.5) };
+    div()
+        .flex()
+        .items_center()
+        .min_h(px(least))
+        .py(tk.u(pad))
+        .gap(tk.u(4.))
+        .border_b_1()
+        .border_color(tk.color.stroke_1)
+        .child(described(title, about, note, true, cx).flex_1().min_w_0())
 }

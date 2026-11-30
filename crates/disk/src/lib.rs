@@ -12,7 +12,10 @@ use std::{
 
 use anyhow::{Context, Result};
 
-pub use stored::{Stored, VERSION, read};
+pub use stored::{Stored, VERSION, read, write_json, write_versioned};
+
+/// How `replace`'s temporary files start: a folder sweep leaves them alone.
+pub const TEMP: &str = ".t-";
 
 /// Writes through a temporary file, so a crash never leaves a half-written one.
 pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
@@ -27,7 +30,8 @@ pub fn stage(dir: &Path) -> Result<Staged> {
     // Two writers, in this process or another instance, must not share the temporary file.
     static NEXT: AtomicU32 = AtomicU32::new(0);
     fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-    let path = dir.join(format!("{}.{}.tmp", process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    // A short name of its own: a 255-character target still fits beside it.
+    let path = dir.join(format!("{TEMP}{}-{}", process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let file = File::create(&path).with_context(|| format!("create {}", path.display()))?;
     Ok(Staged { file: Some(file), path })
 }
@@ -79,6 +83,21 @@ pub fn size(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replace_takes_a_long_name_and_leaves_no_temporary_file_when_it_fails() {
+        let dir = std::env::temp_dir().join(format!("impulse-disk-replace-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let long = dir.join(format!("{}.json", "a".repeat(250)));
+        replace(&long, b"ok").unwrap();
+        assert_eq!(fs::read(&long).unwrap(), b"ok");
+        let blocked = dir.join("dir");
+        fs::create_dir_all(&blocked).unwrap();
+        assert!(replace(&blocked, b"data").is_err());
+        assert!(fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(TEMP)));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_staged_file_is_there_once_published_and_gone_when_dropped() {

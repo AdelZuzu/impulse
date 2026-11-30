@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf};
+use std::path::PathBuf;
 
 use super::{
     App,
@@ -7,19 +7,19 @@ use super::{
 
 pub const CLIENT: &str = "GalaxyClient.exe";
 
-/// GOG Galaxy's folder, when its client is there.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// GOG Galaxy's folder from its registry entry, when its client is there.
 pub fn launcher() -> Option<PathBuf> {
-    let registered = registry::value(LOCAL_MACHINE, r"SOFTWARE\GOG.com\GalaxyClient\paths", "client", View::Wow32).map(PathBuf::from);
-    let default = env::var_os("ProgramFiles(x86)").map(|programs| PathBuf::from(programs).join("GOG Galaxy"));
-    [registered, default].into_iter().flatten().find(|dir| dir.join(CLIENT).is_file())
+    let dir = PathBuf::from(registry::value(LOCAL_MACHINE, r"SOFTWARE\GOG.com\GalaxyClient\paths", "client", View::Wow32)?);
+    dir.join(CLIENT).is_file().then_some(dir)
 }
 
 // Galaxy and offline installers both register here, so the Galaxy client is not required.
 pub fn apps() -> Vec<App> {
-    let Some(games) = registry::open(LOCAL_MACHINE, r"SOFTWARE\GOG.com\Games", View::Wow32) else {
-        return Vec::new();
-    };
-    registry::children(&games, View::Wow32)
+    registry::children(LOCAL_MACHINE, r"SOFTWARE\GOG.com\Games", View::Wow32)
         .into_iter()
         .filter_map(|(_, key)| {
             let id: u64 = registry::string(&key, "gameID")?.parse().ok()?;

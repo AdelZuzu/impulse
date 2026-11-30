@@ -5,22 +5,22 @@ use std::{
     f64::consts::PI,
 };
 
-use anyhow::{Context, Result};
-use model::{Frame, Group, Level, Point};
-use serde::{Deserialize, Deserializer};
+use anyhow::{Context, Result, anyhow};
+use model::{Failure, FailureKind, Frame, Group, Level, Point};
+use serde::Deserialize;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 
 use super::archives;
-use crate::catalog::ART_CDN;
+use crate::{
+    catalog::{ART_CDN, art_path},
+    or_default,
+};
 
 const STORAGE_CDN: &str = "https://storage-cdn.wemod.com";
 const GRAY: u32 = 0x80_80_80;
 /// The sphere Wand's coordinates are projected on.
 const CIRCUMFERENCE: f64 = 2. * PI * 6_371_000.;
-
-fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
-}
 
 #[derive(Deserialize)]
 struct Response<'a> {
@@ -206,10 +206,10 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
         let at = point(&at)?;
         let group = *groups.get(p.subcategory_external_id.as_deref()?)?;
         // The CDN has 250, 750 and 1920 px; 750 stays sharp on the card.
-        let path = match (p.image_id, p.image_path.filter(|path| !path.is_empty())) {
+        let path = match (p.image_id, p.image_path) {
             (Some(id), _) => Some(format!("{ART_CDN}/game_map_pin/{id}/{{size}}.webp")),
-            (None, Some(path)) if path.starts_with("http") => Some(path),
-            (None, Some(path)) => Some(format!("{STORAGE_CDN}{path}")),
+            (None, Some(path)) if https(&path) => Some(path),
+            (None, Some(path)) => art_path(&path).map(|path| format!("{STORAGE_CDN}{path}")),
             (None, None) => None,
         };
         let image = path.map(|path| model::Picture { preview: path.replace("{size}", "750"), full: path.replace("{size}", "1920") });
@@ -222,7 +222,7 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
             description: p.description.unwrap_or_default(),
             group,
             image,
-            video: p.video_path.filter(|video| !video.is_empty()),
+            video: p.video_path.filter(|video| https(video)),
             // In the game's own order, as the trainer's position is.
             position: p.game_coords.map(|game| [game.x, game.y, game.z]),
             level: match p.vertical_level.as_deref() {
@@ -241,12 +241,15 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
     let regions = features::<Style>(regions)
         .filter_map(|Feature { geometry, properties: style }| {
             let Geometry::Polygon(rings) = geometry else { return None };
+            let outer: Vec<Point> = rings.first()?.iter().filter_map(|at| point(at)).collect();
+            let zoom = style.zoom();
+            let id = style.external_id.unwrap_or_else(|| region_id(&outer));
             Some(model::Region {
-                outlines: vec![rings.first()?.iter().filter_map(|at| point(at)).collect()],
+                outlines: vec![outer],
                 color: color(style.color.as_deref(), GRAY),
                 thickness: style.line_thickness.unwrap_or(1.),
-                zoom: style.zoom(),
-                id: style.external_id.or_else(|| style.title.clone()).unwrap_or_default(),
+                zoom,
+                id,
                 name: style.title.unwrap_or_default(),
             })
         })
@@ -295,11 +298,11 @@ fn tiles(source: Option<TileSource>) -> Result<model::Tiles> {
             Some(levels(template, false, source.tile_size, source.min_zoom, source.max_zoom))
         })
     });
-    tiles.context("unsupported tile source")
+    tiles.ok_or_else(|| anyhow!("unsupported tile source").context(Failure::new(FailureKind::Unsupported)))
 }
 
 fn xyz(source: TileSource) -> Option<model::Tiles> {
-    let template = source.url_template.filter(|_| source.kind.as_deref() == Some("xyz"))?;
+    let template = source.url_template.filter(|template| source.kind.as_deref() == Some("xyz") && https(template))?;
     Some(levels(template, source.scheme.as_deref() == Some("tms"), source.tile_size, source.min_zoom, source.max_zoom))
 }
 
@@ -308,11 +311,30 @@ fn levels(template: String, flipped: bool, size: Option<u32>, min_zoom: Option<u
     model::Tiles {
         template,
         flipped,
-        size: size.unwrap_or(256),
+        size: size.filter(|&size| size > 0).unwrap_or(256),
         min_zoom: min_zoom.unwrap_or_default().min(max_zoom),
         max_zoom,
         bounds: None,
     }
+}
+
+// Media loads check every hop's address: here only the scheme.
+fn https(url: &str) -> bool {
+    url.starts_with("https://")
+}
+
+// Locale-independent fallback ID from projected outer-ring vertices so hidden-region state survives language changes.
+fn region_id(outer: &[Point]) -> String {
+    let mut hasher = Sha256::new();
+    for p in outer {
+        hasher.update(format!("{:.7},{:.7};", p.x, p.y).as_bytes());
+    }
+    let digest = hasher.finalize();
+    let mut out = String::from("~");
+    for b in &digest[..8] {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
 }
 
 /// `#rrggbb`; anything else is `fallback`.

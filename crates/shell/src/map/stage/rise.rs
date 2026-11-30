@@ -1,10 +1,13 @@
 //! How far above or below the player a pin near them is: an arrow and the game's units under its tip.
 
-use gpui_kit::{App, SharedString, Window, point, px};
+use gpui_kit::{App, SharedString, Window, point, px, rgb};
 use model::{Frame, Map, Point};
 
-use super::{Stage, camera::Camera, paint::text};
-use crate::ui::theme::{TEXT_BRIGHT, TYPE_CAPTION};
+use super::{
+    PaintLook, Stage,
+    camera::Camera,
+    label::{LabelStyle, text},
+};
 
 // On the plane, where about a metre is 1e-4: pins this near get the mark, and none for a smaller difference.
 const NEAR: f64 = 5e-3;
@@ -20,17 +23,19 @@ impl Stage {
         map: &Map,
         places: impl Iterator<Item = (Point, [f64; 3])>,
         camera: &Camera,
+        look: &PaintLook,
         window: &mut Window,
         cx: &mut App,
     ) {
         let board = self.board.read(cx);
         let (Some(frame), Some(player)) = (&map.frame, board.player.filter(|_| board.here && board.saved.view().rises)) else { return };
+        let style = LabelStyle { height: look.count_size, color: rgb(look.palette.light).into(), shadow: true };
         let (ground, area, origin) = ((frame.to_map(player), frame.height(player)), self.size(), self.bounds.origin);
         for (at, position) in places {
             let Some(rise) = rise(frame, ground, at, position) else { continue };
             let label = self.shown.rises.entry(rise).or_insert_with(|| label(rise)).clone();
             let (x, y) = camera.to_view(at, area);
-            text(label, TYPE_CAPTION, TEXT_BRIGHT, true, origin + point(px(x as f32), px(y as f32 + BELOW)), window, cx);
+            text(label, origin + point(px(x as f32), px(y as f32 + BELOW)), style, look, window, cx);
         }
     }
 }

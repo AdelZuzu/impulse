@@ -53,6 +53,10 @@ impl Capture {
                 self.done = true;
                 return Some(Step::Done(outcome));
             }
+            // A press past the most keys would shift the oldest out.
+            if !self.held.takes(vk) {
+                return None;
+            }
             self.held.press(vk);
             return Some(Step::Preview(self.held.chord()));
         }
@@ -127,5 +131,20 @@ mod tests {
     #[test]
     fn a_release_it_never_saw_pressed_is_ignored() {
         assert_eq!(feed(&[(0x41, false)]), [None]);
+    }
+
+    #[test]
+    fn eighth_nonmodifier_is_rejected_before_evicting_the_oldest() {
+        let mut capture = Capture::default();
+        for vk in b'A'..=b'G' {
+            assert!(matches!(capture.key(vk, true), Some(Step::Preview(_))));
+        }
+        assert_eq!(capture.key(b'H', true), None);
+        assert_eq!(
+            capture.key(b'A', false),
+            Some(Step::Done(Outcome::Bound(
+                chord(&[b'A' as _, b'B' as _, b'C' as _, b'D' as _, b'E' as _, b'F' as _, b'G' as _]).unwrap()
+            )))
+        );
     }
 }

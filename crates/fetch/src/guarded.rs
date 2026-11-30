@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use ureq::{
     Agent,
     http::Uri,
@@ -18,9 +18,7 @@ use ureq::{
 };
 use url::Url;
 
-use crate::{Response, USER_AGENT, edge_of, etag_of};
-
-const MAX_REDIRECTS: usize = 5;
+use crate::{Response, USER_AGENT};
 
 /// Marker for a URL, redirect hop or host outside what the caller allowed. A caller detects it with
 /// `error.downcast_ref::<fetch::Refused>().is_some()` (or `error.chain().any(|e| e.is::<fetch::Refused>())`).
@@ -72,48 +70,23 @@ static AGENT: LazyLock<Agent> = LazyLock::new(|| {
 /// A refused URL, hop or host is an error carrying [`Refused`].
 pub fn guarded(url: &str, allowed: &dyn Fn(&str) -> bool, limit: u64, timeout: Duration) -> Result<Response> {
     let deadline = Instant::now() + timeout;
-    let mut current = Url::parse(url).map_err(|_| anyhow!("not a valid URL"))?;
-    for _ in 0..=MAX_REDIRECTS {
-        check(&current, allowed)?;
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            bail!("request timed out");
-        }
-        let host = current.host_str().unwrap_or_default().to_owned();
-        let mut response = AGENT
-            .get(current.as_str())
-            .config()
-            .timeout_global(Some(left))
-            .build()
-            .call()
-            .map_err(request_error)
-            .with_context(|| format!("GET {host}"))?;
-        let status = response.status().as_u16();
-        let location = response.headers().get("location").and_then(|v| v.to_str().ok());
-        if let Some(next) = redirect_target(&current, status, location)? {
-            current = next;
-            continue;
-        }
-        let etag = etag_of(response.headers());
-        let edge = edge_of(status, response.headers());
-        let body = match status {
-            200..=299 => response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| match e {
-                ureq::Error::BodyExceedsLimit(_) => anyhow::Error::new(Refused).context(format!("{host}: a body past {limit} bytes")),
-                other => anyhow::Error::new(other).context(format!("read {host}")),
-            })?,
-            _ => Vec::new(),
-        };
-        return Ok(Response { status, etag, body, edge });
-    }
-    bail!("too many redirects")
-}
-
-/// Keeps the `Refused` marker the resolver put inside ureq's error.
-fn request_error(error: ureq::Error) -> anyhow::Error {
-    match error {
-        ureq::Error::Other(inner) if inner.is::<Refused>() => anyhow::Error::new(Refused).context("host has no public address"),
-        other => anyhow::Error::new(other),
-    }
+    let first = Url::parse(url).map_err(|_| anyhow!("not a valid URL"))?;
+    let (at, mut answer) = crate::follow(
+        first,
+        |hop| check(hop, allowed),
+        |hop, _| match deadline.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => Err(ureq::Error::Timeout(ureq::Timeout::Global)),
+            left => AGENT.get(hop.as_str()).config().timeout_global(Some(left)).build().call(),
+        },
+    )?;
+    let body = match answer.status().as_u16() {
+        200..=299 => answer.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| match e {
+            ureq::Error::BodyExceedsLimit(_) => anyhow::Error::new(Refused).context(format!("a body past {limit} bytes")),
+            other => crate::failed("read", &at, other),
+        })?,
+        _ => Vec::new(),
+    };
+    Ok(Response::of(&answer, body))
 }
 
 /// The scheme and host rule for the first URL and for every redirect hop.
@@ -121,22 +94,14 @@ fn check(url: &Url, allowed: &dyn Fn(&str) -> bool) -> Result<()> {
     if url.scheme() != "https" {
         return Err(anyhow::Error::new(Refused).context(format!("scheme {} is not https", url.scheme())));
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(anyhow::Error::new(Refused).context("URL credentials are not allowed"));
+    }
     match url.host_str() {
         Some(host) if allowed(host) => Ok(()),
         Some(host) => Err(anyhow::Error::new(Refused).context(format!("host {host} is not allowed"))),
         None => Err(anyhow::Error::new(Refused).context("URL has no host")),
     }
-}
-
-/// The next URL for a redirect response, `None` when the response is final.
-fn redirect_target(base: &Url, status: u16, location: Option<&str>) -> Result<Option<Url>> {
-    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
-        return Ok(None);
-    }
-    let Some(location) = location else { return Ok(None) };
-    // Relative locations resolve against the hop that sent them.
-    let next = base.join(location).map_err(|_| anyhow!("redirect to an invalid URL"))?;
-    Ok(Some(next))
 }
 
 /// True for an address a plugin may reach: not loopback, private, link-local, shared, reserved or multicast.
@@ -299,7 +264,7 @@ mod tests {
     #[test]
     fn a_relative_location_resolves_against_the_current_url() {
         let base = url("https://cdn.example.com/a/b?q=1");
-        let next = |location| redirect_target(&base, 302, Some(location)).expect("valid").expect("redirect");
+        let next = |location| crate::redirect_target(&base, 302, Some(location)).expect("valid").expect("redirect");
         assert_eq!(next("/c").as_str(), "https://cdn.example.com/c");
         assert_eq!(next("d").as_str(), "https://cdn.example.com/a/d");
         assert_eq!(next("//other.example.com/e").as_str(), "https://other.example.com/e");
@@ -311,10 +276,10 @@ mod tests {
         let base = url("https://cdn.example.com/a");
         let allowed = |host: &str| host == "cdn.example.com";
         for location in ["http://cdn.example.com/x", "https://evil.example.com/x", "//evil.example.com/x"] {
-            let next = redirect_target(&base, 301, Some(location)).expect("valid").expect("redirect");
+            let next = crate::redirect_target(&base, 301, Some(location)).expect("valid").expect("redirect");
             assert!(check(&next, &allowed).is_err(), "{location}");
         }
-        let same = redirect_target(&base, 301, Some("/x")).expect("valid").expect("redirect");
+        let same = crate::redirect_target(&base, 301, Some("/x")).expect("valid").expect("redirect");
         assert!(check(&same, &allowed).is_ok());
     }
 
@@ -322,11 +287,11 @@ mod tests {
     fn only_redirect_statuses_with_a_location_are_followed() {
         let base = url("https://cdn.example.com/a");
         for status in [301, 302, 303, 307, 308] {
-            assert!(redirect_target(&base, status, Some("/x")).expect("valid").is_some(), "{status}");
-            assert!(redirect_target(&base, status, None).expect("valid").is_none(), "{status}");
+            assert!(crate::redirect_target(&base, status, Some("/x")).expect("valid").is_some(), "{status}");
+            assert!(crate::redirect_target(&base, status, None).expect("valid").is_none(), "{status}");
         }
         for status in [200, 204, 300, 304, 305, 404, 500] {
-            assert!(redirect_target(&base, status, Some("/x")).expect("valid").is_none(), "{status}");
+            assert!(crate::redirect_target(&base, status, Some("/x")).expect("valid").is_none(), "{status}");
         }
     }
 
@@ -334,7 +299,13 @@ mod tests {
     fn a_refused_first_url_fails_before_any_request() {
         let allowed = |host: &str| host == "cdn.example.com";
         let timeout = Duration::from_secs(5);
-        for bad in ["http://cdn.example.com/a", "https://evil.example.com/a", "file:///c:/x"] {
+        for bad in [
+            "http://cdn.example.com/a",
+            "https://evil.example.com/a",
+            "file:///c:/x",
+            "https://u:p@cdn.example.com/a",
+            "https://u@cdn.example.com/a",
+        ] {
             let error = guarded(bad, &allowed, 1024, timeout).err().expect(bad);
             assert!(refused(&error), "{bad}");
         }

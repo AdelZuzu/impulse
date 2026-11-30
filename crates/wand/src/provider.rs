@@ -23,7 +23,7 @@ use crate::{
     run::Host,
     session::{self, Session, Source, account},
     store,
-    texts::{self, *},
+    texts::*,
     trainer::{self, Stamp, Trainer},
     transport::{self, Transport},
 };
@@ -90,7 +90,7 @@ impl Wand {
         let (link, refreshes) = &mut *guard;
         let refresh = match link.peek() {
             Some(Err(_)) => Some(*refreshes),
-            Some(Ok((session, ..))) if session.is_rejected() => Some(true),
+            Some(Ok((session, ..))) if session.needs_refresh() => Some(true),
             _ => None,
         };
         if let Some(refresh) = refresh {
@@ -105,8 +105,8 @@ impl model::Source for Wand {
         crate::source()
     }
 
-    fn texts(&self) -> model::Files {
-        texts::files()
+    fn bundled(&self) -> bool {
+        true
     }
 
     fn name(&self) -> model::Text {
@@ -122,6 +122,7 @@ impl model::Accounts for Wand {
                 let dir = dir.clone();
                 unblock(move || account::cached(&dir)).await
             };
+            let had_cached = cached.is_some();
             let known = cached.as_ref().is_some_and(|(_, fresh)| *fresh);
             if let Some((account, _)) = cached {
                 send(&tx, SignIn::Account(Account { name: account.username }));
@@ -133,6 +134,9 @@ impl model::Accounts for Wand {
             // A new session from Wand may be another account than the one kept.
             if known && !matches!(source, Source::Wand) {
                 return;
+            }
+            if had_cached && matches!(source, Source::Wand) {
+                send(&tx, SignIn::Cleared);
             }
             match account::fetch(&session, &transport, &dir).await {
                 Ok(account) => send(&tx, SignIn::Account(Account { name: account.username })),
@@ -181,15 +185,22 @@ impl model::Overlays for Wand {
 
 impl model::Trainers for Wand {
     /// The API is asked only when the disk copy is missing or was fetched for another trainer, build or locale.
-    fn trainer(&self, offer: &Offer, build: Option<u32>, locale: &Locale) -> BoxStream<'static, Snapshot<model::Trainer>> {
-        let stamp = Stamp { updated_at: offer.revision.clone(), version: build, locale: locale::served(locale).to_owned() };
+    fn trainer(
+        &self,
+        offer: &Offer,
+        build: Option<u32>,
+        locale: &Locale,
+        version: Option<&str>,
+    ) -> BoxStream<'static, Snapshot<model::Trainer>> {
+        let stamp = Stamp::new(offer.revision.clone(), build, version, locale::served(locale).to_owned());
+        let version = version.map(str::to_owned);
         // A trainer's id is its game's.
         let (dir, id, session, host) = (self.data_dir.clone(), offer.id.id().to_owned(), self.session(), self.host.clone());
         let (hotkeys, mark) = (self.hotkeys.clone(), self.marks.of(offer.id.id()));
         channel(|tx| async move {
             let copy = {
-                let (dir, id) = (dir.clone(), id.clone());
-                unblock(move || trainer::cached(&dir, &id)).await
+                let (dir, id, version) = (dir.clone(), id.clone(), version.clone());
+                unblock(move || trainer::cached(&dir, &id, version.as_deref())).await
             };
             let custom = hotkeys.await;
             let custom = custom.get(&*id);
@@ -201,7 +212,7 @@ impl model::Trainers for Wand {
             }
             let fetched = async {
                 let (session, transport, _) = session.await?;
-                trainer::fetch(&session, &transport, &dir, &id, stamp).await
+                trainer::fetch(&session, &transport, &dir, &id, version.as_deref(), stamp).await
             }
             .await;
             if let Err(e) = &fetched {
@@ -209,6 +220,19 @@ impl model::Trainers for Wand {
             }
             send(&tx, Snapshot::Fresh(fetched.map(snapshot).map_err(Failure::from)));
         })
+    }
+
+    /// Asked of the API each time: the list is short, and the menu that shows it opens rarely.
+    fn versions(&self, offer: &Offer, _locale: &Locale) -> BoxFuture<'static, Result<Vec<model::TrainerVersion>, Failure>> {
+        let (id, session) = (offer.id.id().to_owned(), self.session());
+        async move {
+            let (session, transport, _) = session.await?;
+            trainer::history(&session, &transport, &id).await.map_err(|e| {
+                log::warn!("trainer {id} history: {e:#}");
+                Failure::from(e)
+            })
+        }
+        .boxed()
     }
 }
 
@@ -234,7 +258,9 @@ impl model::Maps for Wand {
                 if let Err(e) = &fetched {
                     log::warn!("map {}: {e:#}", offer.id);
                 }
-                icons = fetched.as_mut().ok().and_then(|copy| copy.icons.take());
+                if let Ok(copy) = &mut fetched {
+                    icons = copy.icons.take();
+                }
                 send(&tx, Snapshot::Fresh(fetched.map(|copy| copy.map).map_err(Failure::from)));
             }
             if let Some(icons) = icons
@@ -304,8 +330,7 @@ impl model::Caches for Wand {
 /// The cheat list with a runner for exactly its plan.
 /// `custom` holds the hotkeys the user changed in Wand for this game.
 fn snapshot(trainer: Trainer, host: &Host, custom: Option<&HashMap<String, store::Slots>>, mark: Mark) -> model::Trainer {
-    let runner = host.runner(trainer.load());
-    let mut trainer = trainer.into_model(runner);
+    let mut trainer = trainer.into_model(|load| host.runner(load));
     // A title's map flags say it too: many blueprints leave their own bits out.
     trainer.location |= mark.live;
     trainer.teleport |= mark.teleport;
@@ -316,10 +341,10 @@ fn snapshot(trainer: Trainer, host: &Host, custom: Option<&HashMap<String, store
 }
 
 fn connect(transport: &Result<Transport, Failure>, data_dir: &Path, refresh: bool) -> Shared<BoxFuture<'static, Link>> {
-    let (transport, vault, dir) = (transport.clone(), data_dir.join("session.bin"), data_dir.to_owned());
+    let (transport, dir) = (transport.clone(), data_dir.to_owned());
     async move {
         let transport = transport?;
-        let (session, source) = session::connect(&transport, vault, refresh).await.map_err(|e| {
+        let (session, source) = session::connect(&transport, dir, refresh).await.map_err(|e| {
             let failure = Failure::from(e);
             // No Wand, no sign-in or no network is the user's setup, not a fault.
             match failure.kind {
@@ -328,16 +353,12 @@ fn connect(transport: &Result<Transport, Failure>, data_dir: &Path, refresh: boo
             }
             failure
         })?;
-        // The kept name may be another account's.
-        if matches!(source, Source::Wand) {
-            unblock(move || account::forget(&dir)).await;
-        }
         let how = match source {
             Source::Restored => "restored",
             Source::Refreshed => "refreshed",
             Source::Wand => "new from Wand",
         };
-        let days = (session.expires_in().as_secs() + 43_200) / 86_400;
+        let days = session.expires_in().as_secs().saturating_add(43_200) / 86_400;
         log::info!("Session: {how}, expires in {days} d");
         Ok((Arc::new(session), transport, source))
     }

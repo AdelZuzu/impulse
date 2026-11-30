@@ -38,25 +38,25 @@ impl Setting {
     /// A missing or damaged file means the default: settings never stop the app.
     pub fn load(data_dir: &Path) -> Self {
         let file = data_dir.join(FILE);
-        let saved = fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).inspect_err(|e| log::warn!("{FILE} ignored: {e}")).ok());
-        let choice = Choice { dir: saved.unwrap_or_default().wand_dir, written: true };
+        let saved: Saved = disk::read(&file).unwrap_or_default();
+        let choice = Choice { dir: saved.wand_dir, written: true };
         Self { file, chosen: Mutex::new(choice), calls: AtomicU64::new(0) }
     }
 
     /// The install runs read from (blocking). A saved choice Squirrel removed falls back to the newest.
     pub fn install(&self) -> Option<Install> {
         let chosen = self.chosen().dir.clone();
-        chosen.and_then(|dir| install::resolve(&dir)).or_else(|| install::installs().into_iter().next())
+        chosen.as_deref().and_then(install::resolve).or_else(|| install::installs().into_iter().next())
     }
 
     /// What Settings shows (blocking); a choice that no longer resolves is shown as the newest, not erased.
     pub fn folder(&self) -> Folder {
         let installs = install::installs();
         let chosen = self.chosen().dir.clone();
-        let path = chosen.filter(|dir| install::resolve(dir).is_some()).or_else(|| installs.first().map(|install| install.root.clone()));
-        let found = path.as_deref().and_then(install::resolve);
+        let selected = chosen
+            .and_then(|dir| install::resolve(&dir).map(|found| (dir, found)))
+            .or_else(|| installs.first().map(|first| (first.root().to_owned(), first.clone())));
+        let (path, found) = selected.unzip();
         describe(path, found, installs)
     }
 
@@ -72,11 +72,11 @@ impl Setting {
         let installs = install::installs();
         let found = install::resolve(&path);
         if let Some(found) = &found {
-            let wanted = (Some(&found.root) != installs.first().map(|install| &install.root)).then(|| path.clone());
+            let is_newest = installs.first().is_some_and(|first| same_dir(found.root(), first.root()));
+            let wanted = (!is_newest).then(|| path.clone());
             let mut chosen = self.chosen();
             if call == self.calls.load(Ordering::SeqCst) && (chosen.dir != wanted || !chosen.written) {
-                let json = serde_json::to_vec_pretty(&Saved { wand_dir: wanted.clone() });
-                let written = json.map_err(anyhow::Error::from).and_then(|json| disk::replace(&self.file, &json));
+                let written = disk::write_json(&self.file, &Saved { wand_dir: wanted.clone() });
                 if let Err(e) = &written {
                     log::warn!("{FILE} not saved: {e:#}");
                 }
@@ -97,6 +97,13 @@ struct Choice {
     written: bool,
 }
 
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+    }
+}
+
 fn describe(path: Option<PathBuf>, found: Option<Install>, installs: Vec<Install>) -> Folder {
     Folder {
         id: Ref::new(&crate::source(), ID),
@@ -107,8 +114,8 @@ fn describe(path: Option<PathBuf>, found: Option<Install>, installs: Vec<Install
             .as_ref()
             .map(|found| Text::Plain(format!("WAND {}", found.label())))
             .ok_or_else(|| Failure::new(FailureKind::SetupNeeded).saying(text(FOLDER_EMPTY))),
-        choices: installs.iter().map(|install| (install.label(), install.root.clone())).collect(),
-        selected: found.map(|found| found.root),
+        choices: installs.iter().map(|install| (install.label(), install.root().to_owned())).collect(),
+        selected: found.map(|found| found.root().to_owned()),
     }
 }
 
@@ -121,18 +128,13 @@ mod tests {
     #[test]
     fn a_damaged_file_means_the_default_and_an_older_call_never_saves() {
         let dir = env::temp_dir().join(format!("impulse-wand-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(FILE), b"{ not json").unwrap();
         let setting = Setting::load(&dir);
         assert_eq!(setting.chosen().dir, None);
 
-        // A folder holding an install: `app-<version>` with both DLLs.
-        let lib = dir.join(r"Wand\app-1.0.0").join(r"resources\app.asar.unpacked\static\unpacked\trainerlib");
-        fs::create_dir_all(&lib).unwrap();
-        for dll in ["tophat_service_x64.dll", "TrainerLibPlugin_x64.dll"] {
-            fs::write(lib.join(dll), b"").unwrap();
-        }
-        let chosen = dir.join(r"Wand\app-1.0.0");
+        let chosen = install::test_install(&dir.join("Wand"), "app-1.0.0", true);
         let (older, newer) = (setting.call(), setting.call());
         setting.set(newer, dir.join("nothing here"));
         let folder = setting.set(older, chosen.clone());
@@ -142,6 +144,18 @@ mod tests {
         let latest = setting.call();
         setting.set(latest, chosen.clone());
         assert_eq!(Setting::load(&dir).chosen().dir, Some(chosen));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn same_dir_treats_different_windows_casing_as_equal() {
+        let dir = env::temp_dir().join(format!("impulse-wand-folder-case-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let sub = dir.join("WandApp");
+        fs::create_dir_all(&sub).unwrap();
+        let upper = PathBuf::from(sub.to_string_lossy().to_uppercase());
+        let lower = PathBuf::from(sub.to_string_lossy().to_lowercase());
+        assert!(same_dir(&upper, &lower));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

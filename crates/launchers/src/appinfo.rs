@@ -25,11 +25,14 @@ const CHEATS: [&str; 7] = ["battleye", "anticheat", "anti cheat", "easyanticheat
 pub fn anti_cheat_off(steam: &Path, app: u32) -> Option<String> {
     let file = read(&steam.join(r"appcache\appinfo.vdf"), app)?;
     let info = file.get("appinfo").filter(|info| info.get("common").is_some())?;
-    let mut options: Vec<&(String, Node)> = info.get("config")?.get("launch")?.entries().iter().collect();
+    let options = info.get("config")?.get("launch")?.entries();
     // In JS object order, the one the options are meant in: array index keys (canonical, below u32::MAX) first, ascending.
     let index = |key: &str| key.parse::<u32>().ok().filter(|n| *n < u32::MAX && n.to_string() == key);
-    options.sort_by_cached_key(|(key, _)| index(key).map_or((1, 0), |n| (0, n)));
-    let option = options.into_iter().map(|(_, option)| option).find(|option| option.str("description").is_some_and(disables))?;
+    let (_, (_, option)) = options
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, option))| option.str("description").is_some_and(disables))
+        .min_by_key(|&(pos, (key, _))| (index(key).map_or((1, 0), |n| (0, n)), pos))?;
     let kind = option.str("type").filter(|kind| !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_alphanumeric()));
     Some(kind.unwrap_or("dialog").to_owned())
 }

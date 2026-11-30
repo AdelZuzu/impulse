@@ -68,7 +68,7 @@ export const Drawer = ({ open, side, label, children, onClose }: DrawerProps) =>
         <>
             <button
                 type="button"
-                aria-label={t('drawer-close')}
+                aria-label={t('panel-drawer-close')}
                 tabIndex={open ? 0 : -1}
                 className={cn(
                     DRAWER_OVERLAY_CLASS,

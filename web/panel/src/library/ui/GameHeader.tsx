@@ -50,15 +50,15 @@ const RunLine = ({ run }: { run: Run | null }) => {
     const caption = () => {
         switch (run?.state) {
             case 'live':
-                return t('run-live');
+                return t('panel-run-live');
             case 'starting':
-                return t('run-starting');
+                return t('panel-run-starting');
             case 'stopping':
-                return t('run-stopping');
+                return t('panel-run-stopping');
             case 'failed':
-                return t('run-failed');
+                return t('panel-run-failed');
             default:
-                return t('run-idle');
+                return t('panel-run-idle');
         }
     };
 

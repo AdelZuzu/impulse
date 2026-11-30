@@ -118,9 +118,10 @@ mod tests {
             find("gears of war 4\ngow4\ngears 4", false),
             find("hogwarts legacy", false),
             find("war gears", false),
+            find("alpha\nwar", false),
         ];
         assert_eq!(rank(&finds, "gears"), [0, 1, 3]);
-        assert_eq!(rank(&finds, "war"), [3, 1, 2]);
+        assert_eq!(rank(&finds, "war"), [3, 1, 2, 4]);
         assert_eq!(rank(&finds, "gow"), [1]);
         assert_eq!(rank(&finds, "  "), Vec::<usize>::new());
     }

@@ -11,14 +11,16 @@ use futures::{
     channel::{mpsc, oneshot},
 };
 
-use super::{Command, View};
+use super::{Command, PanelScript, View};
 
 /// Asks waiting for the app; a full queue holds the asking socket back.
 const ASKS: usize = 64;
 /// Notes kept until their device reads them.
 const NOTES: usize = 16;
-/// Kept views, in the order a device needs them: values name the sheet the trainer view brought.
-const KINDS: usize = 5;
+/// Kept views, in the order a device needs them: Locale follows Hello, values name the sheet the trainer view brought.
+const KINDS: usize = 6;
+/// Cap on a serialized `Locale` frame so it stays well under `remote`'s 64 KB WebSocket limit.
+const LOCALE_LIMIT: usize = 32 * 1024;
 
 pub enum Ask {
     Pair {
@@ -72,9 +74,14 @@ pub struct Views(Arc<Mutex<Board>>);
 pub struct Feed(Arc<Mutex<Board>>);
 
 #[derive(Default)]
+struct Slot {
+    json: Option<Arc<str>>,
+    version: u64,
+}
+
+#[derive(Default)]
 struct Board {
-    latest: [Option<Arc<str>>; KINDS],
-    versions: [u64; KINDS],
+    slots: [Slot; KINDS],
     // By number, for one device each.
     notes: VecDeque<(u64, u32, Arc<str>)>,
     noted: u64,
@@ -93,18 +100,23 @@ pub struct Seen {
 impl Views {
     /// Keeps `view` as the newest of its kind (a note goes to its device only) and wakes every socket.
     pub fn publish(&self, view: &View) {
-        let Ok(json) = serde_json::to_string(view) else { return };
+        let json = match view {
+            View::Locale { tag, layers, script } => locale_json(tag, layers, *script),
+            _ => serde_json::to_string(view).ok(),
+        };
+        let Some(json) = json else { return };
         let kind = match view {
             View::Hello { .. } => 0,
-            View::Library { .. } => 1,
-            View::Trainer { .. } => 2,
-            View::Values { .. } => 3,
-            View::Run { .. } => 4,
+            View::Locale { .. } => 1,
+            View::Library { .. } => 2,
+            View::Trainer { .. } => 3,
+            View::Values { .. } => 4,
+            View::Run { .. } => 5,
             View::Note { .. } => return log::warn!("a note is for a device: Views::note"),
         };
         let mut board = lock(&self.0);
-        board.latest[kind] = Some(json.into());
-        board.versions[kind] += 1;
+        board.slots[kind].json = Some(json.into());
+        board.slots[kind].version += 1;
         board.wake();
     }
 
@@ -146,9 +158,10 @@ impl Feed {
         }
         let mut out = Vec::new();
         for kind in 0..KINDS {
-            if seen.versions[kind] != board.versions[kind] {
-                seen.versions[kind] = board.versions[kind];
-                out.extend(board.latest[kind].clone());
+            let slot = &board.slots[kind];
+            if seen.versions[kind] != slot.version {
+                seen.versions[kind] = slot.version;
+                out.extend(slot.json.clone());
             }
         }
         let notes = board.notes.iter().filter(|(number, to, _)| *number > seen.note && *to == device);
@@ -172,6 +185,25 @@ pub fn coalesce(mut burst: Vec<Ask>) -> Vec<Ask> {
     });
     burst.reverse();
     burst
+}
+
+fn locale_json(tag: &str, layers: &[String], script: PanelScript) -> Option<String> {
+    let mut view = View::Locale { tag: tag.to_owned(), layers: layers.to_vec(), script };
+    let mut dropped = false;
+    loop {
+        let json = serde_json::to_string(&view).ok()?;
+        let View::Locale { layers, .. } = &mut view else { unreachable!() };
+        if json.len() < LOCALE_LIMIT || layers.is_empty() {
+            if dropped {
+                // Warn once per publish when dropping oversized layers, not per dropped layer or socket.
+                log::warn!("remote: dropped oversized locale override layer for {tag} (over {LOCALE_LIMIT} bytes)");
+            }
+            return (json.len() < LOCALE_LIMIT).then_some(json);
+        }
+        let largest = layers.iter().enumerate().max_by_key(|(_, layer)| layer.len()).map(|(i, _)| i)?;
+        layers.remove(largest);
+        dropped = true;
+    }
 }
 
 fn lock(board: &Mutex<Board>) -> MutexGuard<'_, Board> {
@@ -236,5 +268,31 @@ mod tests {
         assert_eq!(lock(&server.feed.0).wakes.len(), 1);
         views.publish(&View::Library { games: Vec::new() });
         assert!(lock(&server.feed.0).wakes.is_empty());
+    }
+
+    #[test]
+    fn locale_is_delivered_right_after_hello_on_connect() {
+        let (server, views, _) = link();
+        let (_wake, mut seen) = server.feed().watch();
+        views.publish(&View::Library { games: Vec::new() });
+        views.publish(&View::Locale { tag: "ja".into(), layers: Vec::new(), script: PanelScript::Ja });
+        views.publish(&View::Hello { version: 2, accent: "#00ffd5".into() });
+        let sent = server.feed().since(1, &mut seen).unwrap();
+        assert_eq!(sent.len(), 3);
+        assert!(sent[0].contains(r#""type":"hello""#) && sent[1].contains(r#""type":"locale""#) && sent[2].contains(r#""type":"library""#));
+    }
+
+    #[test]
+    fn an_oversized_locale_layer_is_dropped_to_keep_frame_under_32_kb() {
+        let (server, views, _) = link();
+        let (_wake, mut seen) = server.feed().watch();
+        let small = "panel-brand = Custom\n".to_owned();
+        let huge = format!("panel-big = {}", "x".repeat(LOCALE_LIMIT));
+        views.publish(&View::Locale { tag: "fr".into(), layers: vec![huge, small.clone()], script: PanelScript::Default });
+        let sent = server.feed().since(1, &mut seen).unwrap();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].len() < LOCALE_LIMIT);
+        let parsed: serde_json::Value = serde_json::from_str(&sent[0]).unwrap();
+        assert_eq!(parsed["layers"], serde_json::json!([small]));
     }
 }

@@ -15,10 +15,7 @@ pub fn launcher() -> Option<PathBuf> {
 }
 
 pub fn apps() -> Vec<App> {
-    let Some(installs) = registry::open(LOCAL_MACHINE, INSTALLS, View::Wow32) else {
-        return Vec::new();
-    };
-    registry::children(&installs, View::Wow32)
+    registry::children(LOCAL_MACHINE, INSTALLS, View::Wow32)
         .into_iter()
         .filter_map(|(id, key)| {
             let location = install_dir(&id, &key)?;

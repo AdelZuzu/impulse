@@ -15,7 +15,7 @@ use crate::{root, verdict};
 const GRAPH: &[(&str, &[&str])] = &[
     ("agent", &["model", "pe"]),
     ("capture", &[]),
-    ("checks", &[]),
+    ("checks", &["i18n"]),
     ("client", &["agent", "disk", "fetch", "launchers", "model"]),
     ("disk", &[]),
     ("fetch", &[]),

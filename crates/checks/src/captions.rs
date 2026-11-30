@@ -32,9 +32,26 @@ const QUIET: &[&str] = &[
     "var_os",
     "env",
 ];
-/// Calls that show every string they take: an id-shaped literal given to one is a caption.
-const SINKS: &[&str] =
-    &["child", "tracked", "mono", "button", "flash_button", "segment", "badge", "tip", "notice", "placeholder", "row", "label"];
+/// Calls that show every string they take: an id-shaped literal given to one is a caption (`button`: see `caption`).
+const SINKS: &[&str] = &[
+    "child",
+    "text",
+    "hint",
+    "name",
+    "title",
+    "eyebrow",
+    "tracked",
+    "mono",
+    "flash_button",
+    "segment",
+    "badge",
+    "tip",
+    "notice",
+    "placeholder",
+    "row",
+    "label",
+    "button",
+];
 /// Names, not words: fonts, key contexts, the saved accent ids, the brand.
 const NAMES: &[&str] = &[
     "Chakra Petch",
@@ -44,12 +61,9 @@ const NAMES: &[&str] = &[
     "{REPO}/issues/new?template=bug_report.yml&version={VERSION}",
     "Exo 2",
     "Microsoft YaHei UI",
-    "Microsoft JhengHei UI",
-    "Yu Gothic UI",
-    "游ゴシック UI",
-    "Meiryo",
-    "メイリオ",
     "JetBrains Mono",
+    // A language tag the panel's script follows.
+    "zh-TW",
     "Dialog",
     "Conflict",
     "MapView",
@@ -64,22 +78,29 @@ const NAMES: &[&str] = &[
     "IMPULSE ",
 ];
 
-/// A string literal outside tests and attributes: its line and the call it is an argument of.
+/// Which of a call's arguments, of how many.
+type Place = (usize, usize);
+
+/// A string literal outside tests and attributes: its line, the call it is an argument of and where.
 struct Literal {
     line: usize,
     text: String,
     call: Option<String>,
+    place: Place,
 }
 
 fn literals(source: &str) -> Vec<Literal> {
     let mut found = Vec::new();
-    walk(TokenStream::from_str(source).expect("the file parses"), None, &mut found);
+    walk(TokenStream::from_str(source).expect("the file parses"), None, None, &mut found);
     found
 }
 
-/// `call`: the call or macro these tokens are arguments of; a block, a tuple or an array keeps its parent's.
-fn walk(tokens: TokenStream, call: Option<&str>, found: &mut Vec<Literal>) {
+/// `call`: the call or macro these tokens are arguments of; a block, a tuple or an array keeps its parent's, and its
+/// `place` among them.
+fn walk(tokens: TokenStream, call: Option<&str>, place: Option<Place>, found: &mut Vec<Literal>) {
     let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let comma = |token: &TokenTree| matches!(token, TokenTree::Punct(punct) if punct.as_char() == ',');
+    let (mut arg, args) = (0, 1 + tokens.iter().filter(|token| comma(token)).count());
     let punct = |at: usize, char| matches!(tokens.get(at), Some(TokenTree::Punct(punct)) if punct.as_char() == char);
     let mut i = 0;
     while i < tokens.len() {
@@ -108,13 +129,18 @@ fn walk(tokens: TokenStream, call: Option<&str>, found: &mut Vec<Literal>) {
                     Some(TokenTree::Ident(ident)) if bang || group.delimiter() == Delimiter::Parenthesis => Some(ident.to_string()),
                     _ => None,
                 };
-                walk(group.stream(), named.as_deref().or(call), found);
+                match named {
+                    Some(name) => walk(group.stream(), Some(&name), None, found),
+                    None => walk(group.stream(), call, Some(place.unwrap_or((arg, args))), found),
+                }
             }
             TokenTree::Literal(literal) => {
                 if let Some(text) = text(&literal.to_string()) {
-                    found.push(Literal { line: literal.span().start().line, text, call: call.map(str::to_owned) });
+                    let (line, call) = (literal.span().start().line, call.map(str::to_owned));
+                    found.push(Literal { line, text, call, place: place.unwrap_or((arg, args)) });
                 }
             }
+            token if comma(token) => arg += 1,
             _ => {}
         }
         i += 1;
@@ -148,6 +174,9 @@ fn caption(literal: &Literal) -> bool {
     let text = literal.text.as_str();
     let path = text.starts_with('M') && text[1..].starts_with(|c: char| c.is_ascii_digit());
     let call = literal.call.as_deref().unwrap_or("");
+    // The kit's `button` takes an element id first; the old one, its label alone.
+    let (arg, args) = literal.place;
+    let sink = SINKS.contains(&call) && (call != "button" || args == 1 || arg > 0);
     let id = words.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b':' | b'/' | b'-'));
     // A web or mail address, or a percent-encoded one, written without a space.
     let escape = text.as_bytes().windows(3).any(|at| at[0] == b'%' && at[1].is_ascii_hexdigit() && at[2].is_ascii_hexdigit());
@@ -159,7 +188,7 @@ fn caption(literal: &Literal) -> bool {
         && !path
         && !QUIET.contains(&call)
         && !NAMES.contains(&text)
-        && !(id && !SINKS.contains(&call))
+        && !(id && !sink)
 }
 
 #[test]
@@ -188,10 +217,11 @@ fn captions_are_told_from_names() {
         fn n() { x.child(if a { "on" } else { "off" }); }
         #[expect(clippy::x, reason = "a ] b")] fn p() { x.child("REAL"); }
         struct T { #[cfg(test)] a: u8, b: u8 } fn q() { x.child("MORE"); }
+        fn r() { button("keep"); button("look-save", label, cx); button(("look-x", 1), "shown", cx); }
     "##;
     let shown: Vec<_> = literals(source).into_iter().filter(caption).map(|literal| (literal.line, literal.text)).collect();
     let expected = [(2, "SAVE"), (2, "{n:02} MODS"), (2, "name"), (2, "100%OFF"), (2, "alpha"), (4, "OPEN"), (4, "ROW"), (9, "LAST")];
-    let expected = expected.into_iter().chain([(10, "on"), (10, "off"), (11, "REAL"), (12, "MORE")]);
+    let expected = expected.into_iter().chain([(10, "on"), (10, "off"), (11, "REAL"), (12, "MORE"), (13, "keep"), (13, "shown")]);
     assert_eq!(shown, expected.map(|(line, text)| (line, text.to_owned())).collect::<Vec<_>>());
 }
 

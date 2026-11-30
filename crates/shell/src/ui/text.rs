@@ -4,46 +4,29 @@ use std::{
     cell::RefCell,
     env,
     hash::{Hash, Hasher},
-    sync::{Arc, LazyLock},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use gpui_kit::{App, Global, SharedString};
-use i18n::{
-    Arg, CHINESE, CHINESE_TRADITIONAL, Catalog, ENGLISH, FRENCH, GERMAN, ITALIAN, JAPANESE, Key, Language, POLISH, PORTUGUESE, RUSSIAN,
-    SPANISH, THAI, TURKISH, UKRAINIAN,
-};
+use i18n::{Arg, Catalog, Key, Language};
 use model::{Failure, FailureKind, Files, Locale, SourceId, Text};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use super::key;
 
 const APP: &str = SourceId::APP;
-static FILES: LazyLock<Files> = LazyLock::new(|| {
-    [
-        (ENGLISH, include_str!("../../locales/en.ftl")),
-        (CHINESE, include_str!("../../locales/zh-CN.ftl")),
-        (CHINESE_TRADITIONAL, include_str!("../../locales/zh-TW.ftl")),
-        (JAPANESE, include_str!("../../locales/ja.ftl")),
-        (FRENCH, include_str!("../../locales/fr.ftl")),
-        (GERMAN, include_str!("../../locales/de.ftl")),
-        (SPANISH, include_str!("../../locales/es.ftl")),
-        (ITALIAN, include_str!("../../locales/it.ftl")),
-        (PORTUGUESE, include_str!("../../locales/pt-BR.ftl")),
-        (POLISH, include_str!("../../locales/pl.ftl")),
-        (TURKISH, include_str!("../../locales/tr.ftl")),
-        (RUSSIAN, include_str!("../../locales/ru.ftl")),
-        (UKRAINIAN, include_str!("../../locales/uk.ftl")),
-        (THAI, include_str!("../../locales/th.ftl")),
-    ]
-    .iter()
-    .map(|&(language, source)| (language.tag.into(), source.into()))
-    .collect()
-});
 
 pub struct Texts {
     catalog: Catalog,
     // What sources are asked in: the language's tag.
     locale: Locale,
+    // Bumped on every commit so caches keyed on `revision` drop stale overrides after a reload.
+    revision: u64,
+    // The overrides' `panel-*` share: all the remote panel needs of them, cut once here.
+    panel: Vec<String>,
     // Messages without arguments by domain, each made once per language.
     made: RefCell<FxHashMap<String, FxHashMap<Arc<str>, SharedString>>>,
     // Messages with arguments by a hash of key and arguments, checked against the copy kept, so a redraw formats nothing.
@@ -68,18 +51,32 @@ const FORMATTED: usize = 1024;
 
 impl Global for Texts {}
 
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+
 impl Texts {
-    /// The app's catalog, then each source's under its id.
-    pub fn new(language: Language, sources: &[(SourceId, Files)]) -> Self {
+    /// The app's catalogs answer its own domain and each source with none of its own (`None`); every other source's
+    /// under its id. `overrides` are pre-read Fluent sources layered before the language's shipped file.
+    pub fn new(language: Language, overrides: &[&str], sources: &[(SourceId, Option<Files>)]) -> Self {
         // `IMPULSE_LOCALE=pseudo` in a debug build shows cuts and English left in the code.
         let pseudo = cfg!(debug_assertions) && env::var_os("IMPULSE_LOCALE").is_some_and(|value| value == "pseudo");
-        let domains = [(APP, &FILES[..])].into_iter().chain(sources.iter().map(|(id, files)| (id.as_str(), &files[..])));
-        let (locale, made, formatted) = (Locale::new(language.tag), RefCell::default(), RefCell::default());
-        Self { catalog: Catalog::new(language, pseudo, domains), locale, made, formatted }
+        let core = [APP].into_iter().chain(sources.iter().filter(|(_, files)| files.is_none()).map(|(id, _)| id.as_str()));
+        let domains = sources.iter().filter_map(|(id, files)| files.as_ref().map(|files| (id.as_str(), &files[..])));
+        let (locale, revision, made, formatted) =
+            (Locale::new(language.tag), NEXT_REVISION.fetch_add(1, Ordering::Relaxed), RefCell::default(), RefCell::default());
+        let panel = overrides.iter().map(|source| i18n::panel_projection(source)).filter(|share| !share.is_empty()).collect();
+        Self { catalog: Catalog::new(language, pseudo, core, overrides, domains), locale, revision, panel, made, formatted }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn language(&self) -> Language {
         self.catalog.language()
+    }
+
+    pub fn panel_layers(&self) -> &[String] {
+        &self.panel
     }
 
     fn made(&self, domain: &str, key: &str) -> SharedString {
@@ -208,6 +205,7 @@ pub fn why(cx: &App, failure: &Failure) -> SharedString {
 fn kind(kind: FailureKind) -> Key {
     match kind {
         FailureKind::Offline => key::FAILURE_OFFLINE,
+        FailureKind::NoBrowser => key::FAILURE_NO_BROWSER,
         FailureKind::SignedOut => key::FAILURE_SIGNED_OUT,
         FailureKind::NotFound => key::FAILURE_NOT_FOUND,
         FailureKind::Unsupported => key::FAILURE_UNSUPPORTED,
@@ -232,16 +230,31 @@ fn kind(kind: FailureKind) -> Key {
 
 #[cfg(test)]
 mod tests {
-    use i18n::{
-        Arg, CHINESE, CHINESE_TRADITIONAL, ENGLISH, FRENCH, GERMAN, ITALIAN, JAPANESE, POLISH, PORTUGUESE, RUSSIAN, SPANISH, THAI, TURKISH,
-        UKRAINIAN,
-    };
+    use i18n::{Arg, Language};
 
-    use super::{Texts, key};
+    use super::{APP, Texts, key};
+
+    fn texts(tag: &str) -> Texts {
+        Texts::new(Language::find(tag).unwrap(), &[], &[])
+    }
+
+    #[test]
+    fn an_override_goes_to_the_panel_as_its_panel_messages_only() {
+        let source = "close = Custom Close\npanel-brand = Custom Brand\n";
+        let texts = Texts::new(Language::find("en").unwrap(), &[source, "close = Only the app\n"], &[]);
+        assert_eq!(texts.panel_layers(), ["panel-brand = Custom Brand\n"]);
+    }
+
+    #[test]
+    fn disk_overrides_win_over_shipped_and_fall_back_on_missing() {
+        let texts = Texts::new(Language::find("en").unwrap(), &["close = Custom Close\n"], &[]);
+        assert_eq!(texts.made(APP, key::CLOSE.0).as_ref(), "Custom Close");
+        assert_eq!(texts.made(APP, key::OFF.0).as_ref(), "Off");
+    }
 
     #[test]
     fn japanese_formats_session_counts_with_the_same_wording() {
-        let texts = Texts::new(JAPANESE, &[]);
+        let texts = texts("ja");
         assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 1u32.into())]).as_ref(), "1 セッション");
         assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 3u32.into())]).as_ref(), "3 セッション");
         assert_eq!(texts.digits("3,645 1.5"), "3,645 1.5");
@@ -249,28 +262,27 @@ mod tests {
 
     #[test]
     fn a_number_takes_the_language_marks() {
-        assert_eq!(Texts::new(ENGLISH, &[]).digits("3,645 1.5"), "3,645 1.5");
-        assert_eq!(Texts::new(CHINESE, &[]).digits("3,645 1.5"), "3,645 1.5");
-        assert_eq!(Texts::new(CHINESE_TRADITIONAL, &[]).digits("3,645 1.5"), "3,645 1.5");
-        assert_eq!(Texts::new(FRENCH, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(GERMAN, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(SPANISH, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(ITALIAN, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(PORTUGUESE, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(POLISH, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(TURKISH, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(RUSSIAN, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(UKRAINIAN, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(THAI, &[]).digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("en").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("zh-CN").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("zh-TW").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("fr").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("de").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("es").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("it").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("pt-BR").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("pl").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("tr").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("ru").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("uk").digits("3,645 1.5"), "3\u{a0}645 1,5");
     }
 
     #[test]
     fn a_message_is_made_again_only_for_other_arguments() {
-        let texts = Texts::new(ENGLISH, &[]);
+        let texts = texts("en");
         let made = |count: f64| texts.formatted(key::TRAINER_MODS, &[("count", Arg::Num(count))]);
-        assert_eq!(made(28.).as_ref(), "28 MODS");
-        assert_eq!(made(28.).as_ref(), "28 MODS");
-        assert_eq!(made(3.).as_ref(), "3 MODS");
+        assert_eq!(made(28.).as_ref(), "28 mods");
+        assert_eq!(made(28.).as_ref(), "28 mods");
+        assert_eq!(made(3.).as_ref(), "3 mods");
         assert_eq!(texts.formatted.borrow().len(), 2);
     }
 }

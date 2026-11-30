@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -18,26 +17,32 @@ pub fn apps() -> Vec<App> {
     let Some(root) = install_dir() else {
         return Vec::new();
     };
-    let mut seen = HashSet::new();
-    libraries(&root).iter().flat_map(|lib| manifests(lib)).filter(|app| seen.insert(app.store_id.clone())).collect()
+    libraries(&root).iter().flat_map(|lib| manifests(lib)).collect()
+}
+
+fn registered_dirs() -> [Option<PathBuf>; 2] {
+    [
+        value(LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath", View::Wow32).map(PathBuf::from),
+        value(CURRENT_USER, r"Software\Valve\Steam", "SteamPath", View::Wow64).map(PathBuf::from),
+    ]
+}
+
+/// Steam's folder from its registry entries, when `steam.exe` is there.
+pub(crate) fn launcher() -> Option<PathBuf> {
+    registered_dirs().into_iter().flatten().find(|p| p.join(CLIENT).is_file())
 }
 
 pub(crate) fn install_dir() -> Option<PathBuf> {
     let program_files = env::var_os("ProgramFiles(x86)").map(|p| Path::new(&p).join("Steam"));
-    [
-        value(LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath", View::Wow32).map(PathBuf::from),
-        value(CURRENT_USER, r"Software\Valve\Steam", "SteamPath", View::Wow64).map(PathBuf::from),
-        program_files,
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| p.is_dir())
+    registered_dirs().into_iter().chain([program_files]).flatten().find(|p| p.is_dir())
 }
 
 fn libraries(root: &Path) -> Vec<PathBuf> {
     let mut libs = vec![root.to_path_buf()];
-    let text = fs::read_to_string(root.join(r"steamapps\libraryfolders.vdf")).unwrap_or_default();
-    let Some(file) = vdf::parse(&text) else {
+    let Some(file) = [r"steamapps\libraryfolders.vdf", r"config\libraryfolders.vdf"].into_iter().find_map(|rel| {
+        let text = fs::read_to_string(root.join(rel)).ok()?;
+        vdf::parse(&text).filter(|file| file.get("libraryfolders").is_some())
+    }) else {
         return libs;
     };
     let Some(folders) = file.get("libraryfolders") else {
@@ -87,4 +92,24 @@ fn manifest(apps: &Path, file: &Path) -> Option<App> {
     // `installdir` is usually relative to steamapps\common; join keeps an absolute one.
     let app = App::new(format!("steam:{id}"), apps.join("common").join(state.str("installdir")?));
     Some(app.named(state.str("name")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn libraries_fall_back_to_config_libraryfolders() {
+        let root = std::env::temp_dir().join(format!("impulse-steam-libs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let second = root.join("second");
+        fs::create_dir_all(root.join("config")).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        let vdf = format!(r#""libraryfolders" {{ "1" {{ "path" "{}" }} }}"#, second.display().to_string().replace('\\', "\\\\"));
+        fs::write(root.join(r"config\libraryfolders.vdf"), vdf).unwrap();
+        let libs = libraries(&root);
+        assert_eq!(libs.len(), 2);
+        assert!(same_path(&libs[1], &second));
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

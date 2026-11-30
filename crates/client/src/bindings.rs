@@ -132,7 +132,7 @@ impl Store {
             .collect()
     }
 
-    pub fn choose(&mut self, trainer: &Ref, cheat: &str, slot: usize, choice: Choice) {
+    fn choose(&mut self, trainer: &Ref, cheat: &str, slot: usize, choice: Choice) {
         self.saved.edit(|saved| {
             let cheats = saved.trainers.entry(trainer.clone()).or_default();
             let slots = cheats.entry(cheat.to_owned()).or_default();
@@ -180,7 +180,17 @@ impl Store {
             }
             Some(clash) => return Err(clash),
         }
+        let hidden = self.slots(trainer, &cheats[index]);
         self.choose(trainer, &cheats[index].id, slot, choice);
+        // Moving off a choice may show a default it hid; one that clashes stays unbound. Unbinding one hides no other.
+        for other in (0..hidden.len()).filter(|&other| other != slot && hidden[other].is_none()) {
+            let slots: Vec<_> = cheats.iter().map(|cheat| self.slots(trainer, cheat)).collect();
+            if let Some(chord) = slots[index][other]
+                && clash(&slots, (index, other), chord, &reserved).is_some()
+            {
+                self.choose(trainer, &cheats[index].id, other, Choice::Unbound);
+            }
+        }
         Ok(())
     }
 }
@@ -300,6 +310,32 @@ mod tests {
         assert_eq!(store.rebind(&g, &cheats, (0, 1), Choice::Unbound, None, |_| true), Ok(()));
         assert_eq!(store.rebind(&g, &cheats, (1, 0), Choice::Default, None, free), Ok(()));
         assert_eq!(slots(&store), [[None, None], [Some(f2), None]]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn unbinding_does_not_expose_a_clashing_hidden_default() {
+        let dir = std::env::temp_dir().join(format!("impulse-unhide-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut store = Store::load(&Paths::new(dir.clone()));
+        let g = Ref::parse("s:g").unwrap();
+        let (f1, f2) = (chord(&[112]), chord(&[113]));
+        // Explicit F1 on slot 1 saved before a newer release added default F1 on slot 0 and on cheat b.
+        store.choose(&g, "a", 1, Choice::Bound(f1));
+        store.choose(&g, "b", 0, Choice::Bound(f1));
+        let cheats =
+            [Cheat { id: "a".into(), hotkeys: vec![Some(f1), None], ..cheat() }, Cheat { id: "b".into(), hotkeys: vec![None], ..cheat() }];
+        let slots = |store: &Store| cheats.iter().map(|cheat| store.slots(&g, cheat)).collect::<Vec<_>>();
+        assert_eq!(slots(&store), [[None, Some(f1)], [Some(f1), None]]);
+
+        assert_eq!(store.rebind(&g, &cheats, (0, 1), Choice::Unbound, None, |_| false), Ok(()));
+        assert_eq!(slots(&store), [[None, None], [Some(f1), None]]);
+
+        // Same suppression when the exposed default would hit a reserved key.
+        store.choose(&g, "a", 0, Choice::Default);
+        store.choose(&g, "a", 1, Choice::Bound(f1));
+        assert_eq!(store.rebind(&g, &cheats, (0, 1), Choice::Bound(f2), None, |c| c == f1), Ok(()));
+        assert_eq!(slots(&store), [[None, Some(f2)], [Some(f1), None]]);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

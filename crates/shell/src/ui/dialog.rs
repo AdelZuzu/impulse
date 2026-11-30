@@ -1,120 +1,42 @@
-//! A titled box over the dimmed page: SETTINGS, REMOTE PANEL and the collection editor.
+//! Our dialogs over the kit's `Dialogs` host: it owns the scrim, the focus, Escape and the press beside the box.
 
-use gpui_kit::{
-    App, Context, Div, ElementId, FocusHandle, FontWeight, IntoElement, KeyBinding, SharedString, Stateful, Window, actions,
-    component::{FocusTrapElement, h_flex, v_flex},
-    div,
-    prelude::*,
-    px, relative, rgb,
+use gpui_kit::{App, Div, Entity, IntoElement, Render, SharedString, Stateful, Window, div, prelude::*, px};
+use i18n::Key;
+use tweak_ui::{
+    Text, tokens,
+    widgets::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, styled},
 };
 
-use super::{
-    assets::Icon,
-    theme::*,
-    widgets::{icon_button, tracked},
-};
+use super::{key, text::t};
 
-actions!(dialog, [CloseDialog]);
-
-const CONTEXT: &str = "Dialog";
-
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", CloseDialog, Some(CONTEXT))]);
+/// Opens `dialog` over the window's others, hung from the top: Settings' tabs and the lists differ in height, and a
+/// centered card would jump. None without a host (a window made without `Root`).
+pub fn show(dialog: Dialog, window: &mut Window, cx: &mut App) -> Option<DialogHandle> {
+    Dialogs::of(window, cx).map(|dialogs| dialogs.open(dialog.at_top(), window, cx))
 }
 
-type Close<V> = fn(&mut V, &mut Window, &mut Context<V>);
-
-/// `close` runs on a press beside the box, on its × and on Escape while `focus` is in it; Tab stays in the box.
-pub fn dialog<V: 'static>(
-    id: &'static str,
-    title: impl Into<SharedString>,
-    width: f32,
-    focus: &FocusHandle,
-    close: Close<V>,
-    body: impl IntoElement,
-    cx: &Context<V>,
-) -> impl IntoElement {
-    frame(id, title, width, focus, Some(close), body, cx)
+/// A titled box `width` wide around `body`. With a `close` it has a ×; without, only the body's buttons end it.
+pub fn card(title: impl Into<SharedString>, width: f32, close: Option<&DialogHandle>, body: impl IntoElement, cx: &App) -> DialogCard {
+    let card = dialog_card().headed().title(title).w(px(width)).child(body);
+    match close {
+        Some(handle) => card.close_label(t(cx, key::CLOSE)).closable(handle),
+        None => card,
+    }
 }
 
-/// A `dialog` that only its body's buttons end: no ×, no press beside the box, Escape does nothing.
-pub fn pledge<V: 'static>(
-    id: &'static str,
-    title: impl Into<SharedString>,
-    width: f32,
-    focus: &FocusHandle,
-    body: impl IntoElement,
-    cx: &Context<V>,
-) -> impl IntoElement {
-    frame(id, title, width, focus, None, body, cx)
+/// A dialog of `view`'s body under the fixed `title`, which is its name for assistive tech in the language it opens in.
+pub fn titled<V: Render>(title: Key, width: f32, view: Entity<V>, cx: &App) -> Dialog {
+    dialog(t(cx, title), move |handle, _, cx| card(t(cx, title), width, Some(handle), view.clone(), cx))
 }
 
-/// A dialog's body: `text` at reading size over `buttons` pressed to the right.
-pub fn message(text: impl IntoElement, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
-    v_flex()
-        .gap(px(20.))
-        .p(px(20.))
-        .child(div().text_size(px(TYPE_LEAD)).line_height(relative(1.5)).text_color(rgb(TEXT)).child(text))
-        .child(h_flex().justify_end().gap(px(10.)).children(buttons))
-}
-
-/// The dimmed page under a dialog or the map: what lies under it gets no hover or click.
-pub fn backdrop(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).occlude().absolute().top_0().left_0().size_full().bg(alpha(SUNKEN, 0.78))
-}
-
-fn frame<V: 'static>(
-    id: &'static str,
-    title: impl Into<SharedString>,
-    width: f32,
-    focus: &FocusHandle,
-    close: Option<Close<V>>,
-    body: impl IntoElement,
-    cx: &Context<V>,
-) -> impl IntoElement {
-    backdrop((id, 0usize))
+/// A dialog's body: `words` at reading size over `buttons` pressed to the right.
+pub fn message(words: impl IntoElement, buttons: impl IntoIterator<Item = Stateful<Div>>, cx: &App) -> Div {
+    let t = tokens(cx);
+    div()
         .flex()
-        .justify_center()
-        .items_start()
-        .pt(px(96.))
-        .pb(px(40.))
-        .when_some(close, |backdrop, close| backdrop.on_click(cx.listener(move |view, _, window, cx| close(view, window, cx))))
-        .child(
-            v_flex()
-                .id(id)
-                .key_context(CONTEXT)
-                .track_focus(focus)
-                // Handled even without a `close`, so Escape stops here.
-                .on_action(cx.listener(move |view, _: &CloseDialog, window, cx| {
-                    if let Some(close) = close {
-                        close(view, window, cx);
-                    }
-                }))
-                .w(px(width))
-                // A long body scrolls inside a short window.
-                .max_h_full()
-                .border_1()
-                .border_color(line(0.14))
-                .bg(rgb(PANEL))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(
-                    h_flex()
-                        .h(px(44.))
-                        .flex_none()
-                        .pl(px(16.))
-                        .pr(px(6.))
-                        .justify_between()
-                        .border_b_1()
-                        .border_color(line(0.09))
-                        .child(tracked(&title.into(), TYPE_BODY, 0.16).font_weight(FontWeight::BOLD))
-                        .when_some(close, |bar, close| {
-                            bar.child(
-                                icon_button((id, 1usize), Icon::Close, 32., 12.)
-                                    .on_click(cx.listener(move |view, _, window, cx| close(view, window, cx))),
-                            )
-                        }),
-                )
-                .child(body)
-                .focus_trap((id, 2usize), focus),
-        )
+        .flex_col()
+        .gap(t.u(5.))
+        .p(t.u(5.))
+        .child(styled(div(), Text::Body, t).child(words))
+        .child(div().flex().justify_end().gap(t.u(2.5)).children(buttons))
 }

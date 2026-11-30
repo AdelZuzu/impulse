@@ -24,11 +24,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A running host; ended off the dropping thread a moment after it is dropped. It also exits once the game does.
 pub struct TrainerHost {
-    child: Option<Child>,
+    // Kept with the child so the executable lock stays held until teardown finishes waiting on it.
+    running: Option<(Child, Program)>,
     pub process: Process,
     game: Process,
-    /// Its file stays locked while it runs.
-    _exe: Program,
 }
 
 impl TrainerHost {
@@ -48,13 +47,13 @@ impl TrainerHost {
             let _ = child.kill();
             bail!("{} exited as it started", exe.path().display());
         };
-        Ok(Self { child: Some(child), process, game: game.clone(), _exe: exe })
+        Ok(Self { running: Some((child, exe)), process, game: game.clone() })
     }
 }
 
 impl Drop for TrainerHost {
     fn drop(&mut self) {
-        let Some(mut child) = self.child.take() else {
+        let Some((mut child, _exe)) = self.running.take() else {
             return;
         };
         let game = self.game.clone();
@@ -63,6 +62,7 @@ impl Drop for TrainerHost {
             thread::sleep(if gone { LINGER_GAME_GONE } else { LINGER });
             let _ = child.kill();
             let _ = child.wait();
+            drop(_exe);
         })
         .detach();
     }

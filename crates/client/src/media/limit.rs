@@ -25,7 +25,11 @@ pub fn sweep(dirs: &[PathBuf], limit: u64) {
         .iter()
         .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
         .filter_map(|entry| {
-            let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
+            // A write under way and an empty file (an absent one's mark) stay.
+            if entry.file_name().to_str().is_some_and(|name| name.starts_with(disk::TEMP)) {
+                return None;
+            }
+            let meta = entry.metadata().ok().filter(|meta| meta.is_file() && meta.len() > 0)?;
             Some((meta.modified().ok()?, meta.len(), entry.path()))
         })
         .collect();
@@ -64,8 +68,15 @@ mod tests {
             let file = fs::File::options().write(true).open(folder.join(name)).unwrap();
             file.set_modified(start + Duration::from_secs(index as u64 * 100)).unwrap();
         }
+        // Old 0-byte absence sentinels and `.t-*` temp files must stay untouched when sweeping.
+        for (name, bytes) in [("absent", &[][..]), (".t-1-0", &[1; 100][..])] {
+            let path = pictures.join(name);
+            fs::write(&path, bytes).unwrap();
+            fs::File::options().write(true).open(&path).unwrap().set_modified(start).unwrap();
+        }
         sweep(&[pictures.clone(), videos.clone()], 150);
         assert!(!videos.join("old").exists() && !pictures.join("mid").exists() && videos.join("new").exists());
+        assert!(pictures.join("absent").exists() && pictures.join(".t-1-0").exists());
 
         let paths = Paths::new(dir.clone());
         assert_eq!(Stored::<Kept>::load(paths.resources()).limit, DEFAULT);

@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Game } from '@/api';
+import { type Game, VERSION } from '@/api';
 import { initial, type State } from '@/session/state';
 import { renderIn } from '@/shared/testing';
 
 import { blocked, SessionPlaceholder } from './SessionPlaceholder';
 
-const hello: State['hello'] = { type: 'hello', version: 1, language: 'fr', accent: '#b4f000' };
+const hello: State['hello'] = { type: 'hello', version: VERSION, accent: '#b4f000' };
 const game: Game = {
     game: 3,
     name: 'ICARUS',
@@ -29,7 +29,9 @@ afterEach(cleanup);
 describe('the session placeholders', () => {
     it('tell why no trainer shows, the refusal first', () => {
         expect(blocked({ ...initial, refused: true, hello }, game)).toBe('refused');
-        expect(blocked({ ...initial, hello: { ...hello, version: 2 } }, game)).toBe('outdated');
+        expect(blocked({ ...initial, hello: { ...hello, version: VERSION + 1 } }, game)).toBe(
+            'outdated',
+        );
         expect(blocked({ ...initial, link: 'lost' }, null)).toBe('offline');
         expect(blocked(initial, null)).toBe('connecting');
         expect(blocked({ ...initial, hello }, null)).toBe('pick');

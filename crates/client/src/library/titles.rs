@@ -11,7 +11,7 @@ use super::Game;
 pub fn matched<'a>(game: &Game, titles: &'a [Title]) -> Option<&'a Title> {
     let keys: Vec<&StoreId> =
         game.source.store_ids.iter().chain(game.install.as_ref().and_then(|install| install.origin.store_id())).collect();
-    titles.iter().find(|title| title.stores.iter().any(|store| keys.contains(&store)))
+    titles.iter().find(|title| title.stores.iter().any(|store| keys.iter().any(|key| key.as_str().eq_ignore_ascii_case(store.as_str()))))
 }
 
 /// A picker's order of `names` for a game named `name`, by index: the same name first, then a name holding the other,
@@ -77,10 +77,11 @@ mod tests {
 
     #[test]
     fn a_title_matches_by_the_records_or_the_active_installs_store_id_only() {
-        let titles = [title("a", "Night City", &["steam:1"]), title("b", "Other", &["epic:2"]), title("c", "Gog", &["gog:3"])];
+        let titles = [title("a", "Night City", &["steam:1"]), title("b", "Other", &["epic:2"]), title("c", "UWP", &["uwp:Halo_8w"])];
         let found = |game: &Game| matched(game, &titles).map(|title| title.id.id().to_owned());
         assert_eq!(found(&game(&["steam:1"], "steam:9")).as_deref(), Some("a"), "the record's store id");
         assert_eq!(found(&game(&["steam:9"], "epic:2")).as_deref(), Some("b"), "the active install's");
+        assert_eq!(found(&game(&["uwp:halo_8w"], "steam:9")).as_deref(), Some("c"), "store ids match ignoring case");
         assert_eq!(found(&game(&["steam:9"], "steam:9")), None, "a name alone never matches");
     }
 

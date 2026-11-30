@@ -35,9 +35,19 @@
         @apply font-sans;
     }
 
-    html:lang(ja) {
+    html[data-script="ja"] {
         font-family:
             "Yu Gothic UI", "Hiragino Sans", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", system-ui,
+            sans-serif;
+    }
+
+    html[data-script="cjk_sc"] {
+        font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+    }
+
+    html[data-script="cjk_tc"] {
+        font-family:
+            "Microsoft JhengHei UI", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", system-ui,
             sans-serif;
     }
 }

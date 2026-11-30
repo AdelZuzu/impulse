@@ -25,36 +25,36 @@ export const SessionPlaceholder = ({ why, onOpenLibrary }: SessionPlaceholderPro
             return (
                 <PlaceholderState
                     icon="plug"
-                    title={t('placeholder-refused')}
-                    sub={t('placeholder-refused-body')}
+                    title={t('panel-placeholder-refused')}
+                    sub={t('panel-placeholder-refused-body')}
                 />
             );
         case 'outdated':
             return (
                 <PlaceholderState
                     icon="alert"
-                    title={t('placeholder-outdated')}
-                    sub={t('placeholder-outdated-body')}
-                    action={{ label: t('placeholder-reload'), run: () => location.reload() }}
+                    title={t('panel-placeholder-outdated')}
+                    sub={t('panel-placeholder-outdated-body')}
+                    action={{ label: t('panel-placeholder-reload'), run: () => location.reload() }}
                 />
             );
         case 'offline':
             return (
                 <PlaceholderState
                     icon="plug"
-                    title={t('placeholder-offline')}
-                    sub={t('placeholder-offline-body')}
+                    title={t('panel-placeholder-offline')}
+                    sub={t('panel-placeholder-offline-body')}
                 />
             );
         case 'connecting':
-            return <PlaceholderState icon="loader" title={t('placeholder-connecting')} />;
+            return <PlaceholderState icon="loader" title={t('panel-placeholder-connecting')} />;
         case 'pick':
             return (
                 <PlaceholderState
                     icon="gamepad-variant-outline"
-                    title={t('placeholder-pick')}
-                    sub={t('placeholder-pick-body')}
-                    action={{ label: t('placeholder-browse'), run: onOpenLibrary }}
+                    title={t('panel-placeholder-pick')}
+                    sub={t('panel-placeholder-pick-body')}
+                    action={{ label: t('panel-placeholder-browse'), run: onOpenLibrary }}
                 />
             );
     }

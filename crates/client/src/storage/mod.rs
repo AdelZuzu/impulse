@@ -32,6 +32,8 @@ macro_rules! entries {
 
 entries! {
     settings: "settings.json",
+    theme: "theme.json",
+    looks: "looks.json",
     hotkeys: "hotkeys.json",
     games: "games.json",
     picked: "picked.json",
@@ -54,6 +56,7 @@ entries! {
     plugins: "plugins",
     plugin_lock: "plugins.lock",
     plugin_cache: "plugin-cache",
+    locales: "locales",
     update: "update.json",
     window: "window.json",
 }
@@ -66,6 +69,12 @@ impl Paths {
     /// Map `map`'s folder of the user's state, under `map_data`.
     pub fn map_files(&self, map: &Ref) -> MapFiles {
         MapFiles(self.map_data().join(name(map.source().as_str())).join(name(map.id())))
+    }
+
+    /// The folder 0.7 gave `map` when its id is past `name`'s bound: named in full.
+    pub(crate) fn unbounded_map_dir(&self, map: &Ref) -> Option<PathBuf> {
+        let dir = self.map_data().join(keys::unbounded(map.source().as_str())).join(keys::unbounded(map.id()));
+        (dir != self.map_files(map).0).then_some(dir)
     }
 }
 

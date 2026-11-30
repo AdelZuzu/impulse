@@ -38,6 +38,8 @@ pub struct Sheet {
     pub teleport: bool,
     /// Markdown to read before playing.
     pub notes: Option<String>,
+    /// Which release it is (`TrainerVersion::id`), when its source keeps a history.
+    pub version: Option<String>,
     pub plan: Plan,
 }
 
@@ -52,7 +54,7 @@ pub enum Step {
 
 impl Sheet {
     pub fn new(trainer: Trainer, id: Ref, stamp: Stamp, profile: &TrainerProfile) -> Self {
-        let Trainer { cheats, pinned, location, teleport, notes, plan } = trainer;
+        let Trainer { cheats, pinned, location, teleport, notes, version, plan } = trainer;
         let slots = |cheat: &Cheat| (0..cheat.kind.slots()).map(|slot| cheat.hotkeys.get(slot).copied().flatten()).collect();
         let mut sheet = Self {
             trainer: id,
@@ -66,6 +68,7 @@ impl Sheet {
             location,
             teleport,
             notes,
+            version,
             plan,
         };
         sheet.restore(profile);
@@ -106,21 +109,26 @@ impl Sheet {
         sections
     }
 
-    /// Pins or unpins a cheat, and keeps the pins in `profile`.
-    pub fn toggle_pin(&mut self, index: usize, profile: &mut TrainerProfile) {
-        if !self.pinned.remove(&index) {
-            self.pinned.insert(index);
+    /// Pins or unpins a cheat in `profile`, the trainer's pins: other releases keep theirs. `restore` shows them.
+    pub fn toggle_pin(&self, index: usize, profile: &mut TrainerProfile) {
+        let pinned = profile.pinned.get_or_insert_with(|| self.pinned.iter().map(|&at| self.cheats[at].id.clone()).collect());
+        let id = &self.cheats[index].id;
+        if !pinned.remove(id) {
+            pinned.insert(id.clone());
         }
-        profile.pinned = Some(self.pinned.iter().map(|&index| self.cheats[index].id.clone()).collect());
     }
 
-    /// Folds or unfolds a section, and keeps the folds in `profile`; the labels it has are ids now.
-    pub fn toggle_fold(&mut self, section: &str, profile: &mut TrainerProfile) {
-        if !self.folded.remove(section) {
-            self.folded.insert(section.to_owned());
+    /// Folds or unfolds a section in `profile`; the labels this sheet has become ids. `restore` shows it.
+    pub fn toggle_fold(&self, section: &str, profile: &mut TrainerProfile) {
+        for label in std::mem::take(&mut profile.folded_labels) {
+            match self.section(&label) {
+                Some(id) => drop(profile.folded.insert(id)),
+                None => drop(profile.folded_labels.insert(label)),
+            }
         }
-        profile.folded = self.folded.iter().cloned().collect();
-        profile.folded_labels.retain(|label| self.section(label).is_none());
+        if !profile.folded.remove(section) {
+            profile.folded.insert(section.to_owned());
+        }
     }
 
     pub fn reset(&mut self) {
@@ -152,9 +160,9 @@ impl Sheet {
         changes(&self.cheats, &self.values, values)
     }
 
-    /// Every cheat of `values` is at its value.
+    /// Every cheat of `values` present on this sheet is at its value.
     pub fn holds(&self, values: &Values) -> bool {
-        !values.is_empty() && self.changes(values).is_empty()
+        self.cheats.iter().any(|cheat| wanted_value(cheat, values).is_some()) && self.changes(values).is_empty()
     }
 
     pub fn step(&self, index: usize, slot: usize) -> Option<Step> {
@@ -184,26 +192,29 @@ fn step(cheat: &Cheat, value: f64, slot: usize) -> Option<Step> {
     (next != value).then_some(Step::Set(next))
 }
 
-/// `wanted` against `current`: each within its cheat's bounds. A button keeps no value.
-fn changes(cheats: &[Cheat], current: &[f64], wanted: &Values) -> Vec<(usize, f64)> {
-    let change = |(index, cheat): (usize, &Cheat)| {
-        let value = cheat.args.clamp(*wanted.get(&cheat.id)?);
-        let fits = match cheat.kind {
+fn wanted_value(cheat: &Cheat, wanted: &Values) -> Option<f64> {
+    let value = cheat.args.clamp(*wanted.get(&cheat.id)?);
+    let fits = value.is_finite()
+        && match cheat.kind {
             Kind::Button | Kind::Unknown => false,
-            Kind::Selection => value >= 0. && (value as usize) < cheat.args.options.len(),
+            Kind::Selection => value.fract() == 0. && (0. ..cheat.args.options.len() as f64).contains(&value),
             Kind::Toggle | Kind::Number | Kind::Slider => true,
         };
-        (fits && value != current[index]).then_some((index, value))
-    };
-    cheats.iter().enumerate().filter_map(change).collect()
+    fits.then_some(value)
+}
+
+/// `wanted` against `current`: each within its cheat's bounds. A button keeps no value.
+fn changes(cheats: &[Cheat], current: &[f64], wanted: &Values) -> Vec<(usize, f64)> {
+    cheats
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cheat)| wanted_value(cheat, wanted).filter(|&value| value != current[index]).map(|value| (index, value)))
+        .collect()
 }
 
 pub fn initial(cheat: &Cheat) -> f64 {
     cheat.args.min.unwrap_or(0.)
 }
-
-/// A slider's ticks are 0 to this.
-pub const TOP_TICK: u8 = 9;
 
 /// A slider's bounds; trainers may leave any of them out.
 #[derive(Clone, Copy)]
@@ -219,24 +230,35 @@ impl Span {
         Self { min, max: args.max.filter(|max| *max > min).unwrap_or(min + 100.), step: args.stride() }
     }
 
-    /// Which of the ten ticks `value` lights up to.
-    pub fn tick(self, value: f64) -> u8 {
-        let share = (value - self.min) / (self.max - self.min);
-        (share * f64::from(TOP_TICK)).round() as u8
+    /// Where `value` sits among the `stops`, 0 to the last: a slider's own f32 would round a large value.
+    pub fn position(self, value: f64) -> f32 {
+        ((value - self.min) / (self.max - self.min) * f64::from(self.stops() - 1)) as f32
     }
 
-    pub fn value(self, tick: u8) -> f64 {
-        self.snap(self.min + (self.max - self.min) * f64::from(tick) / f64::from(TOP_TICK))
+    /// The value at a position among the `stops`, snapped; endpoints stay exact even when `max - min` is not a multiple of `step`.
+    pub fn value(self, position: f32) -> f64 {
+        if position <= 0. {
+            return self.min;
+        }
+        if position >= f32::from(self.stops() - 1) {
+            return self.max;
+        }
+        self.snap(self.min + (self.max - self.min) * f64::from(position) / f64::from(self.stops() - 1))
     }
 
-    /// A wheel notch: at least one step, so a coarse step never rounds back to where it was.
-    pub fn nudge(self, value: f64, up: bool) -> f64 {
-        let by = self.step.max((self.max - self.min) / f64::from(TOP_TICK));
-        self.snap(if up { value + by } else { value - by })
+    /// A slider's stops, ends included: each step, at most ten, so a coarse step never rounds back to where it was.
+    pub fn stops(self) -> u8 {
+        ((self.max - self.min) / self.step).round().clamp(1., 9.) as u8 + 1
     }
 
-    /// Steps count from `min`, not from zero.
+    /// Steps count from `min`, not from zero; values at or past the bounds keep the exact bound.
     fn snap(self, value: f64) -> f64 {
+        if value >= self.max {
+            return self.max;
+        }
+        if value <= self.min {
+            return self.min;
+        }
         (self.min + ((value - self.min) / self.step).round() * self.step).clamp(self.min, self.max)
     }
 }
@@ -248,10 +270,12 @@ pub fn settle(cheat: &Cheat, value: f64) -> Option<f64> {
         _ if !value.is_finite() => None,
         Kind::Toggle => Some(if value == 0. { 0. } else { 1. }),
         Kind::Number => Some(args.clamp(value)),
-        // Any value as precise as the step, not only its multiples: an integer step takes any integer.
+        // Any value as precise as the step, not only its multiples: an integer step takes any integer. A bound off the
+        // step's grid stays exact, as the window's track reaches it.
         Kind::Slider => {
             let span = Span::of(args);
-            Some(round_to(value, args, span.step).clamp(span.min, span.max))
+            let inside = value > span.min && value < span.max;
+            Some(if inside { round_to(value, args, span.step).clamp(span.min, span.max) } else { value.clamp(span.min, span.max) })
         }
         Kind::Selection => Some(value.round()).filter(|at| (0. ..args.options.len() as f64).contains(at)),
         Kind::Button | Kind::Unknown => None,

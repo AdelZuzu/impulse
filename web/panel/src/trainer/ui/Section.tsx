@@ -55,8 +55,8 @@ export const Section = ({
                     <span className="block truncate text-sm font-semibold">{section.name}</span>
                     <span className="mt-0.5 block font-mono text-[10.5px] text-(--deck-fg-4)">
                         {toggles > 0
-                            ? t('section-mods-on', { count, on, toggles })
-                            : t('section-mods', { count })}
+                            ? t('panel-section-mods-on', { count, on, toggles })
+                            : t('panel-section-mods', { count })}
                     </span>
                 </span>
                 {on > 0 ? (

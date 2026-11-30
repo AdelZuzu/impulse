@@ -11,7 +11,19 @@ mod link;
 pub use link::{Ask, Feed, Seen, ServerSide, Views, coalesce, link};
 
 /// Bumped with any change of a view's or a command's shape.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+
+/// Closed script hint for the panel's CSS font stack (only scripts for languages Impulse ships).
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PanelScript {
+    #[default]
+    Default,
+    CjkSc,
+    CjkTc,
+    Ja,
+}
 
 /// What the app shows; each replaces the last of its type.
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -21,8 +33,13 @@ pub enum View {
     /// First on each connection. `accent`: `#rrggbb`.
     Hello {
         version: u32,
-        language: String,
         accent: String,
+    },
+    /// Active UI language, projected override layers (`panel-*` only), and script for fonts.
+    Locale {
+        tag: String,
+        layers: Vec<String>,
+        script: PanelScript,
     },
     Library {
         games: Vec<Game>,

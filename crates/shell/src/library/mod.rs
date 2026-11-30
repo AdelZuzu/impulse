@@ -10,7 +10,7 @@ use std::{collections::HashSet, path::PathBuf, sync::Arc};
 use blocking::unblock;
 use client::{
     Registry,
-    library::{self as listing, Game, GameId, Landing, Links, Picked, sources},
+    library::{self as listing, Forgotten, Game, GameId, Landing, Links, Picked, sources},
     storage::Paths,
 };
 use futures::StreamExt;
@@ -20,7 +20,7 @@ use model::{Ref, Snapshot};
 use crate::{Load, settings::Settings};
 pub use picker::GamePicker;
 pub use sidebar::{Marks, Sidebar, WIDTH as SIDEBAR_WIDTH, vacant};
-pub use source_menu::{pick_source, source_options};
+pub use source_menu::{pick_source, source_options, version_rows};
 
 pub enum LibraryEvent {
     Listed,
@@ -62,6 +62,8 @@ pub struct Library {
     _browsing: Option<Task<()>>,
     // Dropped by a reload.
     _listing: Task<()>,
+    // A newer scan's list or `installs.json` is never overwritten by an older one.
+    scan_seq: u64,
 }
 
 impl EventEmitter<LibraryEvent> for Library {}
@@ -83,6 +85,7 @@ impl Library {
             browsed: None,
             wanted: None,
             _browsing: None,
+            scan_seq: 0,
         }
     }
 
@@ -178,11 +181,10 @@ impl Library {
 
     /// Uses the game's other install.
     pub fn switch(&mut self, id: &GameId, cx: &mut Context<Self>) {
-        let Some(game) = self.game_mut(id) else { return };
-        game.switch();
-        let used = game.install.as_ref().and_then(sources::exe).is_some();
-        self.picked.set_used(id, used);
-        switched(cx);
+        let Load::Ready(list) = &mut self.list else { return };
+        if list.switch(id, &mut self.picked) {
+            switched(cx);
+        }
     }
 
     /// The title the user linked `id` to, whether its source is there or not.
@@ -230,9 +232,9 @@ impl Library {
             let Some((install, exe)) = unblock(move || sources::install(&source, &exe).map(|install| (install, exe))).await else { return };
             library
                 .update(cx, |library, cx| {
-                    library.picked.set(&id, Some(exe));
-                    if let Some(game) = library.game_mut(&id) {
-                        game.pick(install);
+                    match &mut library.list {
+                        Load::Ready(list) => list.pick(&id, exe, install, &mut library.picked),
+                        _ => library.picked.set(&id, Some(exe)),
                     }
                     switched(cx);
                 })
@@ -243,16 +245,15 @@ impl Library {
 
     /// Forgets the game's picked executable; a game the user added leaves the list with it.
     pub fn forget(&mut self, id: &GameId, cx: &mut Context<Self>) {
-        self.picked.set(id, None);
-        let Some(game) = self.game_mut(id) else { return };
-        if game.unpick() {
-            return switched(cx);
+        let Load::Ready(list) = &mut self.list else {
+            self.picked.set(id, None);
+            return;
+        };
+        match list.forget(id, &mut self.picked) {
+            Forgotten::Missing => {}
+            Forgotten::Switched => switched(cx),
+            Forgotten::Removed(without) => self.set(without, cx),
         }
-        let Load::Ready(list) = &self.list else { return };
-        // The same catalog: a browse under way goes on.
-        let games = list.games.iter().filter(|game| game.id != *id).cloned().collect();
-        let list = listing::Library { games, trainers: list.trainers, catalog: list.catalog.clone() };
-        self.set(list, cx);
     }
 
     /// The catalog and the games `exe` may belong to.
@@ -299,11 +300,6 @@ impl Library {
         let Some(at) = list.catalog.iter().position(|game| game.id == *record) else { return };
         let games = list.catalog.clone();
         self.add(exe, games, at, cx);
-    }
-
-    fn game_mut(&mut self, id: &GameId) -> Option<&mut Game> {
-        let Load::Ready(list) = &mut self.list else { return None };
-        list.games.iter_mut().find(|game| game.id == *id).map(Arc::make_mut)
     }
 
     /// Shows `list` with the trainers chosen now: a scan that ran meanwhile has the old choice.
@@ -373,13 +369,13 @@ fn listen(registry: &Arc<Registry>, cx: &mut Context<Library>) -> Task<()> {
 /// scan's installs at once: reading the launchers takes minutes on a cold disk with hundreds of games.
 async fn rescan(library: &WeakEntity<Library>, mut games: Arc<Vec<model::Game>>, cx: &mut AsyncApp) {
     loop {
-        let Ok((picked, paths, registry, first)) = library.read_with(cx, |library, _| {
+        let Ok((picked, version, seq, paths, registry, first)) = library.update(cx, |library, _| {
+            library.scan_seq += 1;
             let first = matches!(library.list, Load::Pending);
-            (library.picked.clone(), library.paths.clone(), library.registry.clone(), first)
+            (library.picked.snapshot(), library.picked.version(), library.scan_seq, library.paths.clone(), library.registry.clone(), first)
         }) else {
             return;
         };
-        let version = picked.version();
         if first {
             let (all, picked, paths) = (games.clone(), picked.clone(), paths.clone());
             if let Some(list) = unblock(move || listing::kept(&all, &picked, &paths)).await {
@@ -393,17 +389,26 @@ async fn rescan(library: &WeakEntity<Library>, mut games: Arc<Vec<model::Game>>,
                     .ok();
             }
         }
-        let all = games.clone();
-        let list = unblock(move || listing::scan(&all, &picked, &paths)).await;
-        let stale = library.update(cx, |library, cx| {
-            let stale = library.picked.version() != version;
-            if !stale {
+        let (all, scan_paths) = (games.clone(), paths.clone());
+        let (list, installs) = unblock(move || listing::scan(&all, &picked, &scan_paths)).await;
+        // `Some(true)`: shown; `Some(false)`: the picked executables changed meanwhile; `None`: a newer scan runs.
+        let shown = library.update(cx, |library, cx| {
+            if library.scan_seq != seq {
+                return None;
+            }
+            let current = library.picked.version() == version;
+            if current {
                 library.set(list, cx);
             }
-            stale
+            Some(current)
         });
-        // The picked executables changed while it scanned: again, with the catalog as it is now.
-        let Ok(true) = stale else { return };
+        match shown {
+            // Kept once shown: a list dropped for a newer one never reaches the next start.
+            Ok(Some(true)) => return unblock(move || installs.keep(&paths)).await,
+            Ok(Some(false)) => {}
+            _ => return,
+        }
+        // Again, with the catalog as it is now.
         let Some(all) = catalog(registry.as_ref()).await else { return };
         games = Arc::new(all);
     }

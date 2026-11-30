@@ -46,13 +46,18 @@ pub struct Rule {
     pub alternates: Vec<PathBuf>,
 }
 
+/// Normalizes a folder path (`/` as `\`, trailing `\` trimmed, lowercased) for directory comparisons.
+pub fn normalize_folder(path: &Path) -> String {
+    // Steam's own registry path has forward slashes.
+    path.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
 impl Rule {
     pub fn matches(&self, path: &Path) -> bool {
         let path = path.to_string_lossy().to_lowercase();
         let inside = |folder: &PathBuf| {
-            // Steam's own registry path has forward slashes.
-            let folder = folder.to_string_lossy().replace('/', "\\").to_lowercase();
-            path.strip_prefix(folder.trim_end_matches('\\')).is_some_and(|rest| rest.starts_with('\\'))
+            let folder = normalize_folder(folder);
+            path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('\\'))
         };
         match &self.target.image {
             Some(image) => ends_with_image(&path, &image.to_lowercase()),

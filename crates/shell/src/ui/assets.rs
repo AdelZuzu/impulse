@@ -41,6 +41,7 @@ icons! {
     WinMax = "win-max",
     WinRestore = "win-restore",
     Close = "close",
+    Edit = "edit",
     Folder = "folder",
     External = "external",
     More = "more",

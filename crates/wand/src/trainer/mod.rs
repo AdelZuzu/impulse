@@ -17,10 +17,12 @@ use serde::{
 };
 use serde_json::Value;
 
-use crate::{session::Session, texts, transport::Transport};
+use crate::{or_default, proxy::Proxy, safe_id, session::Session, texts, transport::Transport};
 
+mod history;
 mod plan;
 
+pub use history::history;
 pub use plan::{Activate, Binary, Load};
 
 const DIR: &str = "trainers";
@@ -30,14 +32,17 @@ const DIR: &str = "trainers";
 pub struct Trainer {
     blueprint: Blueprint,
     /// Cheat uuids the user pinned in Wand.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pinned_mods: Vec<String>,
     // What running it takes: read by `plan`.
     loader: Option<String>,
     #[serde(default, deserialize_with = "object_or_default")]
     loader_args: LoaderArgs,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     game_events: Vec<Value>,
+    /// Which release it is: the history's id for it.
+    #[serde(default)]
+    id: Value,
     /// The answer's `i18n.strings`: the English text of a name, description or instruction to its translation.
     #[serde(skip)]
     strings: HashMap<String, String>,
@@ -52,8 +57,9 @@ struct LoaderArgs {
 
 #[derive(Deserialize)]
 struct Blueprint {
+    #[serde(default, deserialize_with = "cheats")]
     cheats: Vec<Cheat>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     flags: u32,
     // Free-form on purpose: a shape we do not read must not make the trainer unreadable.
     #[serde(default)]
@@ -73,12 +79,12 @@ struct Cheat {
     name: String,
     category: String,
     /// The variable the trainer exposes for this cheat.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     target: String,
     #[serde(rename = "type")]
     kind: Kind,
     /// Key chords as Windows virtual-key codes.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "hotkeys")]
     hotkeys: Vec<Vec<u16>>,
     #[serde(default, deserialize_with = "object_or_default")]
     args: Args,
@@ -108,13 +114,28 @@ fn object_or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d
     }
 }
 
+// Skip individually malformed cheats so one bad entry never drops valid cheats or the trainer's binary.
+fn cheats<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Cheat>, D::Error> {
+    let items = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(items
+        .into_iter()
+        .filter_map(|item| Cheat::deserialize(item).inspect_err(|e| log::debug!("skipping malformed cheat: {e}")).ok())
+        .collect())
+}
+
+// Preserve slot indexing (`None` for unbound/bad slots) without rejecting the whole cheat on a null chord.
+fn hotkeys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Vec<u16>>, D::Error> {
+    let items = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(items.into_iter().map(|item| Vec::<u16>::deserialize(item).unwrap_or_default()).collect())
+}
+
 #[derive(Default, Deserialize)]
 struct Args {
     min: Option<f64>,
     max: Option<f64>,
     step: Option<f64>,
     /// Each is a string, a number or `{label, value}`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     options: Vec<Value>,
     /// A label or `true` when the value is applied with a button.
     button: Option<Value>,
@@ -123,12 +144,15 @@ struct Args {
 }
 
 impl Trainer {
-    /// `runner` is the one made from `load`.
-    pub fn into_model(self, runner: Arc<dyn Runner>) -> model::Trainer {
-        let plan = self.plan(runner);
+    /// Builds both the model trainer and its runner from this single `Trainer`.
+    pub fn into_model(self, runner: impl FnOnce(Load) -> Arc<dyn Runner>) -> model::Trainer {
+        let load = self.load();
+        let proxy_game = load.proxy.as_ref().ok().and_then(Option::as_ref).map(Proxy::game);
+        let plan = self.plan(proxy_game, runner(load));
         let flags = self.blueprint.flags;
         let strings = self.strings;
         model::Trainer {
+            version: text(&self.id).filter(|id| safe_id(id)),
             notes: notes(&self.blueprint.notes, &strings),
             cheats: self.blueprint.cheats.into_iter().map(|c| cheat(c, &strings)).collect(),
             pinned: self.pinned_mods,
@@ -220,14 +244,30 @@ struct Answer {
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game_id: Option<String>,
     stamp: Stamp,
     #[serde(flatten)]
     answer: Answer,
 }
 
-/// The disk copy and the stamp it was fetched for (blocking).
-pub fn cached(data_dir: &Path, game_id: &str) -> Option<(Trainer, Stamp)> {
-    let stored: Stored = serde_json::from_slice(&fs::read(file(data_dir, game_id)).ok()?).ok()?;
+impl Stamp {
+    /// A release never changes: its copy is stale only in another language, whatever the revision or build.
+    pub fn new(revision: Option<String>, build: Option<u32>, release: Option<&str>, locale: String) -> Self {
+        match release {
+            Some(release) => Self { updated_at: Some(release.to_owned()), version: None, locale },
+            None => Self { updated_at: revision, version: build, locale },
+        }
+    }
+}
+
+/// The disk copy and the stamp it was fetched for (blocking); `version`: the release asked for, else the game's own.
+pub fn cached(data_dir: &Path, game_id: &str, version: Option<&str>) -> Option<(Trainer, Stamp)> {
+    let stored: Stored = disk::read(&file(data_dir, game_id, version)?)?;
+    let another_game = stored.game_id.as_deref().is_some_and(|saved| saved != game_id);
+    if another_game || version.is_some_and(|version| !is_release(&stored.answer, version)) {
+        return None;
+    }
     Some((read(&stored.answer).ok()?, stored.stamp))
 }
 
@@ -239,155 +279,58 @@ pub fn forget(data_dir: &Path) {
     let _ = fs::remove_dir_all(data_dir.join(DIR));
 }
 
-/// Asks the API for the trainer that fits the installed version and stores it.
-pub async fn fetch(session: &Session, t: &Transport, data_dir: &Path, game_id: &str, stamp: Stamp) -> Result<Trainer> {
-    let versions = stamp.version.map(|v| v.to_string()).unwrap_or_default();
-    let path = format!("/v3/games/{game_id}/trainer?gameVersions={versions}&locale={}&supportedLoaders=artifacts&v=3", stamp.locale);
+/// Asks the API for the trainer that fits the installed version, or for the release `version` names, and stores it.
+pub async fn fetch(
+    session: &Session,
+    t: &Transport,
+    data_dir: &Path,
+    game_id: &str,
+    version: Option<&str>,
+    stamp: Stamp,
+) -> Result<Trainer> {
+    let file = file(data_dir, game_id, version).context("unusable game or trainer id")?;
+    let format = format!("locale={}&supportedLoaders=artifacts&v=3", stamp.locale);
+    let path = match version {
+        Some(version) => format!("/v3/trainers/{version}?{format}"),
+        None => {
+            let builds = stamp.version.map(|v| v.to_string()).unwrap_or_default();
+            format!("/v3/games/{game_id}/trainer?gameVersions={builds}&{format}")
+        }
+    };
     let answer: Answer = session.get(t, &path).await?;
+    if let Some(version) = version {
+        // Another game's release would run against this one, another release is not the one chosen.
+        anyhow::ensure!(text(&answer.trainer["gameId"]).as_deref() == Some(game_id), "trainer of another game");
+        anyhow::ensure!(is_release(&answer, version), "another release than asked");
+    }
     let trainer = read(&answer).context("unexpected trainer format")?;
-    let file = file(data_dir, game_id);
-    let stored = Stored { stamp, answer };
-    let saved = unblock(move || disk::replace(&file, &serde_json::to_vec(&stored)?)).await;
+    let stored = Stored { game_id: Some(game_id.to_owned()), stamp, answer };
+    let saved = unblock(move || disk::write_json(&file, &stored)).await;
     if let Err(e) = saved {
         log::warn!("trainer {game_id} not cached: {e:#}");
     }
     Ok(trainer)
 }
 
-// Ids come from the catalog, a remote file: nothing but letters and digits reaches the path.
-fn file(data_dir: &Path, game_id: &str) -> PathBuf {
-    let name: String = game_id.chars().filter(char::is_ascii_alphanumeric).collect();
-    data_dir.join(DIR).join(format!("{name}.json"))
+/// A string or a number as text.
+pub(super) fn text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+/// Whether the answer is the release `version` names.
+fn is_release(answer: &Answer, version: &str) -> bool {
+    text(&answer.trainer["id"]).as_deref() == Some(version)
+}
+
+// Only safe ids reach a name; one that a `-` in both ids makes twice is told apart by the copy's game and release.
+fn file(data_dir: &Path, game_id: &str, version: Option<&str>) -> Option<PathBuf> {
+    let name = version.map_or_else(|| game_id.to_owned(), |version| format!("{game_id}-{version}"));
+    (safe_id(game_id) && version.is_none_or(safe_id)).then(|| data_dir.join(DIR).join(format!("{name}.json")))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const JSON: &str = r#"{
-        "blueprint": {"cheats": [
-            {"uuid": "a", "name": "Health", "category": "player", "type": "toggle", "hotkeys": [[16, 112]]},
-            {"uuid": "b", "name": "Crit", "category": "player", "type": "number",
-             "hotkeys": [[18, 117], [16, 117]], "args": {"min": 0, "max": 1000, "step": 10, "button": "set"}},
-            {"uuid": "c", "name": "Time", "category": "world", "type": "selection",
-             "args": {"options": ["Noon", 2, {"label": "Night", "value": 3}, {"value": "Dawn"}]}},
-            {"uuid": "d", "name": "New", "category": "world", "type": "from-the-future", "args": {"value": 10}},
-            {"uuid": "e", "name": "Gold", "category": "world", "type": "incremental", "args": {"button": "add"}},
-            {"uuid": "f", "name": "Speed", "category": "world", "type": "scalar"}
-        ]},
-        "pinnedMods": ["b"],
-        "loaderArgs": {"binaryHash": "kept"}
-    }"#;
-
-    #[test]
-    fn parses_every_control_shape() {
-        let trainer: Trainer = serde_json::from_str(JSON).unwrap();
-        let pinned = trainer.pinned_mods;
-        let cheats: Vec<model::Cheat> = trainer.blueprint.cheats.into_iter().map(|c| cheat(c, &HashMap::new())).collect();
-        assert!(cheats[0].kind == model::Kind::Toggle && !cheats[0].args.button && cheats[0].key.is_none());
-        assert_eq!(cheats[1].hotkeys, [Chord::from_vks(&[18, 117]), Chord::from_vks(&[16, 117])]);
-        assert!(cheats[1].args.button && cheats[1].args.step == Some(10.));
-        assert_eq!(cheats[2].args.options, ["Noon", "2", "Night", "Dawn"]);
-        assert_eq!((cheats[2].args.pressed, cheats[3].args.pressed), (1., 10.));
-        assert!(cheats[3].kind == model::Kind::Unknown);
-        assert!(cheats[4].kind == model::Kind::Number && !cheats[4].args.button);
-        assert!(cheats[5].kind == model::Kind::Slider);
-        assert_eq!(pinned, ["b"]);
-    }
-
-    /// Wand sends an empty object as `[]` (Spyro Reignited Trilogy's trainer has cheats with `"args": []`).
-    #[test]
-    fn an_empty_array_where_args_are_expected_means_none() {
-        let json = r#"{
-            "blueprint": {"cheats": [{"uuid": "a", "name": "Health", "category": "player", "type": "toggle", "args": []}]},
-            "loaderArgs": []
-        }"#;
-        let trainer: Trainer = serde_json::from_str(json).unwrap();
-        let cheats = model_cheats(trainer);
-        assert!(cheats.len() == 1 && cheats[0].args.min.is_none() && cheats[0].args.options.is_empty());
-    }
-
-    #[test]
-    fn disk_copy_keeps_the_whole_response() {
-        let dir = std::env::temp_dir().join(format!("impulse-trainer-{}", std::process::id()));
-        let stamp = Stamp { updated_at: Some("2026-01-01T00:00:00Z".to_owned()), version: Some(7), locale: "fr-FR".to_owned() };
-        let stored = Stored { stamp: stamp.clone(), answer: Answer { trainer: serde_json::from_str(JSON).unwrap(), i18n: Value::Null } };
-        let path = file(&dir, "../82102");
-        assert!(path.ends_with("trainers/82102.json"));
-        disk::replace(&path, &serde_json::to_vec(&stored).unwrap()).unwrap();
-        let (trainer, found) = cached(&dir, "82102").unwrap();
-        assert!(found == stamp && trainer.blueprint.cheats.len() == 6);
-        assert!(fs::read_to_string(&path).unwrap().contains("binaryHash"));
-        fs::remove_dir_all(&dir).unwrap();
-        assert!(cached(&dir, "82102").is_none());
-    }
-
-    fn stored_copy(name: &str, stored: &Value) -> (Trainer, Stamp) {
-        let dir = std::env::temp_dir().join(format!("impulse-trainer-{name}-{}", std::process::id()));
-        disk::replace(&file(&dir, "1"), &serde_json::to_vec(stored).unwrap()).unwrap();
-        let copy = cached(&dir, "1").unwrap();
-        fs::remove_dir_all(&dir).unwrap();
-        copy
-    }
-
-    fn translated(i18n: Value) -> Value {
-        serde_json::json!({
-            "stamp": {"updated_at": null, "version": null, "locale": "fr-FR"},
-            "trainer": {"blueprint": {"cheats": [
-                {"uuid": "a", "name": "Health", "category": "player", "target": "hp", "type": "toggle",
-                 "description": "Never die", "instructions": "Press once"},
-                {"uuid": "b", "name": "Gold", "category": "odd", "type": "toggle", "description": "Kept"}]}},
-            "i18n": i18n
-        })
-    }
-
-    fn model_cheats(trainer: Trainer) -> Vec<model::Cheat> {
-        let strings = trainer.strings;
-        trainer.blueprint.cheats.into_iter().map(|c| cheat(c, &strings)).collect()
-    }
-
-    #[test]
-    fn a_stored_translation_reaches_name_description_and_instructions() {
-        let i18n = serde_json::json!({"locale": "fr-FR", "strings": {
-            "Health": "Santé", "Never die": "Ne jamais mourir", "Press once": "Appuyez une fois", "bad": 3}});
-        let (trainer, stamp) = stored_copy("i18n", &translated(i18n));
-        assert_eq!(stamp.locale, "fr-FR");
-        let [health, gold] = &model_cheats(trainer)[..] else { panic!("two cheats") };
-        assert_eq!(
-            (health.name.as_str(), health.description.as_deref(), health.instructions.as_deref()),
-            ("Santé", Some("Ne jamais mourir"), Some("Appuyez une fois"))
-        );
-        assert_eq!((health.id.as_str(), health.category.as_str(), health.key.as_deref()), ("a", "player", Some("hp")));
-        assert_eq!((gold.name.as_str(), gold.description.as_deref()), ("Gold", Some("Kept")));
-        assert!(health.category_name == Some(texts::text(texts::CATEGORY_PLAYER)));
-        assert!(gold.category_name.is_none());
-    }
-
-    #[test]
-    fn notes_come_in_the_answers_language_and_blank_ones_are_none() {
-        let strings = HashMap::from([("Restart after a mission".to_owned(), "Relancez après une mission".to_owned())]);
-        assert_eq!(notes(&Value::from("Restart after a mission"), &strings).as_deref(), Some("Relancez après une mission"));
-        assert_eq!(notes(&Value::from("  Untranslated\n"), &strings).as_deref(), Some("Untranslated"));
-        for blank in [Value::from(" \n"), Value::Null, Value::from(3)] {
-            assert_eq!(notes(&blank, &strings), None, "{blank}");
-        }
-    }
-
-    #[test]
-    fn a_missing_or_bad_i18n_keeps_the_english() {
-        for i18n in [Value::Null, serde_json::json!("x"), serde_json::json!({"strings": [1]})] {
-            let (trainer, _) = stored_copy("plain", &translated(i18n));
-            assert!(trainer.strings.is_empty());
-            assert_eq!(model_cheats(trainer)[0].name, "Health");
-        }
-    }
-
-    #[test]
-    fn a_stamp_stored_before_locales_reads_as_english() {
-        let mut stored = translated(Value::Null);
-        stored.as_object_mut().unwrap().remove("i18n");
-        stored["stamp"].as_object_mut().unwrap().remove("locale");
-        let (_, stamp) = stored_copy("old", &stored);
-        assert_eq!(stamp.locale, "en-US");
-    }
-}
+mod tests;

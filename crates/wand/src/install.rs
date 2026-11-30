@@ -24,12 +24,16 @@ const DEPTH: usize = 6;
 /// An install holding the binaries we need: an `app-*` folder of Wand's Squirrel root.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
-    pub root: PathBuf,
+    root: PathBuf,
     /// Empty for a folder that is not named `app-<version>`.
     version: Vec<u32>,
 }
 
 impl Install {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn trainerlib(&self) -> PathBuf {
         self.root.join(TRAINERLIB)
     }
@@ -98,22 +102,24 @@ pub fn resolve(path: &Path) -> Option<Install> {
     if !path.is_absolute() {
         return None;
     }
-    path.ancestors().take(DEPTH).find_map(|dir| complete(dir, version_of(dir))).or_else(|| versions(path).into_iter().next())
+    path.ancestors().take(DEPTH).find_map(|dir| complete(dir, version_of(dir))).or_else(|| {
+        let mut candidates = versions(path);
+        newest_first(&mut candidates);
+        candidates.into_iter().next()
+    })
 }
 
 fn versions(squirrel_root: &Path) -> Vec<Install> {
     let Ok(entries) = fs::read_dir(squirrel_root) else {
         return Vec::new();
     };
-    let mut found: Vec<Install> = entries
+    entries
         .flatten()
         .filter_map(|entry| {
             let version = version_of(&entry.path());
             complete(&entry.path(), version).filter(|install| !install.version.is_empty())
         })
-        .collect();
-    newest_first(&mut found);
-    found
+        .collect()
 }
 
 fn complete(dir: &Path, version: Vec<u32>) -> Option<Install> {
@@ -140,6 +146,19 @@ fn version_of(dir: &Path) -> Vec<u32> {
 }
 
 #[cfg(test)]
+pub(crate) fn test_install(root: &Path, folder: &str, complete: bool) -> PathBuf {
+    let app = root.join(folder);
+    let libs = app.join(TRAINERLIB);
+    fs::create_dir_all(&libs).unwrap();
+    let [service, plugin] = binaries(&libs, true);
+    fs::write(service, b"").unwrap();
+    if complete {
+        fs::write(plugin, b"").unwrap();
+    }
+    app
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -156,26 +175,14 @@ mod tests {
         assert!(caches.iter().zip(BRANDS).all(|(dir, brand)| dir.ends_with(Path::new(brand).join(r"App\trainers"))));
     }
 
-    fn install(root: &Path, folder: &str, complete: bool) -> PathBuf {
-        let app = root.join(folder);
-        let libs = app.join(TRAINERLIB);
-        fs::create_dir_all(&libs).unwrap();
-        let [service, plugin] = binaries(&libs, true);
-        fs::write(service, b"").unwrap();
-        if complete {
-            fs::write(plugin, b"").unwrap();
-        }
-        app
-    }
-
     #[test]
     fn versions_compare_as_numbers_across_brands() {
         let local = fixture("brands");
-        install(&local.join("Wand"), "app-12.9.0", true);
-        install(&local.join("Wand"), "app-12.72.0", true);
-        let old = install(&local.join("WeMod"), "app-12.100.0", true);
-        install(&local.join("Wand"), "app-13.0.0", false);
-        install(&local.join("Wand"), "app-dev", true);
+        test_install(&local.join("Wand"), "app-12.9.0", true);
+        test_install(&local.join("Wand"), "app-12.72.0", true);
+        let old = test_install(&local.join("WeMod"), "app-12.100.0", true);
+        test_install(&local.join("Wand"), "app-13.0.0", false);
+        test_install(&local.join("Wand"), "app-dev", true);
         fs::create_dir_all(local.join("Wand").join("packages")).unwrap();
 
         let labels: Vec<_> = installs_in(&local).iter().map(Install::label).collect();
@@ -189,8 +196,8 @@ mod tests {
     fn a_picked_folder_resolves_from_an_install_a_folder_inside_or_the_root() {
         let local = fixture("resolve");
         let squirrel = local.join("Wand");
-        install(&squirrel, "app-12.72.0", true);
-        let newest = install(&squirrel, "app-12.100.0-beta", true);
+        test_install(&squirrel, "app-12.72.0", true);
+        let newest = test_install(&squirrel, "app-12.100.0-beta", true);
 
         for picked in [&newest, &squirrel, &newest.join(TRAINERLIB), &newest.join("resources")] {
             let found = resolve(picked).unwrap_or_else(|| panic!("{} resolves", picked.display()));
@@ -206,7 +213,7 @@ mod tests {
     #[test]
     fn a_hand_placed_install_is_named_by_its_folder() {
         let local = fixture("portable");
-        let portable = install(&local, "Wand portable", true);
+        let portable = test_install(&local, "Wand portable", true);
 
         let found = resolve(&portable).unwrap();
         assert_eq!(found.label(), "Wand portable");

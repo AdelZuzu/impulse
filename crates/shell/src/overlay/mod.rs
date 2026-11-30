@@ -14,9 +14,15 @@ mod settings;
 mod shot;
 mod warning;
 
-use std::{iter, pin::pin, sync::Arc, time::Duration};
+use std::{
+    iter,
+    pin::pin,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use anyhow::Result;
+use blocking::unblock;
 use futures::{
     StreamExt,
     channel::{mpsc, oneshot},
@@ -130,7 +136,25 @@ impl Layer {
         })
         .detach();
         let keys = Keys::load(paths);
-        let watch = hwnd.and_then(|_| watch(&asks).inspect_err(|e| log::warn!("overlay: {e}")).ok());
+        if hwnd.is_some() {
+            let asks = asks.clone();
+            cx.spawn(async move |layer, cx| match unblock(move || watch(&asks)).await {
+                Ok(watch) => {
+                    let slot = Arc::new(Mutex::new(Some(watch)));
+                    let hold = slot.clone();
+                    let _ = layer.update(cx, |layer, _| {
+                        layer.watch = hold.lock().unwrap_or_else(PoisonError::into_inner).take();
+                        let _ = layer.asks.unbounded_send(Ask::Recheck);
+                    });
+                    let unused = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    if let Some(unused) = unused {
+                        unblock(move || drop(unused)).await;
+                    }
+                }
+                Err(e) => log::warn!("overlay: {e}"),
+            })
+            .detach();
+        }
         let keyed = input.update(cx, |input, _| input.typed_keys());
         let typing = cx.spawn_in(window, async move |layer, cx| {
             if let Some(keyed) = keyed {
@@ -166,7 +190,7 @@ impl Layer {
             keys,
             asks,
             hwnd,
-            watch,
+            watch: None,
             input,
             typing: false,
             exclusive: false,
@@ -236,7 +260,7 @@ impl Layer {
             (Trigger::Key(key), Scope::Hud, press)
         });
         let bound = bound.collect();
-        self.input.update(cx, |input, _| input.bind(Owner::Overlay, bound));
+        self.input.update(cx, |input, cx| input.bind(Owner::Overlay, bound, cx));
     }
 
     fn set(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -252,7 +276,7 @@ impl Layer {
             Mode::Over { inside: Some(_), .. } if self.typing => input::Hud::Inside,
             Mode::Over { .. } => input::Hud::Over,
         };
-        self.input.update(cx, |input, _| input.set_hud(hud));
+        self.input.update(cx, |input, cx| input.set_hud(hud, cx));
     }
 
     /// `set` with the window's look: over a game it is transparent and frameless.
@@ -278,6 +302,14 @@ impl Layer {
         if playing != self.playing {
             self.playing = playing;
             cx.emit(playing);
+        }
+    }
+}
+
+impl Drop for Layer {
+    fn drop(&mut self) {
+        if let Some(watch) = self.watch.take() {
+            unblock(move || drop(watch)).detach();
         }
     }
 }
@@ -388,7 +420,7 @@ async fn leave(layer: &WeakEntity<Layer>, hwnd: isize, below: isize, armed: Opti
     reveal(hwnd, cx).await
 }
 
-/// Over the game the window draws only the overlay. gpui-component paints the theme's background under the content.
+/// Over the game the window draws only the overlay. `Surface` paints the theme's background under the content.
 fn see_through(on: bool, window: &mut Window, cx: &mut App) {
     window.set_background_appearance(match on {
         true => WindowBackgroundAppearance::Transparent,

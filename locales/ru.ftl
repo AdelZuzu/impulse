@@ -1,0 +1,680 @@
+## Shared
+
+off = Выкл
+on = Вкл
+# A number's marks: between thousands, before decimals.
+number-group = { " " }
+number-decimal = ,
+
+## Tray: Windows menu words
+
+tray-open = Открыть Impulse
+tray-stop = Остановить трейнер
+tray-overlay = Оверлей
+tray-quit = Выйти
+
+## Failures: a kind's words fit after "It could not be loaded:"
+
+failure-offline = нет соединения
+failure-signed-out = вы не вошли в аккаунт
+failure-not-found = не найдено
+failure-unsupported = пока не поддерживается
+failure-setup-needed = не всё настроено. Откройте раздел «Общие» в настройках
+failure-game-not-found = игра не найдена
+failure-launch-failed = лаунчер не смог запустить игру: подробности в логе
+failure-not-started = игра не запустилась вовремя: проверьте её лаунчер и попробуйте снова
+failure-not-running = игру не запустили вовремя: запустите её сами и попробуйте снова
+failure-external-launch = этот трейнер работает только с игрой, запущенной вами: запустите её, затем нажмите Игра + трейнер
+failure-game-exited = игра закрылась раньше, чем трейнер подключился
+failure-refused = запрос отклонён
+failure-elevation = игра запущена от администратора: подтвердите запрос, чтобы подключиться
+failure-protected = защита игры не пускает трейнеры
+failure-needs-64 = трейнеру нужна 64-битная сборка игры: запустите её
+failure-needs-32 = трейнеру нужна 32-битная сборка игры: запустите её
+failure-load-failed = не удалось загрузить трейнер в игру: подробности в логе
+failure-trainer-failed = трейнер не запустился в игре: подробности в логе
+failure-restart = игра уже запущена: закройте её, затем запустите отсюда
+failure-internal = что-то пошло не так: подробности в логе
+failure-place = { $why }. Проверьте раздел «Общие» в настройках
+
+## Page
+
+catalog-failed-tag = [ Нет каталога ]
+catalog-failed = Каталог игр недоступен
+catalog-failed-body = Не удалось скачать: { $why }. Impulse повторит попытку при следующем запуске.
+library-filter = поиск игр
+picker-filter = название игры
+page-search = { $count ->
+    [one] поиск по { $trainers } трейнеру
+    [few] поиск по { $trainers } трейнерам
+    [many] поиск по { $trainers } трейнерам
+   *[other] поиск по { $trainers } трейнера
+}
+page-search-none = поиск трейнеров
+page-search-key = Ctrl K
+page-add-game = Добавить игру
+page-get-on = Получить в { $store }
+page-add-manually = Добавить игру вручную...
+page-signed-out = Вы не вошли
+page-elevated = Запущено от имени администратора: игры с правами администратора подключаются без запроса
+page-overlay = Оверлей
+page-star = Избранное
+page-folder = Открыть папку игры
+page-launcher = Открыть в { $launcher }
+page-source = Параметры игры
+page-overlay-default = Оверлей: как в настройках
+page-overlay-in-game = Оверлей: в игре
+page-overlay-over = Оверлей: поверх игры
+page-custom = .exe
+page-live = В игре
+page-active = { $active }/{ $total } активно
+page-idle = Выкл
+page-log = Лог
+page-binding = Нажмите клавиши · Esc отмена · Bksp сброс
+page-binding-unbind = Нажмите клавиши · Esc отмена · Bksp сброс · Del снять
+page-hotkeys-on = Хоткеи вкл
+page-hotkeys-off = Хоткеи выкл
+disclaimer-title = Перед началом
+disclaimer-body = Impulse — неофициальный клиент, который работает с вашим аккаунтом в { $sources }. Он использует открытую сессию и файлы приложения на этом ПК, чтобы запрашивать список игр и трейнеры от вашего имени. Impulse не просит пароль. Данные аккаунта остаются на этом ПК, кроме тех, что нужны для запросов к сервису. Сервис не связан с Impulse и не одобрял его. За трейнеры в онлайн-играх могут забанить. Используйте их на свой риск.
+disclaimer-accept = Согласен
+disclaimer-exit = Выйти
+signed-out-title = Не удалось войти
+signed-out-body = Impulse не смог войти в { $sources }. Проверьте, что на этом ПК есть интернет, приложение установлено и вы вошли в аккаунт. Затем попробуйте снова: без входа трейнеры не загрузятся.
+signed-out-retry = Повторить
+signed-out-why = Причина: { $why }
+signed-out-trying = Вход…
+signed-out-close = Закрыть
+
+## Library
+
+library-favorites = Избранное
+library-games = Игры
+library-no-match = Игр не найдено
+library-add = + Игра
+library-live = В игре
+library-scanning-tag = [ Поиск ]
+library-scanning = Поиск установленных игр
+library-scanning-body = Сверяем игры из ваших лаунчеров с каталогом.
+library-empty-tag = [ Нет игр ]
+library-empty = Установленные игры не найдены
+library-empty-body = Impulse ищет в Steam, Epic, GOG, Ubisoft, Xbox, Rockstar и EA только игры с трейнерами.
+library-source-exe = EXE  { $file }
+library-source-add = + .exe
+library-source-change = Сменить .exe
+library-source-remove = Убрать .exe
+library-source-trainer = Сменить трейнер...
+library-source-own-trainer = Свой трейнер
+
+## Picker
+
+picker-title = Добавить игру
+picker-owned = Нашлось несколько игр. Выберите свою
+picker-unowned = Игра не нашлась в каталоге. Введите название
+picker-in-library = { $store }  В библиотеке
+picker-prompt = Выберите .exe игры
+picker-trainer-title = Выберите трейнер
+picker-trainer = Сначала другие магазины, потом по названию: трейнер для другой версии может не подойти
+picker-in-use = Используется
+picker-find-title = Найти игру
+picker-find = Все трейнеры по названию · ↑ ↓ выбрать, Enter открыть
+
+## Cheats
+
+cheats-failed-tag = [ Нет данных ]
+cheats-failed = Не удалось загрузить список читов
+cheats-failed-body = Не удалось скачать: { $why }. Impulse попробует снова, когда вы откроете игру.
+cheats-filter = поиск модов
+cheats-pinned = Закреплённые
+cheats-kept = После первой загрузки список сохранится на диске.
+cheats-notes = Прочтите перед игрой
+cheats-no-trainer-tag = [ Нет трейнера ]
+cheats-no-trainer = Трейнера для { $game } пока нет
+cheats-no-trainer-body = Для этой игры пока нет трейнера. Когда он появится, Impulse отметит игру в библиотеке.
+cheats-other-store = Для этого магазина трейнера пока нет, но он есть у версии из { $store }. Версии в разных магазинах могут отличаться, поэтому он может не подойти.
+cheats-use-trainer = Использовать трейнер { $store }
+cheats-other-trainer = Другой трейнер...
+cheats-not-installed = Не установлена · добавьте игру, чтобы включать моды
+cheats-loading-tag = [ Загрузка ]
+cheats-loading = Загрузка списка читов
+cheats-shown = { $count ->
+    [one] { $shown } мод
+    [few] { $shown } мода
+    [many] { $shown } модов
+   *[other] { $shown } мода
+}
+cheats-no-match = Моды не найдены
+cheats-updated = Игра обновлена
+cheats-updated-body = Трейнер пока не поддерживает эту версию игры. Некоторые моды могут не работать до обновления трейнера.
+cheats-set = Ввод
+cheats-set-done = OK
+cheats-execute = Применить
+cheats-execute-done = Готово
+cheats-save = Сохранять
+cheats-saved = Сохранено { $saved }
+cheats-save-tip = Моды, которые вы оставите включёнными, снова заработают при следующем запуске трейнера.
+cheats-reset = Сброс
+cheats-no-collections = Нет коллекций
+cheats-collect-tip = В коллекцию попадут все включённые моды.
+cheats-edit = Изменить
+cheats-delete = Удалить
+cheats-name-field = название
+cheats-cancel = Отмена
+cheats-name = Название
+cheats-icon = Иконка
+cheats-collection-mods = { $count ->
+    [one] { $mods } мод
+    [few] { $mods } мода
+    [many] { $mods } модов
+   *[other] { $mods } мода
+}
+cheats-edit-collection = Изменить коллекцию
+cheats-new-collection = Новая коллекция
+
+## Hotkeys
+
+hotkeys-press-keys = Нажмите клавиши
+hotkeys-off = Выкл
+hotkeys-in-game = В игре
+hotkeys-global = Везде
+hotkeys-enabled = Хоткеи
+hotkeys-enabled-hint = хоткеи модов, пока запущен трейнер
+hotkeys-works-in = Где работают
+hotkeys-works-in-hint = «В игре» — только пока окно игры на переднем плане
+hotkeys-bind-hint = Esc отмена · Bksp сброс · Del снять
+hotkeys-clash = { $keys } уже занято: { $name }
+hotkeys-clash-overlay = { $keys } зарезервировано для оверлея
+hotkeys-keep = Оставить оба
+hotkeys-rebind = Переназначить
+hotkeys-shared-tip = у другого мода такой же хоткей: сработают оба
+
+## Trainer
+
+trainer-none = Нет трейнера
+trainer-mods = { $count ->
+    [one] { $count } мод
+    [few] { $count } мода
+    [many] { $count } модов
+   *[other] { $count } мода
+}
+trainer-from = Трейнер { $store }
+trainer-version = v{ $version }
+trainer-version-unknown = Версия неизвестна
+trainer-not-installed = Не установлена
+trainer-update-pending = Нужно обновление
+trainer-sessions = { $count ->
+    [one] { $count } сессия
+    [few] { $count } сессии
+    [many] { $count } сессий
+   *[other] { $count } сессии
+}
+trainer-played-min = { $count } мин в игре
+trainer-played-hours = { $hours } ч в игре
+
+## Run
+
+run-no-cheats = список читов не загружен
+run-preparing = Подготовка трейнера
+run-launching = Запуск игры
+run-waiting = Ожидание игры
+run-attaching = Подключение трейнера
+run-stopping = Остановка трейнера
+run-stop = Стоп
+run-launch = Игра + трейнер
+run-enter = Enter
+run-session = Сессия
+run-last-session = Прошлая сессия
+run-active = Активно
+run-hotkeys = Хоткеи
+run-idle = Моды станут доступны после запуска трейнера
+run-unconfirmed-title = Игра обновлена
+run-unconfirmed-body = Трейнер пока не поддерживает эту версию игры. Некоторые моды могут не работать до обновления трейнера. Всё равно запустить?
+run-unconfirmed-skip = Запускать всегда
+run-ask-cancel = Отмена
+run-unconfirmed-play = Всё равно запустить
+run-unconfirmed-ask = Спрашивать после обновления игры
+run-unconfirmed-ask-hint = спрашивать перед запуском, если версия игры новее той, что поддерживает трейнер
+run-outside-title = Запустите игру сами
+run-outside-body = Этот трейнер подключается только к игре, запущенной вне Impulse, а игра не запущена. Запустите её, дождитесь загрузки, затем нажмите Игра + трейнер.
+run-outside-start = Запустить игру
+
+## Map
+
+teleport-failed = Сбой телепорта: { $why }
+map-failed-tag = [ Нет карты ]
+map-failed = Карта недоступна
+map-failed-body = Не удалось загрузить: { $why }.
+map-title = Карта
+map-none = Для этой игры нет интерактивной карты
+map-link = Привязать карту
+map-unlink = Отвязать карту
+map-link-title = Привязать карту
+map-link-caption = Выберите свою игру из списка
+map-link-empty = Карт для игры с таким названием нет.
+map-refresh = Обновить
+map-loading-tag = [ Загрузка ]
+map-loading = Загрузка карты
+map-loading-body = После первой загрузки точки и тайлы сохранятся на диске.
+map-search = место, группа или ключевое слово
+map-unfinished = Карту ещё дополняют: некоторых точек пока нет, а положение других может измениться.
+map-found = Найдено
+map-found-count = Найдено
+map-mark-found = Отметить
+map-unfound = Не найдено
+map-show-all = Показать всё
+map-hide-all = Скрыть всё
+map-teleport = Телепорт
+map-filter-teleport = Телепорт
+map-teleport-here = Телепорт сюда
+map-teleport-height = Высота телепорта
+map-teleport-height-hint = Добавляется к высоте телепорта к точкам и местам карты, в единицах игры
+map-pin-position = Точка там, где стоит игрок
+map-confirm = Подтвердить
+map-delete = Удалить
+map-add-pin = Поставить точку
+map-my-pin = Моя точка
+map-my-pins = Мои точки
+map-pin-name = Моя точка { $number }
+map-name-field = название точки
+map-note-field = заметка
+map-no-pins = Щёлкните правой кнопкой по карте, чтобы поставить точку.
+map-regions = Регионы
+map-layer-regions = Регионы
+map-places = { $count ->
+    [one] { $places } точка
+    [few] { $places } точки
+    [many] { $places } точек
+   *[other] { $places } точки
+}
+map-no-matches = Ничего не найдено. Попробуйте поискать по группе или сократить запрос.
+map-nearby = Рядом
+map-copy = Копировать
+map-copied = Скопировано
+map-hide-group = Скрыть { $group } на карте
+map-pin-hide = Скрыть эту точку
+map-pin-unhide = Показать эту точку
+map-pin-move = Перенести
+map-add-media = Добавить медиа
+map-hidden-pins = Скрытые точки
+map-pin-drag = Перенос: Alt + перетащить
+map-video = Видео
+map-photo = Фото
+map-layer-labels = Названия мест
+map-layer-clusters = Группы близких точек
+map-layer-mini-clusters = Также на миникарте
+map-layer-rises = Высоты рядом
+map-axis-x = X
+map-axis-y = Y
+map-axis-z = Z
+
+## Overlay
+
+overlay-dock-mods = Моды
+overlay-dock-map = Карта
+overlay-dock-session = Сессия
+overlay-dock-minimap = Миникарта
+overlay-minimap-tag = [ Миникарта ]
+overlay-no-live-map = Нет миникарты
+overlay-no-live-map-hint = Миникарта следует за вами, если у игры есть карта, а запущенный трейнер умеет отслеживать ваше положение.
+overlay-mode = Режим
+overlay-mode-hint = в режиме «В игре» оверлей рисуется прямо в изображении игры, если игра это позволяет, и фокус остаётся у игры
+overlay-mode-over = Поверх игры
+overlay-mode-in-game = В игре
+overlay-hotkey = Хоткей
+overlay-hotkey-hint = сочетание Ctrl, Shift, Alt или Win с одной клавишей, не занятое другими приложениями или модами; работает, только пока окно игры на переднем плане
+overlay-minimap-hotkey = Хоткей миникарты
+overlay-minimap-hotkey-hint = показывает и скрывает миникарту; работает, только пока окно игры на переднем плане
+overlay-zoom-in-hotkey = Приблизить
+overlay-zoom-in-hotkey-hint = приближает миникарту; работает, только пока окно игры на переднем плане
+overlay-zoom-out-hotkey = Отдалить
+overlay-zoom-out-hotkey-hint = отдаляет миникарту; работает, только пока окно игры на переднем плане
+overlay-pin-here-hotkey = Точка здесь
+overlay-pin-here-hotkey-hint = ставит точку там, где стоит игрок, со снимком игры; работает, только пока окно игры на переднем плане
+overlay-exclusive-title = Полный экран
+overlay-exclusive-body = В режиме «Полный экран» оверлей может не появиться, а игра — свернуться. Выберите «Окно без рамки» в настройках графики игры.
+overlay-exclusive-chip = Полный экран: выберите окно без рамки
+overlay-exclusive-skip = Больше не показывать
+overlay-exclusive-ok = OK
+overlay-exclusive-ask-hint = спрашивать, когда оверлей открывается поверх игры в режиме «Полный экран»
+
+## Settings
+
+settings = Настройки
+settings-appearance = Оформление
+settings-overlay = Оверлей
+settings-hotkeys = Хоткеи
+settings-app = Общие
+settings-resources = Ресурсы
+settings-plugins = Плагины
+settings-about = О программе
+accent = Акцент
+accent-hint = выделяет активный трейнер
+sidebar = Боковая панель
+sidebar-hint = что показывать слева от названия игры
+sidebar-number = Номер
+sidebar-thumbnail = Миниатюра
+panels = Панели
+panels-hint = карта и сессия над модами или рядом с ними
+panels-top = Сверху
+panels-side = Сбоку
+language = Язык
+language-hint = язык интерфейса Impulse
+language-system = Системный
+close-to-tray = Сворачивать в трей
+close-to-tray-hint = крестик скроет окно; чтобы выйти, воспользуйтесь значком в трее
+hide-from-capture = Скрыть при захвате
+hide-from-capture-hint = окно Impulse не попадёт на скриншоты, записи и трансляции
+hide-from-capture-inside = оверлей внутри игры — часть картинки игры: скрывается только окно Impulse, а не то, что оно рисует внутри игры
+folder-path = путь к папке
+folder-select = Выберите папку
+settings-sounds = Звуки
+sounds-toggle-on = Включение
+sounds-toggle-on-hint = звук с повышением тона при включении мода
+sounds-toggle-off = Выключение
+sounds-toggle-off-hint = звук с понижением тона при выключении мода
+sounds-slider = Ползунки
+sounds-slider-hint = щелчок на каждом делении, пока вы двигаете ползунок
+sounds-number = Числа
+sounds-number-hint = щелчок при изменении значения
+sounds-button = Кнопки
+sounds-button-hint = щелчок при нажатии кнопки мода
+sounds-selection = Выбор
+sounds-selection-hint = звук при смене варианта
+sounds-listen = Прослушать
+sounds-choose = Выбрать свой WAV-файл
+sounds-reset = Вернуть встроенный звук
+sounds-refused = не WAV-файл или больше 1 МБ
+sounds-prompt = Выберите WAV-файл
+
+## Remote
+
+remote = Пульт управления
+remote-open = Пульт управления Impulse с телефона
+remote-switch = Доступ с телефона
+remote-hint = телефон и ПК должны быть в одной сети
+remote-address = Адрес
+remote-address-hint = наведите камеру телефона на QR-код: он одноразовый и обновляется каждые пять минут
+remote-failed = не удалось найти сетевой адрес для подключения
+remote-devices = Устройства
+remote-devices-hint = телефоны и браузеры с доступом к пульту; удаление сразу отключит устройство
+remote-no-devices = устройств пока нет
+remote-device = устройство { $number }
+remote-unknown-device = Браузер
+remote-revoke = Удалить
+remote-trust = HTTP не шифрует данные: их может увидеть любой в этой сети. Подключайтесь только в сетях, которым доверяете.
+remote-tips = Если телефон не подключается
+remote-tip-network = Подключите телефон к той же сети, что и ПК. Не используйте мобильный интернет, гостевую сеть Wi-Fi или VPN.
+remote-tip-firewall = Брандмауэр Windows может заблокировать Impulse без предупреждения, особенно в общедоступной сети. Сделайте сеть частной или добавьте Impulse в список разрешённых приложений: «Безопасность Windows» → «Брандмауэр и защита сети» → «Разрешить работу с приложением через брандмауэр».
+remote-tip-isolation = Некоторые роутеры не дают устройствам в Wi-Fi видеть друг друга. Отключите изоляцию клиентов (AP Isolation) в настройках роутера или попробуйте другую сеть.
+remote-note-changed = Список изменился. Попробуйте ещё раз.
+remote-note-not-live = Сначала запустите игру.
+remote-note-busy = Уже идёт сессия или трейнер ещё не готов.
+remote-note-nothing-on = Сначала включите хотя бы один мод.
+remote-note-name = Сначала назовите коллекцию.
+
+## Plugins
+
+plugins-install = Установить
+plugins-install-hint = выберите папку или .zip с manifest.json и подтвердите доступ плагина к сайтам
+plugins-folder = Папка
+plugins-zip = ZIP
+plugins-pick-folder = Выберите папку плагина
+plugins-pick-zip = Выберите .zip плагина
+plugins-none = плагинов нет
+plugins-approve-title = Установить { $name } { $version }?
+plugins-replaces = заменяет версию { $version }
+plugins-hosts = Загрузки с
+plugins-links = Ссылки на
+plugins-no-hosts = нет адресов
+plugins-new = Новый
+plugins-sandbox = Плагин работает в песочнице: доступ есть только к адресам из списка. Устанавливайте только плагины, которым доверяете.
+plugins-approve = Разрешить
+plugins-cancel = Отмена
+plugins-version = версия { $version }, занимает { $size }
+plugins-remove = Удалить
+plugins-value = значение
+
+## Resources
+
+media-pictures = Изображения
+media-pictures-hint = обложки игр и картинки к точкам на карте
+media-tiles = Тайлы карт
+media-tiles-hint = фрагменты карт, которые вы открывали
+media-videos = Видео
+media-videos-hint = ролики для точек на карте
+resources-reading = Считаем объём...
+resources-in-use = Занято
+resources-in-use-hint = всё, что Impulse хранит на этом ПК
+resources-clear = Очистить
+resources-on-restart = При перезапуске
+resources-clears-on-restart = Очистится при перезапуске
+resources-clear-caches = Очистить весь кэш
+resources-clear-caches-hint = данные из списка ниже останутся
+resources-clear-all = Очистить всё
+resources-limit = Лимит медиа
+resources-limit-hint = при превышении лимита первыми удалятся медиафайлы, которые дольше всего не использовались
+resources-limit-500m = 500 МБ
+resources-limit-1g = 1 ГБ
+resources-limit-2g = 2 ГБ
+resources-limit-5g = 5 ГБ
+resources-limit-none = Нет
+resources-kept = Вне кэша
+resources-progress = Прогресс на картах
+resources-progress-hint = какие точки вы нашли и какие добавили сами
+resources-hotkeys = Хоткеи
+resources-hotkeys-hint = назначенные вами сочетания клавиш
+resources-logs = Логи
+resources-logs-hint = до двух файлов; их можно открыть в разделе «Лог»
+resources-bytes = { $size } Б
+resources-kilobytes = { $size } КБ
+resources-megabytes = { $size } МБ
+resources-gigabytes = { $size } ГБ
+
+## Log
+
+log-title = Лог
+log-error = Error
+log-warn = Warn
+log-info = Info
+log-debug = Debug
+log-filter = поиск по логу
+log-follow = Автопрокрутка
+log-copy-all = Копировать всё
+log-copy = Копировать { $count }
+log-copied = Скопировано
+log-clear = Очистить
+log-folder = Папка
+log-detail-empty = Нажмите на строку, чтобы прочитать и выделить всю запись
+
+## About
+
+about-version = Версия { $version }
+about-tagline = Бесплатно и с открытым кодом
+about-intro = Impulse делает один человек в свободное время. Он бесплатный и с открытым исходным кодом. Звезда на GitHub, отчёт об ошибке или чашка кофе помогают проекту жить.
+about-github = GitHub
+about-github-hint = читайте код, следите за релизами и поставьте звезду, чтобы проект находили чаще
+about-star = Звезда
+about-discord = Discord
+about-discord-hint = задайте вопрос, попросите игру или функцию, пообщайтесь с другими пользователями
+about-join = Войти
+about-bug = Нашли ошибку?
+about-bug-hint = создайте issue: что случилось и что ожидалось. Поможет Лог из строки состояния
+about-report = Сообщить
+about-support = Поддержать Impulse
+about-support-hint = бесплатно и с открытым кодом: чашка кофе оплачивает время, которое уходит на каждое обновление
+about-coffee = Угостить кофе
+about-contact = Контакт
+about-contact-hint = всё остальное или личный вопрос: { $address }
+about-email = Почта
+alpha = Альфа
+plugins-alpha-hint = плагины экспериментальные: формат может измениться, а плагин может перестать работать после обновления
+remote-copy = скопировать адрес
+
+## Updates
+
+update-title = Обновления
+update-state-idle = версия { $version }
+update-state-current = у вас последняя версия, { $version }
+update-state-skipped = версия { $version } пропущена: Проверить предложит её снова
+update-state-checking = проверяем обновления...
+update-state-available = доступна версия { $version }
+update-state-downloading = скачиваем { $version }...
+update-state-ready = версия { $version } готова: перезапустите Impulse, чтобы установить её
+update-check-failed = не удалось связаться со списком релизов
+update-install-failed = не удалось установить обновление
+update-check = Проверить
+update-changelog = Что нового
+update-channel = Канал обновлений
+update-channel-hint = пре-релизы приходят раньше и могут быть нестабильны; возврат на стабильный канал никогда не понижает версию
+update-channel-stable = Стабильный
+update-channel-pre = Пре-релиз
+update-auto = Проверять обновления
+update-auto-hint = при запуске и раз в несколько часов; запрашивается только список релизов, ничего о вас не отправляется
+update-title-available = Доступно обновление
+update-title-new = Что нового в { $version }
+update-from-to = с { $current } на { $latest }
+update-later = Позже
+update-skip = Пропустить эту версию
+update-restart = Перезапустить
+update-close = Закрыть
+update-busy = работает трейнер: обновление установится, когда вы закроете Impulse
+update-no-notes = описания релиза нет
+update-chip-available = Обновление { $version }
+update-chip-downloading = Скачивание...
+update-chip-ready = Перезапуск для обновления
+update-changelog-hint = что изменилось в каждой версии
+update-open = Открыть
+
+## Wand
+
+wand-store-maps = Карты
+wand-store-maps-hint = точки, регионы и значки
+wand-store-catalog = Каталог
+wand-store-catalog-hint = игры и имя вашего аккаунта
+wand-store-trainers = Трейнеры
+wand-store-trainers-hint = списки читов
+wand-store-trainer-files = Файлы трейнеров
+wand-store-trainer-files-hint = DLL трейнеров, скачанные с CDN
+wand-store-browser = Браузер
+wand-store-browser-hint = кэш WebView2
+wand-folder = Папка Wand
+wand-folder-hint = Impulse берёт файлы трейнеров из этой папки
+wand-folder-empty = в этой папке нет файлов трейнеров Wand
+wand-folder-unset = Папка Wand не выбрана
+wand-category-challenge = Испытания
+wand-category-enemies = Враги
+wand-category-game = Игра
+wand-category-inventory = Инвентарь
+wand-category-physics = Физика
+wand-category-player = Игрок
+wand-category-stats = Статы
+wand-category-teleport = Телепорт
+wand-category-vehicles = Транспорт
+wand-category-weapons = Оружие
+wand-signed-out = вы не вошли в аккаунт Wand. Откройте Wand и войдите
+wand-not-installed = Wand не настроен на этом компьютере. Установите Wand, откройте его и войдите
+wand-probe-failed = проверка связи с Wand тоже не прошла. Проверьте подключение, настройки VPN или прокси
+wand-probe-ok = проверка связи с Wand прошла, но запрос к API не удался по неизвестной причине
+wand-proxy-missing = в папке Wand нет GameLauncher.exe, обновите Wand или укажите его текущую папку
+wand-proxy-failed = не удалось подготовить игру к запуску без античита
+wand-proxy-restart = античит игры запущен: закройте игру и запустите её с трейнером
+wand-service-silent = служба Wand не ответила, обновите Wand или укажите его текущую папку
+wand-activate-unsupported = этому трейнеру нужен собственный способ загрузки Wand, он пока не поддерживается
+wand-trainer-file-missing = файл трейнера не найден (404): откройте игру снова либо запустите трейнер один раз в Wand
+
+## Panel
+
+panel-brand = Impulse · Пульт
+panel-no-game = Игра не открыта
+panel-dock-no-run = Не в игре
+panel-drawer-close = Закрыть
+panel-search-clear = Очистить поиск
+panel-link-open = В сети
+panel-link-connecting = Подключение
+panel-link-lost = Не в сети
+panel-connection-title = Подключение
+panel-connection-close = Закрыть панель подключения
+panel-connection-pairing = Чтобы подключить другое устройство, нажмите значок телефона вверху окна Impulse. Отсканируйте QR-код устройством, которое хотите подключить.
+panel-connection-follows = Язык и цвет акцента — как в Impulse.
+panel-placeholder-refused = Не удалось подключить устройство
+panel-placeholder-refused-body = Код уже использовали, срок его действия истёк или было слишком много попыток. Отсканируйте новый QR-код в Impulse.
+panel-placeholder-outdated = Обновите страницу
+panel-placeholder-outdated-body = Impulse обновился, а эта страница устарела.
+panel-placeholder-reload = Обновить
+panel-placeholder-offline = Нет подключения
+panel-placeholder-offline-body = Откройте Impulse на ПК и нажмите значок телефона вверху окна. Включите «Доступ с телефона» и отсканируйте QR-код. Подключитесь к той же сети, что и ПК.
+panel-placeholder-connecting = Подключение к Impulse
+panel-placeholder-pick = Выберите игру
+panel-placeholder-pick-body = Откройте библиотеку и выберите игру.
+panel-placeholder-browse = Открыть библиотеку
+panel-library-title = Библиотека
+panel-library-close = Закрыть библиотеку
+panel-library-count = { $count ->
+    [one] { $count } игра
+    [few] { $count } игры
+    [many] { $count } игр
+   *[other] { $count } игры
+}
+panel-library-search = Поиск игр
+panel-library-playing = Сейчас в игре
+panel-library-favorites = Избранное
+panel-library-all = Все игры
+panel-library-open = Открыта
+panel-library-no-match = Нет игр по запросу «{ $query }»
+panel-library-empty = Библиотека пуста.
+panel-game-start = Запустить игру и трейнер
+panel-game-stop = Остановить трейнер
+panel-game-favorite = Добавить в избранное
+panel-game-unfavorite = Убрать из избранного
+panel-run-idle = Трейнер выключен
+panel-run-starting = Запуск
+panel-run-live = Трейнер работает
+panel-run-stopping = Остановка
+panel-run-failed = Не удалось запустить
+panel-sheet-none = Трейнера пока нет
+panel-sheet-none-body = Для этой игры пока нет трейнера. Когда он появится, Impulse отметит игру в библиотеке.
+panel-sheet-pending = Загрузка списка читов
+panel-sheet-failed = Не удалось загрузить список читов
+panel-sheet-search = Поиск модов
+panel-sheet-start-first = Моды станут доступны после запуска игры.
+panel-sheet-no-match = Нет модов по запросу «{ $query }»
+panel-sheet-matches = { $count ->
+    [one] { $count } совпадение
+    [few] { $count } совпадения
+    [many] { $count } совпадений
+   *[other] { $count } совпадения
+}
+panel-sheet-end = Всего · { $count ->
+    [one] { $count } мод
+    [few] { $count } мода
+    [many] { $count } модов
+   *[other] { $count } мода
+}
+panel-section-mods = { $count ->
+    [one] { $count } мод
+    [few] { $count } мода
+    [many] { $count } модов
+   *[other] { $count } мода
+}
+panel-section-mods-on = { $count ->
+    [one] { $count } мод
+    [few] { $count } мода
+    [many] { $count } модов
+   *[other] { $count } мода
+} · { $on }/{ $toggles } вкл.
+panel-cheat-pin = Закрепить { $name }
+panel-cheat-unpin = Открепить { $name }
+panel-actions-reset = Сброс
+panel-actions-collect = Коллекция
+panel-actions-forget = Удалить коллекцию { $name }
+panel-collect-title = Новая коллекция
+panel-collect-tip = В коллекцию попадут все включённые моды.
+panel-collect-name = Название
+panel-collect-cancel = Отмена
+panel-collect-save = Сохранить
+panel-collect-close = Закрыть
+panel-control-press = Применить
+panel-control-apply = Применить
+panel-control-value = { $name }: значение
+panel-control-decrease = Уменьшить { $name }
+panel-control-increase = Увеличить { $name }
+panel-control-no-options = Нет вариантов

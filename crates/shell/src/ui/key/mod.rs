@@ -4,6 +4,7 @@
 mod about;
 mod cheats;
 mod log_view;
+mod look;
 mod map;
 mod overlay;
 mod page;
@@ -13,10 +14,13 @@ mod settings;
 mod update;
 
 use i18n::Key;
-pub use {about::*, cheats::*, log_view::*, map::*, overlay::*, page::*, remote::*, run::*, settings::*, update::*};
+pub use {about::*, cheats::*, log_view::*, look::*, map::*, overlay::*, page::*, remote::*, run::*, settings::*, update::*};
 
 pub const OFF: Key = Key("off");
 pub const ON: Key = Key("on");
+pub const DECREASE: Key = Key("decrease");
+pub const INCREASE: Key = Key("increase");
+pub const CLOSE: Key = Key("close");
 pub const NUMBER_GROUP: Key = Key("number-group");
 pub const NUMBER_DECIMAL: Key = Key("number-decimal");
 pub const TRAY_OPEN: Key = Key("tray-open");
@@ -24,6 +28,7 @@ pub const TRAY_STOP: Key = Key("tray-stop");
 pub const TRAY_OVERLAY: Key = Key("tray-overlay");
 pub const TRAY_QUIT: Key = Key("tray-quit");
 pub const FAILURE_OFFLINE: Key = Key("failure-offline");
+pub const FAILURE_NO_BROWSER: Key = Key("failure-no-browser");
 pub const FAILURE_SIGNED_OUT: Key = Key("failure-signed-out");
 pub const FAILURE_NOT_FOUND: Key = Key("failure-not-found");
 pub const FAILURE_UNSUPPORTED: Key = Key("failure-unsupported");

@@ -21,19 +21,17 @@ use gpui_kit::{
     component::{h_flex, v_flex},
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
 use model::{Group, Map, MapOffer, Pin};
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Edge, Press, Size, Variant, bar, button, icon, icon_button, text, toggle},
+};
 
 use crate::{
     library::{Library, LibraryEvent},
-    ui::{
-        assets::Icon,
-        key,
-        text::t,
-        theme::*,
-        widgets::{button, icon_button, mono},
-    },
+    ui::{assets::Icon, key, text::t},
 };
 use board::Board;
 use card::Card;
@@ -138,69 +136,63 @@ impl MapView {
     }
 
     fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let accent = accent(cx);
+        let tk = tokens(cx);
         let maps = self.maps.read(cx);
         let chosen = maps.chosen();
         let tab = |(index, offer): (usize, &MapOffer)| {
-            let chosen = index == chosen;
-            div()
-                .id(("map-tab", index))
-                .h(px(26.))
-                .px(px(10.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .cursor_pointer()
-                .border_1()
-                .border_color(if chosen { rgb(accent) } else { line(0.16) })
-                .text_color(rgb(if chosen { TEXT_BRIGHT } else { DIM }))
-                .child(mono(offer.name.to_uppercase(), TYPE_LABEL))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if view.maps.read(cx).chosen() != index {
-                        view.maps.update(cx, |maps, cx| maps.choose(index, cx));
-                    }
-                }))
+            toggle(("map-tab", index), offer.name.clone(), index == chosen, Size::Sm, cx).on_press(cx.listener(move |view, _, _, cx| {
+                if view.maps.read(cx).chosen() != index {
+                    view.maps.update(cx, |maps, cx| maps.choose(index, cx));
+                }
+            }))
         };
-        h_flex()
+        bar(Edge::Bottom, cx)
             .h(px(44.))
             .flex_none()
-            .px(px(6.))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(line(0.09))
-            .bg(rgb(PANEL))
-            .child(icon_button("map-sidebar", Icon::Sidebar, 32., 14.).on_click(cx.listener(|view, _, window, cx| {
-                view.sidebar_open ^= true;
-                // A focused search leaving the tree would take the map's keys with it.
-                if !view.sidebar_open && view.sidebar.read(cx).has_focus(window, cx) {
-                    view.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
-                }
-                cx.notify();
-            })))
-            .child(mono(t(cx, key::MAP_TITLE), TYPE_CAPTION).text_color(rgb(DIM)))
+            .flex()
+            .items_center()
+            .px(tk.u(1.5))
+            .gap(tk.u(2.5))
+            .child(icon_button("map-sidebar", t(cx, key::MAP_SIDEBAR), icon(Icon::Sidebar.path(), 14., tk.color.text_3), 32., cx).on_press(
+                cx.listener(|view, _, window, cx| {
+                    view.sidebar_open ^= true;
+                    // A focused search leaving the tree would take the map's keys with it.
+                    if !view.sidebar_open && view.sidebar.read(cx).has_focus(window, cx) {
+                        view.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+                    }
+                    cx.notify();
+                }),
+            ))
+            .child(text(Text::Meta, t(cx, key::MAP_TITLE), cx).text_color(tk.color.text_3))
             .child(
                 h_flex()
                     .id("map-tabs")
                     .flex_1()
                     .min_w_0()
-                    .gap(px(6.))
+                    .gap(tk.u(1.5))
                     .overflow_x_scroll()
                     .children(maps.offers().iter().enumerate().map(tab)),
             )
             // A game with maps of its own takes a plugin's by hand only.
             .when(!self.docked && linkable(maps, cx), |bar| {
-                bar.child(button(&t(cx, key::MAP_LINK)).id("map-toolbar-link").on_click(cx.listener(|view, _, window, cx| {
-                    let Some(game) = view.library.read(cx).opened().cloned() else { return };
-                    view.linker.update(cx, |linker, cx| linker.open(&game, window, cx));
-                })))
+                bar.child(button("map-toolbar-link", t(cx, key::MAP_LINK), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(
+                    cx.listener(|view, _, window, cx| {
+                        let Some(game) = view.library.read(cx).opened().cloned() else { return };
+                        view.linker.update(cx, |linker, cx| linker.open(&game, window, cx));
+                    }),
+                ))
             })
             .when(!self.docked && linked(&self.library, cx), |bar| {
-                bar.child(button(&t(cx, key::MAP_UNLINK)).id("map-toolbar-unlink").on_click(cx.listener(|view, _, _, cx| {
-                    unlink(&view.library, cx);
-                })))
+                bar.child(
+                    button("map-toolbar-unlink", t(cx, key::MAP_UNLINK), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                        .on_press(cx.listener(|view, _, _, cx| unlink(&view.library, cx))),
+                )
             })
             .when(!self.docked, |bar| {
-                bar.child(icon_button("map-close", Icon::Close, 32., 12.).on_click(cx.listener(|_, _, _, cx| cx.emit(MapEvent::Close))))
+                bar.child(
+                    icon_button("map-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 12., tk.color.text_3), 32., cx)
+                        .on_press(cx.listener(|_, _, _, cx| cx.emit(MapEvent::Close))),
+                )
             })
     }
 
@@ -255,7 +247,7 @@ fn group<'a>(map: &'a Map, pin: &Pin) -> &'a Group {
 }
 
 fn kind(map: &Map, pin: &Pin) -> String {
-    format!("{} / {}", map.categories[pin.group.0].name, group(map, pin).name).to_uppercase()
+    format!("{} / {}", map.categories[pin.group.0].name, group(map, pin).name)
 }
 
 impl Render for MapView {
@@ -271,7 +263,7 @@ impl Render for MapView {
             .child(self.card.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()));
         v_flex()
             .size_full()
-            .bg(rgb(BG))
+            .bg(tokens(cx).stage.base)
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::back))

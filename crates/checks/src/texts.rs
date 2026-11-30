@@ -1,20 +1,28 @@
-//! Each text domain: a crate with `locales/<tag>.ftl` and its `Key("...")` consts, or the panel with its `t('...')`
-//! calls; the ids used must match the English file.
+//! The one dictionary, `locales/`: the code's ids match English's (the shell's unprefixed, wand's `wand-*`, the
+//! panel's `panel-*`), every translation passes `i18n`'s validator, and `languages.json` names the files shipped.
 
 use std::{collections::BTreeSet, fs};
 
-use fluent_syntax::{ast::Entry, parser};
+use i18n::{LANGUAGES, PANEL, WAND, coverage, panel_projection};
 
 use crate::{files, root, verdict};
 
-/// A Fluent file's message ids; a file that does not parse is a complaint.
-fn messages(path: &str, source: &str, complaints: &mut Vec<String>) -> BTreeSet<String> {
-    let resource = parser::parse(source).unwrap_or_else(|(resource, errors)| {
-        complaints.push(format!("{path}: does not parse: {errors:?}"));
-        resource
-    });
-    let id = |entry: Entry<&str>| if let Entry::Message(message) = entry { Some(message.id.name.to_owned()) } else { None };
-    resource.body.into_iter().filter_map(id).collect()
+/// Where each domain's ids are named, and the prefix its ids carry (`None`: neither of the others).
+const DOMAINS: [(&str, Option<&str>); 3] = [("crates/shell/src/", None), ("crates/wand/src/", Some(WAND)), ("web/panel/src/", Some(PANEL))];
+
+fn read(path: &str) -> String {
+    fs::read_to_string(root().join(path)).unwrap().replace("\r\n", "\n")
+}
+
+/// A Fluent file's message ids, in the first column.
+fn messages(source: &str) -> BTreeSet<String> {
+    source
+        .lines()
+        .filter_map(|line| line.split_once(" ="))
+        .map(|(id, _)| id)
+        .filter(|id| id.starts_with(|c: char| c.is_ascii_lowercase()))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The ids named by `Key("...")` in Rust source.
@@ -41,29 +49,56 @@ fn used(path: &str, source: &str) -> Vec<String> {
     }
 }
 
+fn prefixed(id: &str) -> Option<&'static str> {
+    [WAND, PANEL].into_iter().find(|prefix| id.starts_with(prefix))
+}
+
 #[test]
-fn every_key_has_its_english_message_and_a_translation_only_english_ids() {
-    let files = files();
+fn every_id_has_its_english_message_and_every_message_a_user() {
+    let (files, english) = (files(), read("locales/en.ftl"));
+    let defined = messages(&english);
     let mut complaints = Vec::new();
-    for english in files.iter().filter(|path| path.ends_with("/locales/en.ftl")) {
-        let krate = english.trim_end_matches("locales/en.ftl");
-        // A plugin's messages are named by its manifest, not by `Key`s.
-        if root().join(krate).join("manifest.json").exists() {
-            continue;
-        }
-        let read = |path: &str| fs::read_to_string(root().join(path)).unwrap().replace("\r\n", "\n");
-        let defined = messages(english, &read(english), &mut complaints);
-        let used: BTreeSet<String> =
-            files.iter().filter(|path| path.starts_with(&format!("{krate}src/"))).flat_map(|path| used(path, &read(path))).collect();
-        complaints.extend(used.difference(&defined).map(|id| format!("{english}: no message `{id}`, used in {krate}src")));
-        complaints.extend(defined.difference(&used).map(|id| format!("{english}: `{id}` is used nowhere in {krate}src")));
-        // A translation may be partial: a message it lacks shows in English.
-        for other in files.iter().filter(|path| path.starts_with(&format!("{krate}locales/")) && *path != english) {
-            let translated = messages(other, &read(other), &mut complaints);
-            complaints.extend(translated.difference(&defined).map(|id| format!("{other}: `{id}` is not in English")));
+    let mut named = BTreeSet::new();
+    for (folder, prefix) in DOMAINS {
+        for path in files.iter().filter(|path| path.starts_with(folder)) {
+            for id in used(path, &read(path)) {
+                if prefixed(&id) != prefix {
+                    complaints.push(format!("{path}: `{id}` is not {folder}'s: its ids are {}", prefix.unwrap_or("unprefixed")));
+                } else if !defined.contains(&id) {
+                    complaints.push(format!("{path}: no message `{id}` in locales/en.ftl"));
+                }
+                named.insert(id);
+            }
         }
     }
+    complaints.extend(defined.difference(&named).map(|id| format!("locales/en.ftl: `{id}` is used nowhere")));
     verdict(complaints);
+}
+
+#[test]
+fn every_translation_passes_the_validator() {
+    let english = read("locales/en.ftl");
+    let mut complaints = Vec::new();
+    for path in files().iter().filter(|path| path.starts_with("locales/") && path.ends_with(".ftl")) {
+        let checked = coverage(&english, &read(path));
+        complaints.extend(checked.problems.into_iter().map(|problem| format!("{path}: {problem}")));
+    }
+    verdict(complaints);
+}
+
+#[test]
+fn languages_json_names_the_files_shipped_and_the_panel_gets_only_its_own() {
+    let files = files();
+    let shipped: BTreeSet<&str> =
+        files.iter().filter_map(|path| path.strip_prefix("locales/")?.strip_suffix(".ftl")).filter(|tag| !tag.contains('/')).collect();
+    let named: BTreeSet<&str> = LANGUAGES.iter().map(|language| language.tag).collect();
+    assert_eq!(shipped, named, "locales/*.ftl and languages.json");
+    let panel = messages(&panel_projection(&read("locales/en.ftl")));
+    assert!(!panel.is_empty() && panel.iter().all(|id| id.starts_with(PANEL)));
+    for tag in shipped {
+        let projected = messages(&panel_projection(&read(&format!("locales/{tag}.ftl"))));
+        assert!(projected.is_subset(&panel), "{tag}: the panel's messages are English's");
+    }
 }
 
 #[test]

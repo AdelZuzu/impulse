@@ -7,21 +7,22 @@ use gpui_kit::{
         input::{InputEvent, InputState},
         v_flex,
     },
-    div,
     prelude::*,
-    px, rgb,
+    px,
+};
+use tweak_ui::{
+    Text, tokens,
+    widgets::{text, text_field},
 };
 
 use super::{Board, Sidebar};
 use crate::{
     Load,
-    ui::{
-        key,
-        text::t,
-        theme::*,
-        widgets::{mono, number_field},
-    },
+    ui::{key, text::t},
 };
+
+// The field's box, in px.
+const WIDTH: f32 = 72.;
 
 /// The field, showing `lift`. A number is kept as typed: a teleport may come before the field loses the focus.
 pub(super) fn lift_field(lift: f64, window: &mut Window, cx: &mut Context<Sidebar>) -> Entity<InputState> {
@@ -69,12 +70,14 @@ impl Sidebar {
     }
 
     pub(super) fn lift_row(&self, cx: &App) -> impl IntoElement {
-        let title = mono(t(cx, key::MAP_TELEPORT_HEIGHT), TYPE_CAPTION).text_color(rgb(DIM));
+        let tk = tokens(cx);
+        let title = t(cx, key::MAP_TELEPORT_HEIGHT);
+        let field = text_field(&self.lift, title.clone()).w(px(WIDTH)).editor(|editor| editor.text_center());
         v_flex()
-            .gap(px(4.))
-            .px(px(14.))
-            .pb(px(12.))
-            .child(h_flex().justify_between().child(title).child(number_field(&self.lift, 72., false)))
-            .child(div().text_size(px(TYPE_SMALL)).text_color(rgb(FAINT)).child(t(cx, key::MAP_TELEPORT_HEIGHT_HINT)))
+            .gap(tk.u(1.))
+            .px(tk.u(3.5))
+            .pb(tk.u(3.))
+            .child(h_flex().justify_between().child(text(Text::Meta, title, cx).text_color(tk.color.text_3)).child(field))
+            .child(text(Text::Hint, t(cx, key::MAP_TELEPORT_HEIGHT_HINT), cx).text_color(tk.color.text_4))
     }
 }

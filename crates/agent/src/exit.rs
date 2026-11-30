@@ -17,7 +17,7 @@ use windows_sys::Win32::{
     System::Threading::{INFINITE, PROCESS_SYNCHRONIZE, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEONLYONCE},
 };
 
-use crate::{handle::Handle, inject, process};
+use crate::{handle::Handle, process};
 
 /// Resolves with the first of its processes to exit; dropping it ends the waits.
 pub struct Exit {
@@ -36,8 +36,8 @@ struct Shared {
 struct Wait {
     wait: HANDLE,
     _process: Handle,
-    // An `Arc`, not a `Box`: the callback's pointer stays valid when the `Wait` moves.
-    _slot: Arc<Slot>,
+    // Heap-pinned in a `Box`: moving `Wait` keeps `*mut Slot` valid until `Drop` finishes unregistering.
+    _slot: Box<Slot>,
 }
 
 struct Slot {
@@ -55,17 +55,24 @@ pub fn exit(targets: &[Process]) -> Result<Exit> {
     for (index, target) in targets.iter().enumerate() {
         let process = match process::open(target, PROCESS_SYNCHRONIZE) {
             Ok(process) => process,
-            Err(e) if inject::marked(&e, FailureKind::Protected) => return Err(e),
+            Err(e) if process::marked(&e, FailureKind::Protected) => return Err(e),
             Err(_) => {
                 shared.lock().unwrap_or_else(PoisonError::into_inner).exited.get_or_insert(index);
                 break;
             }
         };
-        let slot = Arc::new(Slot { shared: shared.clone(), index });
+        let slot = Box::new(Slot { shared: shared.clone(), index });
         let mut wait = ptr::null_mut();
         // SAFETY: the handle and the slot live in the `Wait`, whose drop unregisters before either goes.
         let registered = unsafe {
-            RegisterWaitForSingleObject(&mut wait, process.0, Some(exited), Arc::as_ptr(&slot).cast(), INFINITE, WT_EXECUTEONLYONCE)
+            RegisterWaitForSingleObject(
+                &mut wait,
+                process.0,
+                Some(exited),
+                (&raw const *slot).cast_mut().cast(),
+                INFINITE,
+                WT_EXECUTEONLYONCE,
+            )
         };
         ensure!(registered != 0, "cannot watch process {}: {}", target.pid, io::Error::last_os_error());
         waits.push(Wait { wait, _process: process, _slot: slot });

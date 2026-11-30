@@ -25,3 +25,4 @@ pub const REMOTE_NOTE_NOT_LIVE: Key = Key("remote-note-not-live");
 pub const REMOTE_NOTE_BUSY: Key = Key("remote-note-busy");
 pub const REMOTE_NOTE_NOTHING_ON: Key = Key("remote-note-nothing-on");
 pub const REMOTE_NOTE_NAME: Key = Key("remote-note-name");
+pub const REMOTE_NOTE_FULL: Key = Key("remote-note-full");

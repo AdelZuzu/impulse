@@ -72,6 +72,7 @@ impl Account {
                 let shown = account.update(cx, |account, cx| {
                     match state {
                         SignIn::Account(user) => account.user = Some(user),
+                        SignIn::Cleared => account.user = None,
                         SignIn::Failed(failure) => failed = Some(failure),
                     }
                     cx.notify();

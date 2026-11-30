@@ -75,10 +75,10 @@ impl Devices {
 
     /// A new device named from its User-Agent; its token, to give it once.
     pub fn add(&mut self, user_agent: &str) -> String {
-        let token = random_hex::<32>();
         // A file without `next` still never gives a kept id twice.
-        let id = self.next.max(self.list.iter().map(|device| device.id + 1).max().unwrap_or(0));
-        self.next = id + 1;
+        let id = self.next.max(self.list.iter().map(|device| device.id.saturating_add(1)).max().unwrap_or(0));
+        self.next = id.saturating_add(1);
+        let token = random_hex::<32>();
         self.list.push(Device { id, name: name(user_agent), hash: hash(&token) });
         token
     }

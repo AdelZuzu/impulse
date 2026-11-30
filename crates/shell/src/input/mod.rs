@@ -4,14 +4,15 @@
 use std::{
     cell::Cell,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc as sync,
     },
 };
 
+use blocking::unblock;
 use futures::channel::mpsc;
-use gpui_kit::{Context, Entity};
+use gpui_kit::{Context, Entity, Task};
 use keyhook::{Binding, Capture, Hook, Matcher, Modifiers, Step, Stroke, Trigger};
 use model::{Chord, mouse};
 use topmost::Held;
@@ -64,12 +65,28 @@ pub struct Input {
     typing: mpsc::UnboundedSender<HudKey>,
     typed: Option<mpsc::UnboundedReceiver<HudKey>>,
     hook: Option<Running>,
+    starting: Option<Starting>,
+    generation: u64,
+}
+
+struct Starting {
+    mouse: bool,
+    configs: sync::Sender<Config>,
+    _task: Task<()>,
 }
 
 struct Running {
     hook: Hook,
     mouse: bool,
     configs: sync::Sender<Config>,
+}
+
+impl Drop for Input {
+    fn drop(&mut self) {
+        if let Some(running) = self.hook.take() {
+            unblock(move || drop(running)).detach();
+        }
+    }
 }
 
 /// Read by the hook thread as keys come: a press is judged when it happens, a change restarts nothing.
@@ -101,17 +118,26 @@ impl Input {
         cx.subscribe(runs, |input, runs, event: &RunEvent, cx| {
             if !matches!(event, RunEvent::Pressed(_)) {
                 input.shared.live.store(runs.read(cx).pid().unwrap_or(0), Relaxed);
-                input.sync();
+                input.sync(cx);
             }
         })
         .detach();
         let (typing, typed) = mpsc::unbounded();
-        Self { shared: Arc::default(), bound: [Vec::new(), Vec::new()], capture: None, typing, typed: Some(typed), hook: None }
+        Self {
+            shared: Arc::default(),
+            bound: [Vec::new(), Vec::new()],
+            capture: None,
+            typing,
+            typed: Some(typed),
+            hook: None,
+            starting: None,
+            generation: 0,
+        }
     }
 
-    pub fn bind(&mut self, owner: Owner, bound: Vec<(Trigger, Scope, Action)>) {
+    pub fn bind(&mut self, owner: Owner, bound: Vec<(Trigger, Scope, Action)>, cx: &mut Context<Self>) {
         self.bound[owner as usize] = bound;
-        self.sync();
+        self.sync(cx);
     }
 
     /// Whether a binding of someone other than `owner` fires on `chord`.
@@ -123,10 +149,10 @@ impl Input {
         })
     }
 
-    pub fn set_hud(&mut self, hud: Hud) {
+    pub fn set_hud(&mut self, hud: Hud, cx: &mut Context<Self>) {
         if hud != self.shared.hud() {
             self.shared.hud.store(hud as u8, Relaxed);
-            self.sync();
+            self.sync(cx);
         }
     }
 
@@ -136,28 +162,36 @@ impl Input {
     }
 
     /// Every key and button goes to the capture until `end_capture`, and nothing fires; `None` without a hook.
-    pub fn capture(&mut self) -> Option<mpsc::UnboundedReceiver<Step>> {
+    pub fn capture(&mut self, cx: &mut Context<Self>) -> Option<mpsc::UnboundedReceiver<Step>> {
         let (steps, received) = mpsc::unbounded();
         self.capture = Some(steps);
-        self.sync();
-        if self.hook.is_none() {
+        self.sync(cx);
+        if self.hook.is_none() && self.starting.is_none() {
             self.capture = None;
             return None;
         }
         Some(received)
     }
 
-    pub fn end_capture(&mut self) {
+    pub fn end_capture(&mut self, cx: &mut Context<Self>) {
         if self.capture.take().is_some() {
-            self.sync();
+            self.sync(cx);
         }
+    }
+
+    fn wanted(&self) -> bool {
+        self.shared.live.load(Relaxed) != 0 || self.shared.hud() != Hud::Off || self.capture.is_some()
     }
 
     /// The hook runs while a run is live, the HUD is up (its key closes it) or a capture is on; the mouse's only
     /// while a chord or the capture needs it.
-    fn sync(&mut self) {
-        if self.shared.live.load(Relaxed) == 0 && self.shared.hud() == Hud::Off && self.capture.is_none() {
-            self.hook = None;
+    fn sync(&mut self, cx: &mut Context<Self>) {
+        if !self.wanted() {
+            self.generation += 1;
+            self.starting = None;
+            if let Some(running) = self.hook.take() {
+                unblock(move || drop(running)).detach();
+            }
             return;
         }
         let mouse = self.capture.is_some()
@@ -179,6 +213,13 @@ impl Input {
             }
             return;
         }
+        if let Some(starting) = &mut self.starting {
+            let _ = starting.configs.send(config);
+            starting.mouse = mouse;
+            return;
+        }
+        self.generation += 1;
+        let generation = self.generation;
         let (configs, received) = sync::channel();
         let _ = configs.send(config);
         let mut judge = Judge {
@@ -188,10 +229,40 @@ impl Input {
             shared: self.shared.clone(),
             configs: received,
         };
-        match Hook::start(mouse, move |stroke| judge.stroke(stroke)) {
-            Ok(hook) => self.hook = Some(Running { hook, mouse, configs }),
-            Err(e) => log::warn!("hotkeys are off: {e}"),
-        }
+        let task = cx.spawn(async move |input, cx| match unblock(move || Hook::start(mouse, move |stroke| judge.stroke(stroke))).await {
+            Ok(hook) => {
+                let slot = Arc::new(Mutex::new(Some(hook)));
+                let hold = slot.clone();
+                let _ = input.update(cx, |input, _| {
+                    if input.generation == generation
+                        && input.wanted()
+                        && let Some(starting) = input.starting.take()
+                        && let Some(hook) = hold.lock().unwrap_or_else(PoisonError::into_inner).take()
+                    {
+                        if starting.mouse != mouse
+                            && let Err(e) = hook.set_mouse(starting.mouse)
+                        {
+                            log::warn!("mouse hotkeys: {e}");
+                        }
+                        input.hook = Some(Running { hook, mouse: starting.mouse, configs: starting.configs });
+                    }
+                });
+                let unused = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+                if let Some(unused) = unused {
+                    unblock(move || drop(unused)).await;
+                }
+            }
+            Err(e) => {
+                log::warn!("hotkeys are off: {e}");
+                let _ = input.update(cx, |input, _| {
+                    if input.generation == generation {
+                        input.starting = None;
+                        input.capture = None;
+                    }
+                });
+            }
+        });
+        self.starting = Some(Starting { mouse, configs, _task: task });
     }
 }
 
@@ -213,7 +284,7 @@ impl Judge {
         }
         // A modifier held as the run goes live still counts for the keys pressed with it.
         if held {
-            self.matcher.key(vk, true, |_| false, |_| {});
+            self.matcher.track(vk, true);
             return false;
         }
         let (hud, live) = (self.shared.hud(), self.shared.live.load(Relaxed));
@@ -231,7 +302,7 @@ impl Judge {
             if repeat {
                 return false;
             }
-            self.matcher.key(vk, down, |_| false, |_| {});
+            self.matcher.track(vk, down);
             let step = capture.key(vk, down);
             if let Some(step) = step {
                 let _ = steps.unbounded_send(step);

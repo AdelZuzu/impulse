@@ -19,7 +19,7 @@ use futures::{
     StreamExt,
     channel::{mpsc, oneshot},
 };
-use gpui_kit::{Context, Entity, FocusHandle, Task, Window};
+use gpui_kit::{App, Context, Entity, FocusHandle, Task, Window};
 use keyhook::{Outcome, Step, Trigger};
 use model::Chord;
 
@@ -91,7 +91,7 @@ impl Hotkeys {
         .detach();
         cx.subscribe(&trainers, |hotkeys, trainers, event: &TrainerEvent, cx| {
             let TrainerEvent::Installed(game) = event else { return };
-            let slots = trainers.read(cx).sheet(game).map(|sheet| hotkeys.slots(sheet));
+            let slots = trainers.read(cx).sheet(game).map(|sheet| hotkeys.slots(sheet, cx));
             if let Some(slots) = slots {
                 trainers.update(cx, |trainers, cx| trainers.bind(game, slots, cx));
             }
@@ -120,9 +120,23 @@ impl Hotkeys {
         Self { store: Store::load(paths), trainers, runs, input, armed: None, capture: None, conflict: None, focus }
     }
 
-    /// Each cheat's slots, with the user's choices laid over the source's.
-    pub fn slots(&self, sheet: &Sheet) -> Vec<Vec<Option<Chord>>> {
-        sheet.cheats.iter().map(|cheat| self.store.slots(&sheet.trainer, cheat)).collect()
+    /// Each cheat's slots, with the user's choices laid over the source's; defaults held by another owner stay hidden.
+    pub fn slots(&self, sheet: &Sheet, cx: &App) -> Vec<Vec<Option<Chord>>> {
+        Self::slots_with(&self.store, self.input.read(cx), sheet)
+    }
+
+    pub(super) fn slots_with(store: &Store, input: &Input, sheet: &Sheet) -> Vec<Vec<Option<Chord>>> {
+        sheet
+            .cheats
+            .iter()
+            .map(|cheat| {
+                store
+                    .slots(&sheet.trainer, cheat)
+                    .into_iter()
+                    .map(|chord| chord.filter(|&chord| !input.taken(Owner::Trainer, chord)))
+                    .collect()
+            })
+            .collect()
     }
 
     pub fn enabled(&self) -> bool {
@@ -172,7 +186,7 @@ impl Hotkeys {
         if again || !window.is_window_active() {
             return None;
         }
-        let mut steps = self.input.update(cx, |input, _| input.capture())?;
+        let mut steps = self.input.update(cx, |input, cx| input.capture(cx))?;
         let task = cx.spawn(async move |hotkeys, cx| {
             while let Some(step) = steps.next().await {
                 if hotkeys.update(cx, |hotkeys, cx| hotkeys.step(step, cx)).is_err() {
@@ -197,7 +211,7 @@ impl Hotkeys {
     fn end_capture(&mut self, cx: &mut Context<Self>) -> Option<Capturing> {
         let capture = self.capture.take();
         if capture.is_some() {
-            self.input.update(cx, |input, _| input.end_capture());
+            self.input.update(cx, |input, cx| input.end_capture(cx));
         }
         capture
     }
@@ -250,7 +264,7 @@ impl Hotkeys {
             }
         }
         let armed = sheet.is_some();
-        self.input.update(cx, |input, _| input.bind(Owner::Trainer, bound));
+        self.input.update(cx, |input, cx| input.bind(Owner::Trainer, bound, cx));
         if !armed {
             return;
         }

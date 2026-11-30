@@ -56,7 +56,7 @@ export const NumberControl = ({ name, control, value, disabled, onSet }: NumberC
                     border="right"
                     disabled={disabled}
                     icon="minus"
-                    label={t('control-decrease', { name })}
+                    label={t('panel-control-decrease', { name })}
                     onClick={() => settle(nudge(current, -step))}
                 />
                 <NumberField
@@ -73,7 +73,7 @@ export const NumberControl = ({ name, control, value, disabled, onSet }: NumberC
                     border="left"
                     disabled={disabled}
                     icon="plus"
-                    label={t('control-increase', { name })}
+                    label={t('panel-control-increase', { name })}
                     onClick={() => settle(nudge(current, step))}
                 />
             </div>
@@ -84,7 +84,7 @@ export const NumberControl = ({ name, control, value, disabled, onSet }: NumberC
                     className="h-9 w-full rounded-[10px] bg-(--deck-accent) text-[12px] font-bold text-black disabled:cursor-not-allowed disabled:opacity-40"
                     onClick={send}
                 >
-                    {t('control-apply')}
+                    {t('panel-control-apply')}
                 </button>
             ) : null}
         </div>

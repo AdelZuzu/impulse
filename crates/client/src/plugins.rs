@@ -64,13 +64,13 @@ impl Plugins {
         }
     }
 
-    /// Its calls end before its files go; if the host refuses, the plugin is added back.
+    /// Its calls end before its files go; if the host refuses, the existing registration is restored directly.
     pub fn remove(&self, id: &SourceId) -> Result<(), Failure> {
-        self.registry.remove(id);
-        let refused = self.host.remove(id).err();
-        let Some(failure) = refused else { return Ok(()) };
-        // A disabled plugin does not open: it was not in the registry.
-        let _ = self.add(id);
+        let had = self.registry.remove(id);
+        let Err(failure) = self.host.remove(id) else { return Ok(()) };
+        if let Some(capabilities) = had {
+            self.registry.add(capabilities);
+        }
         Err(failure)
     }
 
@@ -188,13 +188,19 @@ mod tests {
 
     #[test]
     fn a_remove_the_host_refuses_puts_the_plugin_back() {
-        let fake = Fake { plugins: Mutex::new(vec![(id("plugin-a"), true)]), stuck: true, ..Fake::default() };
+        let fake =
+            Fake { plugins: Mutex::new(vec![(id("plugin-a"), true), (id("plugin-b"), false)]), broken: vec![id("plugin-a")], stuck: true };
         let registry = Arc::new(Registry::default());
+        registry.add(Capabilities { maps: Some(Arc::new(Source1(id("plugin-a")))), ..Capabilities::default() });
         let plugins = Plugins::new(Arc::new(fake), registry.clone());
-        plugins.start();
+        let changes = registry.changes();
         assert_eq!(plugins.remove(&id("plugin-a")).err().map(|e| e.kind), Some(FailureKind::Internal));
-        assert!(registry.has(&id("plugin-a")));
-        assert_eq!(plugins.list().len(), 1);
+        assert!(registry.has(&id("plugin-a")), "restored directly even if disk open would fail");
+        assert_eq!(plugins.remove(&id("plugin-b")).err().map(|e| e.kind), Some(FailureKind::Internal));
+        assert!(!registry.has(&id("plugin-b")), "a disabled plugin stays out of the registry");
+        let told: Vec<_> = futures::executor::block_on_stream(changes).take(2).collect();
+        assert_eq!(told, [crate::Change::Removed(id("plugin-a")), crate::Change::Added(id("plugin-a"))]);
+        assert_eq!(plugins.list().len(), 2);
     }
 
     #[test]
@@ -206,7 +212,6 @@ mod tests {
         let changes = registry.changes();
         plugins.set_value(&id("plugin-a"), "level", Value::Number(2.)).unwrap();
         plugins.set_value(&id("plugin-b"), "level", Value::Number(2.)).unwrap();
-        drop(registry.changes());
         let told: Vec<_> = futures::executor::block_on_stream(changes).take(2).collect();
         assert_eq!(told, [crate::Change::Removed(id("plugin-a")), crate::Change::Added(id("plugin-a"))]);
         assert!(!registry.has(&id("plugin-b")));

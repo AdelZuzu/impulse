@@ -27,10 +27,7 @@ struct Item {
 }
 
 pub fn apps() -> Vec<App> {
-    let Some(dir) = data_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = fs::read_dir(dir.join("Manifests")) else {
+    let Some(entries) = manifests_dir() else {
         return Vec::new();
     };
     entries
@@ -47,10 +44,10 @@ pub fn apps() -> Vec<App> {
         .collect()
 }
 
-fn data_dir() -> Option<PathBuf> {
+fn manifests_dir() -> Option<fs::ReadDir> {
     let registered = value(LOCAL_MACHINE, r"SOFTWARE\Epic Games\EpicGamesLauncher", "AppDataPath", View::Wow32).map(PathBuf::from);
     let default = env::var_os("ProgramData").map(|p| PathBuf::from(p).join(r"Epic\EpicGamesLauncher\Data"));
-    [registered, default].into_iter().flatten().find(|p| p.is_dir())
+    [registered, default].into_iter().flatten().find_map(|dir| fs::read_dir(dir.join("Manifests")).ok())
 }
 
 // Ubisoft games sold on Epic install through Ubisoft Connect, which owns the real folder.

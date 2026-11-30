@@ -7,6 +7,8 @@ use crate::Text;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
     Offline,
+    /// The web runtime a source reaches its service through is not installed on this PC.
+    NoBrowser,
     SignedOut,
     NotFound,
     Unsupported,

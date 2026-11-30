@@ -9,18 +9,21 @@ mod pin;
 use std::{mem, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, Entity, IntoElement, Pixels, Render, RenderImage, SharedString, Stateful,
-    Subscription, Task, Window, canvas,
+    AnyElement, App, Bounds, Context, Div, Entity, Hsla, IntoElement, Pixels, Render, RenderImage, SharedString, Stateful, Subscription,
+    Task, Window, canvas,
     component::{
         h_flex,
         input::{InputState, TextareaState},
-        v_flex,
     },
     div, img,
     prelude::*,
-    px, rgb,
+    px,
 };
 use model::Map;
+use tweak_ui::{
+    Role, tokens,
+    widgets::{Size, Variant, button, icon, pop, segmented},
+};
 
 use super::{
     CARD_WIDTH, CONTROLS, MARGIN,
@@ -31,11 +34,10 @@ use super::{
 use crate::{
     Load,
     ui::{
+        Look,
         assets::Icon,
         key,
         text::{Texts, t},
-        theme::*,
-        widgets::{button, choice, icon, segmented},
     },
 };
 use clip::{ClipView, Source};
@@ -98,6 +100,7 @@ impl Card {
         let (mark_name, mark_note, relabel) = mark::inputs(window, cx);
         let mark_axes = mark::axes(window, cx);
         cx.observe(&board, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<Look>(|card, _| card.stale.extend(card.images.clear())).detach();
         cx.observe_global::<Texts>(|card, cx| {
             card.hide = None;
             cx.notify();
@@ -216,8 +219,9 @@ impl Card {
     }
 
     /// A card's frame at the map's top right.
-    fn panel(&self, id: &'static str) -> Stateful<Div> {
-        v_flex()
+    fn panel(&self, id: &'static str, cx: &App) -> Stateful<Div> {
+        let tk = tokens(cx);
+        pop(cx)
             .id(id)
             .occlude()
             .absolute()
@@ -227,15 +231,15 @@ impl Card {
             // Above the stage's buttons, which stay at the bottom right.
             .max_h(self.bounds.size.height - px(MARGIN * 3. + CONTROLS))
             .overflow_y_scroll()
-            .gap(px(10.))
-            .border_1()
-            .border_color(line(0.16))
-            .bg(rgb(PANEL))
+            .flex()
+            .flex_col()
+            .gap(tk.u(2.5))
     }
 
     /// The selected pin's clip or picture over the whole map; a click anywhere but the switch closes it.
     fn lightbox(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let index = board.selected.filter(|_| self.lightbox)?;
+        let tk = tokens(cx);
         let pin = &map.pins[index];
         let clip = self.clip.as_ref().map(|clip| clip.view.clone().into_any_element());
         // The preview is on disk already: it holds the place while the full size loads, or under the clip.
@@ -243,18 +247,22 @@ impl Card {
         let top = clip.or_else(|| pin.image.as_ref().map(|image| fill(img(image.full.clone()), ("pin-full", index))));
         let under = stand_in(pin.group, map, board, &mut self.images, window, cx);
         let switch = pin.video.as_ref().zip(pin.image.as_ref()).map(|_| {
-            let pick = |photo: bool| {
-                cx.listener(move |card: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
-                    card.photo = photo;
-                    cx.stop_propagation();
-                    cx.notify();
-                })
-            };
-            let choices = segmented()
-                .h(px(26.))
-                .bg(alpha(PANEL, 0.9))
-                .child(choice("lightbox-video", t(cx, key::MAP_VIDEO), !self.photo, cx).on_click(pick(false)))
-                .child(choice("lightbox-photo", t(cx, key::MAP_PHOTO), self.photo, cx).on_click(pick(true)));
+            let card = cx.weak_entity();
+            let choices = segmented(
+                "lightbox-media",
+                t(cx, key::MAP_MEDIA),
+                [t(cx, key::MAP_VIDEO), t(cx, key::MAP_PHOTO)],
+                usize::from(self.photo),
+                move |at, _, cx| {
+                    card.update(cx, |card, cx| {
+                        card.photo = at == 1;
+                        cx.notify();
+                    })
+                    .ok();
+                },
+            )
+            .bg(tk.color.scrim)
+            .on_click(|_, _, cx| cx.stop_propagation());
             h_flex().absolute().top(px(LIGHTBOX_PADDING / 2.)).left_0().w_full().justify_center().child(choices)
         });
         let shown = picture(("pin-pictures", index), under, preview.into_iter().chain(top), self.lightbox_size());
@@ -299,11 +307,11 @@ impl Render for Card {
 
 /// MARK FOUND, or FOUND in the accent with a check.
 fn found_button(id: &'static str, found: bool, cx: &App) -> Stateful<Div> {
-    let accent = rgb(accent(cx));
-    button(&t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND }))
-        .id(id)
+    let (variant, role) = if found { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+    let ink = tokens(cx).color.accent.ink;
+    button(id, t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND }), variant, role, Size::Sm, cx)
         .flex_1()
-        .when(found, |button| button.border_color(accent).text_color(accent).child(icon(Icon::Check, 11., accent)))
+        .when(found, |button| button.child(icon(Icon::Check.path(), 11., ink)))
 }
 
 /// A picture or clip over the whole map; a click anywhere but `over` closes it.
@@ -320,7 +328,7 @@ fn lightbox_frame(shown: Div, over: Option<impl IntoElement>, cx: &Context<Card>
         .left_0()
         .size_full()
         .justify_center()
-        .bg(alpha(SUNKEN, 0.94))
+        .bg(Hsla { a: 0.94, ..tokens(cx).stage.base })
         .cursor_pointer()
         .child(shown)
         .children(over)

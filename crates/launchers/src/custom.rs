@@ -9,7 +9,7 @@ use std::{
 
 use model::{Game, Installation, Origin, Ref};
 
-use super::installation;
+use super::{installation, present};
 
 /// Folders above a picked executable tried as the install: `Binaries\Win64\x.exe` is three down.
 const DEPTH: usize = 5;
@@ -34,7 +34,7 @@ pub fn owners<'a>(games: &'a [Game], exe: &Path) -> Vec<(&'a Game, PathBuf)> {
             let head = entry.file_name().to_string_lossy().to_lowercase();
             for game in by_head.get(&head).into_iter().flatten() {
                 let path = game.exe.as_deref().unwrap_or_default();
-                if dir.join(path).is_file() && seen.insert(&game.id) {
+                if present(&dir.join(path)) && seen.insert(&game.id) {
                     found.push((*game, dir.to_owned()));
                 }
             }
@@ -44,9 +44,9 @@ pub fn owners<'a>(games: &'a [Game], exe: &Path) -> Vec<(&'a Game, PathBuf)> {
 }
 
 /// The install `exe` gives `game`: the folder that holds the game's `exe`, else the executable's own.
-/// `None` once the file is gone (blocking).
+/// `None` once the file is gone; one that refuses reading is there (blocking).
 pub fn install(game: &Game, exe: &Path) -> Option<Installation> {
-    if !exe.is_file() {
+    if !present(exe) {
         return None;
     }
     let location = owners(slice::from_ref(game), exe).pop().map(|(_, dir)| dir).or_else(|| exe.parent().map(Path::to_owned))?;

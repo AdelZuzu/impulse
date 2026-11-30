@@ -83,8 +83,10 @@ impl Hotkeys {
         });
         let clash = match asked {
             Ok(()) => {
-                let slots = self.slots(sheet);
-                self.trainers.update(cx, |trainers, cx| trainers.bind(game, slots, cx));
+                let (trainer, trainers, input) = (sheet.trainer.clone(), self.trainers.clone(), self.input.clone());
+                trainers.update(cx, |trainers, cx| {
+                    trainers.rebind(&trainer, |sheet, cx| Hotkeys::slots_with(&self.store, input.read(cx), sheet), cx);
+                });
                 if self.runs.read(cx).is_live(game) {
                     self.arm(cx);
                 }
@@ -100,7 +102,7 @@ impl Hotkeys {
             Clash::Reserved => Vec::new(),
         };
         holders.dedup();
-        let names = holders.iter().map(|&holder| sheet.cheats[holder].name.to_uppercase()).collect::<Vec<_>>().join(", ");
+        let names = holders.iter().map(|&holder| sheet.cheats[holder].name.as_str()).collect::<Vec<_>>().join(", ");
         // An answer that asks again keeps the focus it first took.
         let before = self.conflict.as_ref().map_or_else(|| window.focused(app), |asked| asked.before.clone());
         self.focus.focus(window, cx);

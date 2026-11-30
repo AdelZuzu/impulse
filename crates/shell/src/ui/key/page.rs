@@ -15,6 +15,8 @@ pub const DISCLAIMER_EXIT: Key = Key("disclaimer-exit");
 
 pub const SIGNED_OUT_TITLE: Key = Key("signed-out-title");
 pub const SIGNED_OUT_BODY: Key = Key("signed-out-body");
+pub const SIGNED_OUT_NO_BROWSER: Key = Key("signed-out-no-browser");
+pub const SIGNED_OUT_GET_BROWSER: Key = Key("signed-out-get-browser");
 pub const SIGNED_OUT_RETRY: Key = Key("signed-out-retry");
 pub const SIGNED_OUT_WHY: Key = Key("signed-out-why");
 pub const SIGNED_OUT_TRYING: Key = Key("signed-out-trying");
@@ -45,6 +47,9 @@ pub const PAGE_BINDING: Key = Key("page-binding");
 pub const PAGE_BINDING_UNBIND: Key = Key("page-binding-unbind");
 pub const PAGE_HOTKEYS_ON: Key = Key("page-hotkeys-on");
 pub const PAGE_HOTKEYS_OFF: Key = Key("page-hotkeys-off");
+pub const PAGE_MINIMIZE: Key = Key("page-minimize");
+pub const PAGE_MAXIMIZE: Key = Key("page-maximize");
+pub const PAGE_RESTORE: Key = Key("page-restore");
 
 pub const LIBRARY_FAVORITES: Key = Key("library-favorites");
 pub const LIBRARY_GAMES: Key = Key("library-games");
@@ -63,6 +68,11 @@ pub const LIBRARY_SOURCE_CHANGE: Key = Key("library-source-change");
 pub const LIBRARY_SOURCE_REMOVE: Key = Key("library-source-remove");
 pub const LIBRARY_SOURCE_TRAINER: Key = Key("library-source-trainer");
 pub const LIBRARY_SOURCE_OWN_TRAINER: Key = Key("library-source-own-trainer");
+pub const LIBRARY_SOURCE_VERSION: Key = Key("library-source-version");
+pub const LIBRARY_VERSION_ROW: Key = Key("library-version-row");
+pub const LIBRARY_VERSION_LATEST: Key = Key("library-version-latest");
+pub const LIBRARY_VERSION_LOADING: Key = Key("library-version-loading");
+pub const LIBRARY_VERSION_NONE: Key = Key("library-version-none");
 
 pub const PICKER_TITLE: Key = Key("picker-title");
 pub const PICKER_OWNED: Key = Key("picker-owned");

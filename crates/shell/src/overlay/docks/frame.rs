@@ -2,17 +2,16 @@
 //! one is moved or sized.
 
 use gpui_kit::{
-    AnyElement, App, Bounds, CursorStyle, DispatchPhase, Entity, FontWeight, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Window, canvas, component::h_flex, div, prelude::*, px, rgb,
+    AnyElement, App, Bounds, CursorStyle, DispatchPhase, Div, Entity, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Role as Aria, Toggled, Window, canvas, component::h_flex, div, prelude::*, px,
+};
+use tweak_ui::{
+    Radius, Text, tokens,
+    widgets::{Press, WithTip, control, icon, icon_button, pop, text, tip},
 };
 
 use super::{Docks, Spec};
-use crate::ui::{
-    assets::Icon,
-    text::t,
-    theme::*,
-    widgets::{icon, icon_button, square, tip, tracked},
-};
+use crate::ui::{assets::Icon, key, text::t};
 
 pub(super) const HEADER: f32 = 32.;
 const GRIP: f32 = 14.;
@@ -20,6 +19,7 @@ const TOGGLE: f32 = 40.;
 
 /// The frames around `docked`, the shown docks back to front with their content.
 pub fn frame(docks: &Entity<Docks>, docked: Vec<(&'static Spec, AnyElement)>, window: &Window, cx: &App) -> Vec<AnyElement> {
+    let tk = tokens(cx);
     let state = docks.read(cx);
     let screen = window.viewport_size();
     let grab = |spec: &'static Spec, resize| {
@@ -34,7 +34,7 @@ pub fn frame(docks: &Entity<Docks>, docked: Vec<(&'static Spec, AnyElement)>, wi
         .map(|(spec, content)| {
             let bounds = state.bounds(spec, screen);
             let hide = docks.clone();
-            div()
+            pop(cx)
                 .id(spec.id)
                 .occlude()
                 .absolute()
@@ -42,30 +42,28 @@ pub fn frame(docks: &Entity<Docks>, docked: Vec<(&'static Spec, AnyElement)>, wi
                 .top(bounds.origin.y)
                 .w(bounds.size.width)
                 .h(bounds.size.height)
+                .overflow_hidden()
                 .flex()
                 .flex_col()
-                .bg(rgb(BG))
-                .border_1()
-                .border_color(line(0.14))
                 .child(
                     h_flex()
                         .id("header")
                         .h(px(HEADER))
                         .flex_none()
-                        .pl(px(12.))
-                        .pr(px(2.))
-                        .gap(px(10.))
+                        .pl(tk.u(3.))
+                        .pr(tk.u(0.5))
+                        .gap(tk.u(2.5))
                         .border_b_1()
-                        .border_color(line(0.09))
+                        .border_color(tk.color.stroke_1)
                         .on_mouse_down(MouseButton::Left, grab(spec, false))
-                        .child(square(7., rgb(accent(cx))))
-                        .child(tracked(&t(cx, spec.title), TYPE_LABEL, 0.2).font_weight(FontWeight::BOLD))
+                        .child(div().size(px(7.)).flex_none().bg(tk.color.accent.base))
+                        .child(text(Text::Label, t(cx, spec.title), cx).text_color(tk.color.text_1))
                         .child(div().flex_1())
                         // Occluding, it keeps its press from the header's drag.
                         .child(
-                            icon_button("close", Icon::Close, 28., 11.)
+                            icon_button("close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx)
                                 .occlude()
-                                .on_click(move |_, _, cx| hide.update(cx, |docks, cx| docks.hide(spec, cx))),
+                                .on_press(move |_, _, cx| hide.update(cx, |docks, cx| docks.hide(spec, cx))),
                         ),
                 )
                 .child(
@@ -102,37 +100,52 @@ pub fn below_header(mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     bounds
 }
 
-/// A toggle per dock; `usable` says which may show for what is open.
-pub fn toolbar(docks: &Entity<Docks>, cx: &App, usable: impl Fn(&Spec) -> bool) -> impl IntoElement {
-    let accent = accent(cx);
+/// The 40 px scrim frame around a HUD bar button.
+pub fn bar_slot(active: bool, cx: &App) -> Div {
+    let tk = tokens(cx);
+    div()
+        .size(px(TOGGLE))
+        .rounded(tk.radius(Radius::Base))
+        .border_1()
+        .border_color(if active { tk.color.accent.edge } else { tk.color.stroke_2 })
+        .bg(tk.color.scrim)
+}
+
+/// One dock toggle per dock; `usable` says which may show for what is open.
+pub fn toggles(docks: &Entity<Docks>, cx: &App, usable: impl Fn(&Spec) -> bool) -> Vec<Div> {
+    let tk = tokens(cx);
     let state = docks.read(cx);
-    h_flex().gap(px(4.)).children(state.specs.iter().copied().map(|spec| {
-        let (usable, shown) = (usable(spec), state.is_shown(spec));
-        let docks = docks.clone();
-        let title = t(cx, spec.title);
-        let color = match (usable, shown) {
-            (false, _) => rgb(GHOST),
-            (true, true) => rgb(accent),
-            (true, false) => rgb(DIM),
-        };
-        div()
-            .id(spec.id)
-            .size(px(TOGGLE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .border_1()
-            .border_color(if usable && shown { alpha(accent, 0.6) } else { line(0.12) })
-            .bg(alpha(BG, 0.85))
-            .tooltip(move |window, cx| tip(title.clone(), window, cx))
-            .child(icon(spec.icon, 17., color))
-            .when(usable, |toggle| {
-                toggle
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(RAISED_HOVER)))
-                    .on_click(move |_, _, cx| docks.update(cx, |docks, cx| docks.toggle(spec, cx)))
-            })
-    }))
+    let inside = (tk.radius(Radius::Base) - px(1.)).max(px(0.));
+    let hover = tk.color.hover;
+    state
+        .specs
+        .iter()
+        .copied()
+        .map(|spec| {
+            let (usable, shown) = (usable(spec), state.is_shown(spec));
+            let docks = docks.clone();
+            let title = t(cx, spec.title);
+            let color = match (usable, shown) {
+                (false, _) => tk.color.text_4,
+                (true, true) => tk.color.accent.ink,
+                (true, false) => tk.color.text_3,
+            };
+            let inner = div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(inside)
+                .when(usable, |inner| inner.hover(move |style| style.bg(hover)))
+                .child(icon(spec.icon.path(), 17., color));
+            let face = div().id(spec.id).size_full().rounded(inside).cursor_pointer().child(inner);
+            let toggle = control(face, Aria::Button, title.clone(), cx)
+                .aria_toggled(if usable && shown { Toggled::True } else { Toggled::False })
+                .on_press_unless(!usable, move |_, _, cx| docks.update(cx, |docks, cx| docks.toggle(spec, cx)))
+                .tip(tip(title));
+            bar_slot(usable && shown, cx).child(toggle)
+        })
+        .collect()
 }
 
 /// On the window, not an element: a press over any dock raises it, and a moved or sized one follows the

@@ -1,5 +1,8 @@
 pub use windows_registry::{CLASSES_ROOT, CURRENT_USER, Key, LOCAL_MACHINE};
 
+pub const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+pub const INSTALL_LOCATION: &str = "InstallLocation";
+
 const KEY_WOW64_64KEY: u32 = 0x0100;
 const KEY_WOW64_32KEY: u32 = 0x0200;
 
@@ -26,10 +29,18 @@ pub fn value(root: &Key, path: &str, name: &str, view: View) -> Option<String> {
     string(&open(root, path, view)?, name)
 }
 
-/// Subkeys opened read-only in the same view as `key`.
-pub fn children(key: &Key, view: View) -> Vec<(String, Key)> {
-    let Ok(names) = key.keys() else {
+/// Reads `name` under `(root, path)` from the 64-bit view first, then the 32-bit view.
+pub fn value_any(root: &Key, path: &str, name: &str) -> Option<String> {
+    value(root, path, name, View::Wow64).or_else(|| value(root, path, name, View::Wow32))
+}
+
+/// Subkeys of `(root, path)` opened read-only in `view`; empty if opening or enumeration fails.
+pub fn children(root: &Key, path: &str, view: View) -> Vec<(String, Key)> {
+    let Some(parent) = open(root, path, view) else {
         return Vec::new();
     };
-    names.filter_map(|name| open(key, &name, view).map(|k| (name, k))).collect()
+    let Ok(names) = parent.keys() else {
+        return Vec::new();
+    };
+    names.filter_map(|name| open(&parent, &name, view).map(|k| (name, k))).collect()
 }

@@ -31,7 +31,17 @@ struct Command {
 /// game, remote text, for the launchers that pass any on.
 /// `false`: its launcher is not here or cannot start it (EA, a standalone game), so the user starts the game and the run waits.
 pub fn start(origin: &Origin, location: &Path, app: Option<&str>, arguments: Option<&str>) -> Result<bool> {
-    let Some(command) = command(origin, location, app, arguments, launcher)? else {
+    start_with(origin, location, app, arguments, launcher)
+}
+
+fn start_with(
+    origin: &Origin,
+    location: &Path,
+    app: Option<&str>,
+    arguments: Option<&str>,
+    launcher: impl Fn(&str) -> Option<PathBuf>,
+) -> Result<bool> {
+    let Some(command) = command(origin, location, app, arguments, launcher).context(Failure::new(FailureKind::LaunchFailed))? else {
         return Ok(false);
     };
     let opened = open(&command);
@@ -44,7 +54,7 @@ pub fn start(origin: &Origin, location: &Path, app: Option<&str>, arguments: Opt
 
 fn launcher(store: &str) -> Option<PathBuf> {
     let dir = match store {
-        "steam" => steam::install_dir(),
+        "steam" => steam::launcher(),
         "gog" => gog::launcher(),
         "uplay" => ubisoft::launcher(),
         "rockstar" => rockstar::launcher(),
@@ -99,7 +109,8 @@ fn command(
         }
         "epic" => uri(format!("com.epicgames.launcher://apps/{}?action=launch&silent=true", percent(id.id()))),
         "gog" => {
-            let game = plain_id(b"")?;
+            let game = id.id();
+            ensure!(gog::valid_id(game), "unexpected gog id '{game}'");
             let folder = location.to_str().filter(|folder| !folder.contains(['"', '\0'])).context("unexpected GOG folder")?;
             // A backslash before the closing quote would escape it.
             let folder = folder.trim_end_matches('\\');
@@ -249,7 +260,7 @@ mod tests {
 
     #[test]
     fn odd_ids_and_folders_are_refused() {
-        for id in ["steam:", "steam:12 34", "steam:1&calc", "gog:1 2", "uplay:6&x", "rockstar:a b", "uwp:a/b", "uwp:x!y"] {
+        for id in ["steam:", "steam:12 34", "steam:1&calc", "gog:1 2", "gog:abc", "uplay:6&x", "rockstar:a b", "uwp:a/b", "uwp:x!y"] {
             assert!(command_of(id, r"D:\Games").is_err(), "{id}");
         }
         assert!(command_of("gog:1", r#"D:\a" /x"#).is_err(), "a quote would end the path argument");
@@ -262,5 +273,12 @@ mod tests {
         assert_eq!(app_id(manifest), Some("HaloMCC"));
         assert_eq!(app_id(r#"<Applications><Application Id="a&b"/>"#), None);
         assert_eq!(app_id("<Package/>"), None);
+    }
+
+    #[test]
+    fn invalid_start_arguments_mark_the_failure_as_launch_failed() {
+        let origin = Origin::Launcher(StoreId::parse("steam:7").unwrap());
+        let error = start_with(&origin, Path::new(""), None, Some("should launch"), |_| None).unwrap_err();
+        assert_eq!(Failure::from(error).kind, FailureKind::LaunchFailed);
     }
 }

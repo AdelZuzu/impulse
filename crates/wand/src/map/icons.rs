@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use model::{Failure, FailureKind, Glyph, Icon};
 use ttf_parser::{Face, OutlineBuilder, Rect};
 
@@ -53,12 +53,26 @@ pub fn attach(map: &mut model::Map, names: &[Vec<String>], data_dir: &Path, onli
         })
         .collect();
 
+    let mut outlines: HashMap<&str, Option<Glyph>> = HashMap::new();
     let mut missing: Vec<&Source> = Vec::new();
     for source in sources.iter().flatten().flatten() {
-        if !dir.join(&source.file).exists() && !missing.iter().any(|known| known.file == source.file) {
-            missing.push(source);
+        if outlines.contains_key(source.file.as_str()) {
+            continue;
+        }
+        match read_cached(&dir, source) {
+            CachedIcon::Glyph(glyph) => {
+                outlines.insert(&source.file, Some(glyph));
+            }
+            CachedIcon::Absent404 => {
+                outlines.insert(&source.file, None);
+            }
+            CachedIcon::Retry => {
+                outlines.insert(&source.file, None);
+                missing.push(source);
+            }
         }
     }
+
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {
         for _ in 0..if online { missing.len().min(PARALLEL) } else { 0 } {
@@ -72,18 +86,38 @@ pub fn attach(map: &mut model::Map, names: &[Vec<String>], data_dir: &Path, onli
         }
     });
 
-    let mut outlines: HashMap<&str, Option<Glyph>> = HashMap::new();
+    let mut retry = false;
+    for source in &missing {
+        match read_cached(&dir, source) {
+            CachedIcon::Glyph(glyph) => drop(outlines.insert(&source.file, Some(glyph))),
+            CachedIcon::Absent404 => {}
+            CachedIcon::Retry => retry = true,
+        }
+    }
+
     for (category, row) in map.categories.iter_mut().zip(&sources) {
         for (group, source) in category.groups.iter_mut().zip(row) {
             let Some(source) = source else { continue };
-            group.icon = outlines
-                .entry(&source.file)
-                .or_insert_with(|| load(&dir, source).inspect_err(|e| log::debug!("icon {} has no outline: {e:#}", source.file)).ok())
-                .clone()
-                .map(Icon::Glyph);
+            group.icon = outlines.get(source.file.as_str()).cloned().flatten().map(Icon::Glyph);
         }
     }
-    missing.iter().any(|source| !dir.join(&source.file).exists())
+    retry
+}
+
+enum CachedIcon {
+    Glyph(Glyph),
+    Absent404,
+    Retry,
+}
+
+fn read_cached(dir: &Path, source: &Source) -> CachedIcon {
+    let Ok(bytes) = fs::read(dir.join(&source.file)) else {
+        return CachedIcon::Retry;
+    };
+    if bytes.is_empty() {
+        return CachedIcon::Absent404;
+    }
+    outline(&bytes).map_or(CachedIcon::Retry, CachedIcon::Glyph)
 }
 
 // Disk first and never revalidated: a subset under one URL does not change.
@@ -91,16 +125,14 @@ fn download(dir: &Path, source: &Source) -> Result<()> {
     let response = fetch::get(&source.url, None).context(Failure::new(FailureKind::Offline))?;
     // An empty file marks a glyph the server does not have.
     let keep: &[u8] = match response.status {
-        200 => &response.body,
+        200 => {
+            outline(&response.body).context("invalid glyph font")?;
+            &response.body
+        }
         404 => &[],
         status => bail!("HTTP {status}"),
     };
     disk::replace(&dir.join(&source.file), keep)
-}
-
-fn load(dir: &Path, source: &Source) -> Result<Glyph> {
-    let font = fs::read(dir.join(&source.file))?;
-    outline(&font).ok_or_else(|| anyhow!("no usable glyph"))
 }
 
 fn outline(font: &[u8]) -> Option<Glyph> {
@@ -175,6 +207,8 @@ impl OutlineBuilder for Normalized {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     fn parts(name: &str) -> Option<(String, String)> {
@@ -197,6 +231,19 @@ mod tests {
         for name in ["", "other:gem", "roundies:", "material:a:b", "a/b", "../gem", "gem&x=1", "a b", "ge.m", "gém", "roundies:a?b"] {
             assert!(source(name).is_none(), "{name:?}");
         }
+    }
+
+    #[test]
+    fn corrupt_nonempty_cached_icon_is_retried_while_empty_404_marker_is_not() {
+        let dir = env::temp_dir().join(format!("impulse-icons-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = source("gem").unwrap();
+        fs::write(dir.join(&src.file), b"corrupt html error").unwrap();
+        assert!(matches!(read_cached(&dir, &src), CachedIcon::Retry));
+        fs::write(dir.join(&src.file), b"").unwrap();
+        assert!(matches!(read_cached(&dir, &src), CachedIcon::Absent404));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -29,14 +29,16 @@ export const TrainerSheet = ({
             return (
                 <PlaceholderState
                     icon="gamepad-variant-outline"
-                    title={t('sheet-none')}
-                    sub={t('sheet-none-body')}
+                    title={t('panel-sheet-none')}
+                    sub={t('panel-sheet-none-body')}
                 />
             );
         case 'pending':
-            return <PlaceholderState icon="loader" title={t('sheet-pending')} />;
+            return <PlaceholderState icon="loader" title={t('panel-sheet-pending')} />;
         case 'failed':
-            return <PlaceholderState icon="alert" title={t('sheet-failed')} sub={trainer.why} />;
+            return (
+                <PlaceholderState icon="alert" title={t('panel-sheet-failed')} sub={trainer.why} />
+            );
     }
 
     const shown = shownSections(trainer, query);
@@ -51,11 +53,15 @@ export const TrainerSheet = ({
                 live={live}
             />
             <div className="sticky top-0 z-10 -mx-3.5 mb-2.5 px-3.5 py-0.5">
-                <SearchInput value={query} placeholder={t('sheet-search')} onChange={setQuery} />
+                <SearchInput
+                    value={query}
+                    placeholder={t('panel-sheet-search')}
+                    onChange={setQuery}
+                />
             </div>
             {online && !live ? (
                 <p className="mb-2.5 text-center text-[11.5px] text-(--deck-fg-3)">
-                    {t('sheet-start-first')}
+                    {t('panel-sheet-start-first')}
                 </p>
             ) : null}
             {shown.map((one, index) => (
@@ -72,13 +78,13 @@ export const TrainerSheet = ({
             ))}
             {query && matches === 0 ? (
                 <p className="px-8 py-8 text-center text-[13px] text-(--deck-fg-4)">
-                    {t('sheet-no-match', { query })}
+                    {t('panel-sheet-no-match', { query })}
                 </p>
             ) : null}
             <div className="mt-4 text-center font-mono text-[10px] uppercase tracking-[0.08em] text-(--deck-fg-4)">
                 {query
-                    ? t('sheet-matches', { count: matches })
-                    : t('sheet-end', { count: trainer.cheats.length })}
+                    ? t('panel-sheet-matches', { count: matches })
+                    : t('panel-sheet-end', { count: trainer.cheats.length })}
             </div>
         </>
     );

@@ -3,35 +3,39 @@
 
 use client::{
     library::GameId,
-    profile::{Collection, NAME_LENGTH, Values},
+    profile::{COLLECTIONS_LIMIT, Collection, NAME_LENGTH, Values},
     trainer::Sheet,
 };
 use gpui_kit::{
-    Context, Div, Entity, EventEmitter, FocusHandle, IntoElement, MouseButton, Render, SharedString, Stateful, Subscription, Window,
+    App, Context, Div, Entity, EventEmitter, IntoElement, Render, Role as Aria, SharedString, Subscription, Toggled, Window,
     component::{
         h_flex,
-        input::{Input, InputEvent, InputState},
+        input::{InputEvent, InputState},
         scroll::ScrollableElement,
         v_flex,
     },
-    deferred, div,
     prelude::*,
-    px, relative, rgb,
+    px,
 };
 
-use i18n::Arg;
+use i18n::{Arg, Key};
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{
+        DialogHandle, Item, Press, Size, Variant, WithTip, button, context_menu, dialog, eyebrow, icon, icon_button, pressable, text,
+        text_field, tip,
+    },
+};
 
-use super::{CheatList, EditorClosed, Menu, open_menu};
+use super::{CheatList, EditorClosed, Menu};
 use crate::{
     trainer::Trainers,
     ui::{
         assets::Icon,
-        dialog::dialog,
-        dropdown::{Marked, close, picks},
+        dialog::{card, show},
+        input::input,
         key,
         text::{t, tf},
-        theme::*,
-        widgets::{button, icon, icon_button, input, mono, tip},
     },
 };
 
@@ -53,17 +57,17 @@ const ICONS: [(&str, Icon); 12] = [
 /// What a new collection shows until the user picks.
 pub const DEFAULT_ICON: &str = ICONS[0].0;
 const TILE: f32 = 44.;
-const TILE_GAP: f32 = 8.;
 
 fn listed(key: &str) -> (&'static str, Icon) {
     *ICONS.iter().find(|(known, _)| *known == key).unwrap_or(&ICONS[0])
 }
 
 impl CheatList {
-    pub(super) fn collections_bar(&self, game: &GameId, sheet: &Sheet, running: bool, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn collections_bar(&self, game: &GameId, sheet: &Sheet, running: bool, cx: &Context<Self>) -> Div {
+        let tk = tokens(cx);
         let collections = &self.trainers.read(cx).trainer_profile(game).collections;
         // A new one is made of the mods that are on.
-        let addable = running && sheet.active() > 0;
+        let addable = running && sheet.active() > 0 && collections.len() < COLLECTIONS_LIMIT;
         let add_tip = t(cx, key::CHEATS_COLLECT_TIP);
         let chips = collections
             .iter()
@@ -72,74 +76,69 @@ impl CheatList {
         h_flex()
             .h(px(40.))
             .flex_none()
-            .pl(px(14.))
-            .pr(px(6.))
-            .gap(px(8.))
-            .border_b_1()
-            .border_color(line(0.09))
+            .pl(tk.u(3.5))
+            .pr(tk.u(1.5))
+            .gap(tk.u(2.))
             .child(
                 h_flex()
                     .id("collections")
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .gap(px(6.))
+                    .gap(tk.u(1.5))
                     .when(collections.is_empty(), |bar| {
-                        bar.child(mono(t(cx, key::CHEATS_NO_COLLECTIONS), TYPE_CAPTION).text_color(rgb(GHOST)))
+                        bar.child(text(Text::Meta, t(cx, key::CHEATS_NO_COLLECTIONS), cx).text_color(tk.color.text_4))
                     })
                     .children(chips)
                     // The kit's scroller: inside the pane's, a plain one never gets the wheel.
                     .overflow_x_scrollbar(),
             )
             .child(
-                icon_button("collection-add", Icon::Plus, 28., 13.)
-                    .tooltip(move |window, cx| tip(add_tip.clone(), window, cx))
-                    .when(!addable, |add| add.opacity(0.4).cursor_default())
-                    .when(addable, |add| add.on_click(cx.listener(|list, _, window, cx| list.edit_collection(None, window, cx)))),
+                icon_button("collection-add", t(cx, key::CHEATS_NEW_COLLECTION), icon(Icon::Plus.path(), 13., tk.color.text_3), 28., cx)
+                    .on_press_unless(!addable, cx.listener(|list, _, window, cx| list.edit_collection(None, window, cx)))
+                    .tip(tip(add_tip)),
             )
     }
 
-    fn chip(&self, at: usize, collection: &Collection, running: bool, on: bool, cx: &Context<Self>) -> Stateful<Div> {
-        let color = rgb(match (on, running) {
-            (true, _) => accent(cx),
-            (false, true) => MUTED,
-            (false, false) => FAINT,
-        });
+    fn chip(&self, at: usize, collection: &Collection, running: bool, on: bool, cx: &Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
+        let (variant, role) = if on { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+        let ink = match (on, running) {
+            (true, _) => tk.color.accent.ink,
+            (false, true) => tk.color.text_2,
+            (false, false) => tk.color.text_3,
+        };
         let menu = Menu::Collection(at);
-        h_flex()
-            .id(("collection", at))
-            .relative()
-            .flex_none()
-            .h(px(26.))
-            .px(px(9.))
-            .gap(px(7.))
-            .border_1()
-            .border_color(if on { color } else { line(0.16) })
-            .bg(rgb(RAISED))
-            .text_color(color)
-            .child(icon(listed(&collection.icon).1, 13., color))
-            .child(mono(collection.name.to_uppercase(), TYPE_CAPTION))
-            .when(running, |chip| {
-                chip.cursor_pointer()
-                    .hover(|style| style.bg(rgb(RAISED_HOVER)))
-                    .on_click(cx.listener(move |list, _, _, cx| list.toggle_collection(at, cx)))
+        let chip = pressable(("collection", at), collection.name.clone(), variant, role, Size::Sm, cx)
+            .px(tk.u(2.25))
+            .gap(tk.u(1.75))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .text_color(ink)
+            .when(!running, |chip| chip.cursor_default().no_hover())
+            .when(running, |chip| chip.on_press(cx.listener(move |list, _, _, cx| list.toggle_collection(at, cx))))
+            .child(icon(listed(&collection.icon).1.path(), 13., ink))
+            .child(text(Text::Tag, collection.name.clone(), cx));
+        let (list, opened) = (cx.weak_entity(), cx.weak_entity());
+        let pick = move |item: usize, window: &mut Window, cx: &mut App| {
+            list.update(cx, |list, cx| match item {
+                0 => list.edit_collection(Some(at), window, cx),
+                _ => list.delete_collection(at, cx),
             })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |list, _, _, cx| {
-                    list.menu = Some(menu);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down_out(cx.listener(move |list, _, _, cx| close(list, open_menu, menu, cx)))
-            .when(self.menu == Some(menu), |chip| {
-                let options = vec![t(cx, key::CHEATS_EDIT), t(cx, key::CHEATS_DELETE)];
-                let actions = picks(options, Marked::default(), open_menu, cx, move |list, pick, window, cx| match pick {
-                    0 => list.edit_collection(Some(at), window, cx),
-                    _ => list.delete_collection(at, cx),
-                });
-                chip.child(deferred(actions.absolute().top(relative(1.)).mt(px(3.)).left(px(-1.)).min_w(px(110.))))
-            })
+            .ok();
+        };
+        let on_open = move |open: bool, _: &mut Window, cx: &mut App| {
+            opened
+                .update(cx, |list, cx| {
+                    // A close that comes after another chip's menu opened must not take that one down.
+                    if open || list.menu == Some(menu) {
+                        list.menu = open.then_some(menu);
+                        cx.notify();
+                    }
+                })
+                .ok();
+        };
+        let items = [Item::new(t(cx, key::CHEATS_EDIT)), Item::new(t(cx, key::CHEATS_DELETE)).danger()];
+        context_menu(collection.name.clone(), chip, items, pick).open(self.menu == Some(menu), on_open)
     }
 
     fn toggle_collection(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -174,6 +173,7 @@ impl CheatList {
             cx.notify();
         })
         .detach();
+        editor.update(cx, |editor, cx| editor.open(window, cx));
         self.editor = Some(editor);
         cx.notify();
     }
@@ -188,7 +188,7 @@ pub struct CollectionEditor {
     mods: Values,
     icon: &'static str,
     name: Entity<InputState>,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
     // Typing, and the placeholder's language.
     _typed: Subscription,
 }
@@ -217,11 +217,32 @@ impl CollectionEditor {
             _ => cx.notify(),
         });
         let typed = Subscription::join(typed, relabel);
-        name.update(cx, |name, cx| {
+        Self { trainers, game, was, mods, icon, name, dialog: None, _typed: typed }
+    }
+
+    /// Opens the dialog; `EditorClosed` is sent however it ends.
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (view, closed) = (cx.entity(), cx.weak_entity());
+        let editor = dialog(t(cx, self.title()), move |handle, _, cx| {
+            let title = view.read(cx).title();
+            // Six tiles across, inside the padding and the borders.
+            let tk = tokens(cx);
+            let (gap, pad) = (f32::from(tk.u(2.)), f32::from(tk.u(4.)) * 2. + 2.);
+            card(t(cx, title), 6. * TILE + 5. * gap + pad, Some(handle), view.clone(), cx)
+        })
+        .on_close(move |_, cx| {
+            closed.update(cx, |_, cx| cx.emit(EditorClosed)).ok();
+        });
+        self.dialog = show(editor, window, cx);
+        // After the dialog took the focus for its card.
+        self.name.update(cx, |name, cx| {
             name.focus(window, cx);
             name.select_all(window, cx);
         });
-        Self { trainers, game, was, mods, icon, name, focus: cx.focus_handle(), _typed: typed }
+    }
+
+    fn title(&self) -> Key {
+        if self.was.is_some() { key::CHEATS_EDIT_COLLECTION } else { key::CHEATS_NEW_COLLECTION }
     }
 
     fn keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -231,75 +252,60 @@ impl CollectionEditor {
         self.close(window, cx);
     }
 
-    pub(super) fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        cx.emit(EditorClosed);
+    pub(super) fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
+        }
     }
 }
 
 impl Render for CollectionEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let accent = rgb(accent(cx));
+        let tk = tokens(cx);
         let named = !self.name.read(cx).value().trim().is_empty();
         let tiles = ICONS.map(|(key, glyph)| {
             let current = key == self.icon;
-            div()
-                .id(key)
+            let (variant, role, glyph_color) = match current {
+                true => (Variant::Soft, Role::Accent, tk.color.accent.ink),
+                false => (Variant::Outline, Role::Neutral, tk.color.text_3),
+            };
+            pressable(key, key, variant, role, Size::Lg, cx)
+                .role(Aria::RadioButton)
+                .aria_toggled(if current { Toggled::True } else { Toggled::False })
                 .size(px(TILE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .border_1()
-                .border_color(if current { accent } else { line(0.12) })
-                .bg(rgb(RAISED))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(RAISED_HOVER)))
-                .on_click(cx.listener(move |editor, _, window, cx| {
+                .px_0()
+                .child(icon(glyph.path(), 18., glyph_color))
+                .on_press(cx.listener(move |editor, _, window, cx| {
                     editor.icon = key;
                     // Enter keeps saving from the field.
                     editor.name.update(cx, |name, cx| name.focus(window, cx));
                     cx.notify();
                 }))
-                .child(icon(glyph, 18., if current { accent } else { rgb(MUTED) }))
         });
-        let field = h_flex()
-            .h(px(36.))
-            .px(px(10.))
-            .border_1()
-            .border_color(line(0.14))
-            .bg(rgb(SUNKEN))
-            .child(Input::new(&self.name).appearance(false).px_0().font_family(MONO).text_size(px(TYPE_FIELD)));
+        let field = text_field(&self.name, t(cx, key::CHEATS_NAME));
         let buttons = h_flex()
-            .gap(px(8.))
+            .gap(tk.u(2.))
             .child(
-                button(&t(cx, key::CHEATS_CANCEL))
-                    .id("collection-cancel")
-                    .on_click(cx.listener(|editor, _, window, cx| editor.close(window, cx))),
+                button("collection-cancel", t(cx, key::CHEATS_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
+                    .on_press(cx.listener(|editor, _, window, cx| editor.close(window, cx))),
             )
             .child(
-                button(&t(cx, key::CHEATS_SAVE))
-                    .id("collection-save")
-                    .border_color(accent)
-                    .text_color(accent)
-                    .when(!named, |save| save.opacity(0.4).cursor_default())
-                    .on_click(cx.listener(|editor, _, window, cx| editor.keep(window, cx))),
+                button("collection-save", t(cx, key::CHEATS_SAVE), Variant::Solid, Role::Accent, Size::Md, cx)
+                    .on_press_unless(!named, cx.listener(|editor, _, window, cx| editor.keep(window, cx))),
             );
         let count = self.mods.len();
         let padded = format!("{count:02}");
         let mods = tf(cx, key::CHEATS_COLLECTION_MODS, &[("mods", Arg::Str(&padded)), ("count", Arg::Num(count as f64))]);
-        let body = v_flex()
-            .p(px(16.))
-            .gap(px(16.))
-            .child(part(t(cx, key::CHEATS_NAME)).child(field))
-            .child(part(t(cx, key::CHEATS_ICON)).child(h_flex().flex_wrap().gap(px(TILE_GAP)).children(tiles)))
-            .child(h_flex().justify_between().child(mono(mods, TYPE_CAPTION).text_color(rgb(FAINT))).child(buttons));
-        let title = t(cx, if self.was.is_some() { key::CHEATS_EDIT_COLLECTION } else { key::CHEATS_NEW_COLLECTION });
-        // Six tiles across, inside the padding and the borders.
-        let width = 6. * TILE + 5. * TILE_GAP + 34.;
-        dialog("collection", title, width, &self.focus, Self::close, body, cx)
+        v_flex()
+            .p(tk.u(4.))
+            .gap(tk.u(4.))
+            .child(part(t(cx, key::CHEATS_NAME), cx).child(field))
+            .child(part(t(cx, key::CHEATS_ICON), cx).child(h_flex().flex_wrap().gap(tk.u(2.)).children(tiles)))
+            .child(h_flex().justify_between().child(text(Text::Meta, mods, cx).text_color(tk.color.text_4)).child(buttons))
     }
 }
 
 /// A captioned part of the editor.
-fn part(caption: SharedString) -> Div {
-    v_flex().gap(px(8.)).child(mono(caption, TYPE_CAPTION).text_color(rgb(DIM)))
+fn part(caption: SharedString, cx: &App) -> Div {
+    v_flex().gap(tokens(cx).u(2.)).child(eyebrow(caption, cx))
 }

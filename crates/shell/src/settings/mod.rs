@@ -1,8 +1,13 @@
-//! The user's preferences in `settings.json`, kept here alone, and the SETTINGS dialog. The accent and
-//! reduce motion apply to every window.
+//! The user's preferences in `settings.json` and the look in `theme.json`, kept here alone, and the Settings dialog.
 
+mod advanced;
+mod appearance;
 mod folder_rows;
 mod folders;
+mod fonts;
+mod language;
+mod look;
+mod look_fields;
 mod view;
 
 use std::{
@@ -11,14 +16,18 @@ use std::{
     sync::Arc,
 };
 
-use gpui_kit::{App, Context, Entity};
+use blocking::unblock;
+use gpui_kit::{App, Context, Entity, Task};
 use i18n::Language;
 use serde::{Deserialize, Serialize};
 use sound::Cue;
+use tweak_theme::{Knobs, Overrides, Patch};
+use tweak_ui::{Words, set_words};
 
 use client::{
     Registry,
     library::GameId,
+    looks::{Looks, Refused},
     storage::{Paths, Stored},
 };
 pub(super) use folders::Folders;
@@ -28,10 +37,11 @@ pub(super) use view::{Looked, SettingsView, Tabs, label, row};
 use super::{
     sources::{Sources, SourcesChanged},
     ui::{
-        text::Texts,
-        theme::{ACCENTS, set_look},
+        Look as Drawn, key,
+        text::{Texts, t},
     },
 };
+use look::Look;
 
 /// The leading item of a sidebar row.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -96,11 +106,13 @@ impl Sounds {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// A name of `ACCENTS`; an unknown one means the first.
+    /// The accent an older build kept by name, until it is in `theme.json`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     accent: String,
     pub lead: Lead,
     pub panels: Panels,
-    pub reduce_motion: bool,
+    /// Off, the default: the game's art shows behind its title.
+    pub no_banner: bool,
     pub game: Option<GameId>,
     /// Off, the default: the close button hides Impulse in the tray.
     pub quit_on_close: bool,
@@ -129,14 +141,6 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    pub fn accent(&self) -> u32 {
-        ACCENTS.iter().find(|(name, ..)| *name == self.accent).unwrap_or(&ACCENTS[0]).1
-    }
-
-    pub fn set_accent(&mut self, color: u32) {
-        self.accent = ACCENTS.iter().find(|(_, other, _)| *other == color).map_or_else(String::new, |(name, ..)| (*name).to_owned());
-    }
-
     pub fn overlay_in_game(&self) -> bool {
         self.overlay_in_game.unwrap_or(true)
     }
@@ -157,20 +161,29 @@ impl Prefs {
 
 pub struct Settings {
     prefs: Stored<Prefs>,
+    look: Look,
     /// The sources' catalogs, for each language's `Texts`.
     registry: Arc<Registry>,
+    locales_dir: PathBuf,
+    /// The user's file for the language shown.
+    overrides: Option<String>,
+    request_id: u64,
+    _load: Task<()>,
 }
 
 impl Settings {
     pub fn new(paths: &Paths, registry: Arc<Registry>, sources: &Entity<Sources>, cx: &mut Context<Self>) -> Self {
-        // A source's catalogs come and go with it; the language stays.
-        cx.subscribe(sources, |settings, _, _: &SourcesChanged, cx| {
-            cx.set_global(Texts::new(settings.prefs.language(), &settings.registry.texts()));
-            cx.refresh_windows();
-        })
-        .detach();
-        let settings = Self { prefs: Stored::load(paths.settings()), registry };
-        settings.apply(cx);
+        // A source's catalogs come and go with it; the language and its overrides stay.
+        cx.subscribe(sources, |settings, _, _: &SourcesChanged, cx| settings.commit(cx)).detach();
+        let mut prefs = Stored::<Prefs>::load(paths.settings());
+        let (look, moved) = Look::open(paths, &prefs.accent, cx);
+        if moved && !prefs.accent.is_empty() {
+            prefs.edit(|prefs| prefs.accent.clear());
+        }
+        let mut settings =
+            Self { prefs, look, registry, locales_dir: paths.locales(), overrides: None, request_id: 0, _load: Task::ready(()) };
+        settings.commit(cx);
+        settings.reload(cx);
         settings
     }
 
@@ -178,27 +191,179 @@ impl Settings {
         &self.prefs
     }
 
+    pub fn has_override(&self) -> bool {
+        self.overrides.is_some()
+    }
+
     /// Changes the prefs and saves them.
     pub fn edit(&mut self, change: impl FnOnce(&mut Prefs), cx: &mut Context<Self>) {
+        let before = self.prefs.language();
         self.prefs.edit(change);
-        self.apply(cx);
+        if self.prefs.language() != before {
+            self.overrides = None;
+            self.reload(cx);
+        }
         cx.notify();
     }
 
-    fn apply(&self, cx: &mut App) {
-        let (accent, language) = (self.prefs.accent(), self.prefs.language());
-        let look = set_look(cx, accent, language);
-        let texts = cx.try_global::<Texts>().is_none_or(|texts| texts.language() != language);
-        if texts {
-            cx.set_global(Texts::new(language, &self.registry.texts()));
-            gpui_kit::component::set_locale(language.tag);
-        }
-        if look || texts {
-            // Cached views draw again only when refreshed.
-            cx.refresh_windows();
-        }
-        cx.set_reduce_motion(self.prefs.reduce_motion);
+    /// Reloads the active language's disk overrides off the UI thread.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.request_id += 1;
+        let id = self.request_id;
+        let dir = self.locales_dir.clone();
+        let language = self.prefs.language();
+        self._load = cx.spawn(async move |settings, cx| {
+            let overrides = unblock(move || load_language(&dir, language)).await;
+            settings
+                .update(cx, |settings, cx| {
+                    if settings.request_id != id || settings.prefs.language() != language {
+                        return;
+                    }
+                    settings.overrides = overrides;
+                    settings.commit(cx);
+                })
+                .ok();
+        });
     }
+
+    /// Creates the locales folder off the UI thread and opens it in Explorer.
+    pub fn open_locales(&self, cx: &mut App) {
+        let dir = self.locales_dir.clone();
+        cx.spawn(async move |cx| {
+            if let Err(error) = unblock({
+                let dir = dir.clone();
+                move || std::fs::create_dir_all(&dir)
+            })
+            .await
+            {
+                log::warn!("locales folder create: {error:#}");
+                return;
+            }
+            cx.update(|cx| cx.open_with_system(&dir));
+        })
+        .detach();
+    }
+
+    /// Writes the active language's file, what it lacks as comments, into the locales folder off the UI thread without
+    /// overwriting an existing file.
+    pub fn export_language(&self, cx: &mut App) {
+        let (dir, tag) = (self.locales_dir.clone(), self.prefs.language().tag);
+        cx.spawn(async move |_cx| {
+            let write = move || {
+                let (english, ours) = (i18n::bundled("en").unwrap_or_default(), i18n::bundled(tag).unwrap_or_default());
+                client::locales::export(&dir, tag, &i18n::template(&english, &ours))
+            };
+            match unblock(write).await {
+                Ok(true) => log::info!("exported {tag}.ftl to locales folder"),
+                Ok(false) => log::info!("locales/{tag}.ftl already exists, kept"),
+                Err(error) => log::warn!("export {tag}.ftl failed: {error:#}"),
+            }
+        })
+        .detach();
+    }
+
+    /// A knob changed: drawn at once, written once it settles.
+    pub fn tweak(&mut self, edit: impl FnOnce(&mut Knobs), cx: &mut Context<Self>) {
+        self.look.tweak(edit, cx);
+        Self::looked(cx);
+    }
+
+    /// A built-in preset, the user's keys dropped.
+    pub fn pick(&mut self, preset: &str, cx: &mut Context<Self>) {
+        self.look.pick(preset, cx);
+        Self::looked(cx);
+    }
+
+    /// A theme file pasted; anything but one changes nothing.
+    pub fn paste(&mut self, json: &str, cx: &mut Context<Self>) {
+        self.look.paste(json, cx);
+        Self::looked(cx);
+    }
+
+    pub fn colors(&self, cx: &App) -> Overrides {
+        self.look.colors(cx)
+    }
+
+    /// A color set by hand (`overrides`' `slot`), or `None` back to the derived one.
+    pub fn recolor(&mut self, slot: &str, color: Option<u32>, cx: &mut Context<Self>) {
+        self.look.recolor(slot, color, cx);
+        Self::looked(cx);
+    }
+
+    /// A knob back to what its preset and language give.
+    pub fn forget(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.look.forget(key, cx);
+        Self::looked(cx);
+    }
+
+    pub fn looks(&self) -> &Looks {
+        self.look.looks()
+    }
+
+    /// The look on screen kept as `name`.
+    pub fn save_look(&mut self, name: &str, cx: &mut Context<Self>) -> Result<(), Refused> {
+        let saved = self.look.save(name, cx);
+        cx.notify();
+        saved
+    }
+
+    pub fn load_look(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.look.load(id, cx);
+        Self::looked(cx);
+    }
+
+    pub fn remove_look(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.look.remove(id);
+        cx.notify();
+    }
+
+    pub fn rename_look(&mut self, id: u32, name: &str, cx: &mut Context<Self>) -> Result<(), Refused> {
+        let renamed = self.look.rename(id, name);
+        cx.notify();
+        renamed
+    }
+
+    fn looked(cx: &mut Context<Self>) {
+        cx.set_global(Drawn);
+        cx.notify();
+    }
+
+    /// The one UI-thread commit for language, overrides and source catalogs.
+    fn commit(&mut self, cx: &mut Context<Self>) {
+        let language = self.prefs.language();
+        cx.set_global(Texts::new(language, self.overrides.as_deref().as_slice(), &self.registry.texts()));
+        gpui_kit::component::set_locale(language.tag);
+        let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
+        set_words(cx, words);
+        tweak_ui::look::set_defaults(cx, fonts(language));
+        cx.set_global(Drawn);
+        // Cached views draw again only when refreshed.
+        cx.refresh_windows();
+        cx.notify();
+    }
+}
+
+fn load_language(dir: &Path, language: Language) -> Option<String> {
+    let source = client::locales::read(dir, language.tag);
+    if let Some(source) = &source {
+        let english = i18n::bundled("en").unwrap_or_default();
+        for problem in i18n::coverage(&english, source).problems.iter().take(5) {
+            log::warn!("{}.ftl: {problem}", language.tag);
+        }
+    }
+    // The language list shows each percent: made here, off the UI thread, not at its first draw.
+    i18n::percent(language.tag);
+    source
+}
+
+/// The language's fallbacks, and its font where the presets' fonts lack its script: a font the user chose still wins.
+fn fonts(language: Language) -> Patch {
+    let mut patch = Patch::new();
+    patch.insert("fallbacks".into(), language.fallbacks.to_vec().into());
+    if let Some(font) = language.fonts.first().filter(|_| language.is_cyrillic() || language.is_cjk()) {
+        patch.insert("font".into(), (*font).into());
+    }
+    patch
 }
 
 #[cfg(test)]
@@ -206,13 +371,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_fields_and_unknown_accents_mean_the_defaults() {
-        let prefs: Prefs = serde_json::from_str(r#"{"accent":"PINK","lead":"number"}"#).unwrap();
-        assert!(prefs.accent() == ACCENTS[0].1 && prefs.lead == Lead::Number && prefs.panels == Panels::Top);
-        let mut cyan: Prefs = serde_json::from_str(r#"{"accent":"CYAN"}"#).unwrap();
-        assert!(cyan.accent() == ACCENTS[2].1 && cyan.lead == Lead::Thumbnail);
-        cyan.set_accent(ACCENTS[1].1);
-        assert_eq!(cyan.accent, "AMBER");
+    fn missing_fields_mean_the_defaults_and_a_moved_accent_is_no_longer_written() {
+        let mut prefs: Prefs = serde_json::from_str(r#"{"accent":"CYAN","lead":"number"}"#).unwrap();
+        assert!(prefs.accent == "CYAN" && prefs.lead == Lead::Number && prefs.panels == Panels::Top);
+        assert!(serde_json::to_string(&prefs).unwrap().contains("CYAN"), "kept until the theme holds it");
+        prefs.accent.clear();
+        assert!(!serde_json::to_string(&prefs).unwrap().contains("accent"));
     }
 
     #[test]
@@ -249,5 +413,18 @@ mod tests {
     fn the_array_an_older_build_saved_as_sounds_is_ignored() {
         let prefs: Prefs = serde_json::from_str(r#"{"sounds":["toggle"]}"#).unwrap();
         assert!(prefs.cues.plays(Cue::Button));
+    }
+
+    #[test]
+    fn load_language_picks_only_the_active_shipped_override() {
+        let dir = std::env::temp_dir().join(format!("impulse-settings-locale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("fr.ftl"), "off = Arrêt\n").unwrap();
+
+        assert_eq!(load_language(&dir, Language::find("fr").unwrap()).as_deref(), Some("off = Arrêt\n"));
+        assert!(load_language(&dir, Language::find("de").unwrap()).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

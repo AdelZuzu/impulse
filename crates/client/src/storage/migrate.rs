@@ -3,18 +3,18 @@
 
 use std::{fs, path::Path};
 
-use model::SourceId;
+use model::{Ref, SourceId};
 use serde_json::{Map, Value};
 
-use super::{Paths, VERSION, maps_of};
+use super::{Paths, maps_of};
 
 type Object = Map<String, Value>;
 
 /// `source` wrote every v1 file: there was no other.
 pub fn migrate(paths: &Paths, source: &SourceId) {
-    let prefix = format!("{}:", source.as_str());
     // A key qualified already came from a v2 file an older build wrote back.
-    let qualify = |key: &str| if key.starts_with(&prefix) { key.to_owned() } else { format!("{prefix}{key}") };
+    let qualify =
+        |key: &str| Ref::parse(key).filter(|parsed| parsed.source() == source).unwrap_or_else(|| Ref::new(source, key)).to_string();
     let qualified = |keys: Object| -> Object { keys.into_iter().map(|(key, value)| (qualify(&key), value)).collect() };
     one(&paths.games(), |v1| {
         let (mut games, mut trainers) = (Object::new(), Object::new());
@@ -65,10 +65,7 @@ fn one(file: &Path, change: impl FnOnce(Object) -> Object) {
         log::warn!("{} not migrated, no copy: {e:#}", file.display());
         return;
     }
-    let mut v2 = change(v1);
-    v2.insert("version".into(), VERSION.into());
-    let written = serde_json::to_vec_pretty(&v2).map_err(anyhow::Error::from).and_then(|json| disk::replace(file, &json));
-    match written {
+    match disk::write_versioned(file, change(v1)) {
         Ok(()) => log::info!("{} migrated", file.display()),
         Err(e) => log::warn!("{} not migrated: {e:#}", file.display()),
     }

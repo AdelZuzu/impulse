@@ -10,12 +10,10 @@ use super::{
 
 pub const LAUNCHER: &str = "Launcher.exe";
 
-/// The Rockstar Games Launcher's folder, when its launcher is there.
+/// The Rockstar Games Launcher's folder from its registry entry, when its launcher is there.
 pub fn launcher() -> Option<PathBuf> {
-    let registered = registry::value(LOCAL_MACHINE, r"SOFTWARE\Rockstar Games\Launcher", "InstallFolder", View::Wow32).map(PathBuf::from);
-    let programs =
-        ["ProgramW6432", "ProgramFiles"].map(|var| env::var_os(var).map(|dir| PathBuf::from(dir).join(r"Rockstar Games\Launcher")));
-    [registered].into_iter().chain(programs).flatten().find(|dir| dir.join(LAUNCHER).is_file())
+    let dir = PathBuf::from(registry::value(LOCAL_MACHINE, r"SOFTWARE\Rockstar Games\Launcher", "InstallFolder", View::Wow32)?);
+    dir.join(LAUNCHER).is_file().then_some(dir)
 }
 
 pub fn apps() -> Vec<App> {

@@ -1,24 +1,21 @@
 //! A plugin's settings as `ui` controls: a switch, choices, or a field kept on Enter or when it loses the focus.
 
 use gpui_kit::{
-    AnyElement, Context, Entity, Focusable, SharedString, Subscription, Window,
-    component::{
-        h_flex,
-        input::{Input, InputEvent, InputState},
-    },
+    AnyElement, App, Context, Entity, Focusable, SharedString, Subscription, Window,
+    component::input::{InputEvent, InputState},
     prelude::*,
-    px, rgb,
+    px,
 };
 use model::{Installed, SettingKind, SourceId, Value};
+use tweak_ui::widgets::{segmented, switch};
 
-use super::PluginsView;
+use super::{Plugins, PluginsView};
 use crate::{
     settings::row,
     ui::{
+        input::{field as boxed, input},
         key,
         text::text,
-        theme::*,
-        widgets::{choice, input, segmented, switch},
     },
 };
 
@@ -109,8 +106,13 @@ fn printed(value: &Value) -> String {
     }
 }
 
+/// Sets one setting; `'static`, for a control's handler.
+fn commit(plugins: Entity<Plugins>, plugin: SourceId, setting: String, value: Value) -> impl Fn(&mut App) + 'static {
+    move |cx| plugins.update(cx, |plugins, cx| plugins.set_value(plugin.clone(), setting.clone(), value.clone(), cx))
+}
+
 /// The setting rows of an enabled plugin; `next` numbers its controls.
-pub fn rows(view: &PluginsView, plugin: &Installed, next: &mut usize, cx: &mut Context<PluginsView>) -> Vec<AnyElement> {
+pub fn rows(view: &PluginsView, plugin: &Installed, next: &mut usize, cx: &Context<PluginsView>) -> Vec<AnyElement> {
     let mut id = || {
         *next += 1;
         ("plugin-control", *next)
@@ -121,36 +123,22 @@ pub fn rows(view: &PluginsView, plugin: &Installed, next: &mut usize, cx: &mut C
         .zip(&plugin.values)
         .map(|(setting, value)| {
             let hint = setting.hint.as_ref().map_or_else(SharedString::default, |hint| text(cx, hint));
-            let row = row(text(cx, &setting.label), hint, 56.).border_b_0();
-            let set = |value: Value| {
-                let (plugin, setting) = (plugin.id.clone(), setting.id.clone());
-                cx.listener(move |view: &mut PluginsView, _, _, cx| {
-                    let (plugin, setting, value) = (plugin.clone(), setting.clone(), value.clone());
-                    view.plugins.update(cx, |plugins, cx| plugins.set_value(plugin, setting, value, cx));
-                })
-            };
+            let name = text(cx, &setting.label);
+            let row = row(name.clone(), hint, cx).border_b_0();
+            let set = |value: Value| commit(view.plugins.clone(), plugin.id.clone(), setting.id.clone(), value);
             match (&setting.kind, value) {
                 (SettingKind::Switch, Value::Switch(on)) => {
-                    row.child(switch(id(), *on, cx).on_click(set(Value::Switch(!on)))).into_any_element()
+                    let set = set(Value::Switch(!on));
+                    row.child(switch(id(), name, *on, cx).on_press(move |_, _, cx| set(cx))).into_any_element()
                 }
-                (SettingKind::Choice { options }, Value::Text(current)) => row
-                    .child(segmented().h(px(26.)).children(options.iter().map(|(option, label)| {
-                        choice(id(), text(cx, label), option == current, cx).on_click(set(Value::Text(option.clone())))
-                    })))
-                    .into_any_element(),
+                (SettingKind::Choice { options }, Value::Text(current)) => {
+                    let labels: Vec<SharedString> = options.iter().map(|(_, label)| text(cx, label)).collect();
+                    let sets: Vec<_> = options.iter().map(|(option, _)| set(Value::Text(option.clone()))).collect();
+                    let at = options.iter().position(|(option, _)| option == current).unwrap_or_default();
+                    row.child(segmented(id(), name, labels, at, move |at, _, cx| sets[at](cx))).into_any_element()
+                }
                 _ => match view.fields.get(&plugin.id, &setting.id) {
-                    Some(state) => row
-                        .child(
-                            h_flex()
-                                .w(px(200.))
-                                .h(px(32.))
-                                .px(px(10.))
-                                .border_1()
-                                .border_color(line(0.14))
-                                .bg(rgb(SUNKEN))
-                                .child(Input::new(state).appearance(false).px_0().font_family(MONO).text_size(px(TYPE_FIELD))),
-                        )
-                        .into_any_element(),
+                    Some(state) => row.child(boxed(state, name, cx).w(px(200.))).into_any_element(),
                     None => row.into_any_element(),
                 },
             }

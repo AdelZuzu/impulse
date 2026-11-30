@@ -22,7 +22,7 @@ export const GameActions = ({ game, run, online, size }: GameActionsProps) => {
             <IconButton
                 size={size}
                 active={game.favorite}
-                label={game.favorite ? t('game-unfavorite') : t('game-favorite')}
+                label={game.favorite ? t('panel-game-unfavorite') : t('panel-game-favorite')}
                 icon={game.favorite ? 'star-filled' : 'star'}
                 onClick={() => send({ type: 'favorite', game: game.game })}
             />
@@ -31,7 +31,7 @@ export const GameActions = ({ game, run, online, size }: GameActionsProps) => {
                     size={size}
                     danger
                     disabled={!online}
-                    label={t('game-stop')}
+                    label={t('panel-game-stop')}
                     icon="stop"
                     onClick={() => send({ type: 'stop', game: game.game })}
                 />
@@ -40,7 +40,7 @@ export const GameActions = ({ game, run, online, size }: GameActionsProps) => {
                     size={size}
                     accent
                     disabled={!online || !game.startable}
-                    label={t('game-start')}
+                    label={t('panel-game-start')}
                     icon="play"
                     onClick={() => send({ type: 'start', game: game.game })}
                 />

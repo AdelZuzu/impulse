@@ -15,7 +15,7 @@ use client::{
     storage::{Paths, Stored},
 };
 use futures::{FutureExt, StreamExt, future::BoxFuture};
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Task};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Task, component::Theme};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
@@ -23,6 +23,7 @@ use crate::{
     run::{RunEvent, Runs},
     settings::{Prefs, Settings},
     trainer::{TrainerEvent, Trainers},
+    ui::text::Texts,
 };
 pub use view::RemoteView;
 use views::{Dirty, Shown};
@@ -38,7 +39,6 @@ pub type Serve = fn(ServerSide) -> io::Result<(SocketAddr, BoxFuture<'static, ()
 
 pub struct Remote {
     serve: Serve,
-    settings: Entity<Settings>,
     library: Entity<Library>,
     trainers: Entity<Trainers>,
     runs: Entity<Runs>,
@@ -76,15 +76,14 @@ impl Remote {
         paths: &Paths,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&settings, |remote, settings, cx| {
-            match (serves(settings.read(cx).prefs()), matches!(remote.state, State::Off)) {
-                (true, true) => remote.start(cx),
-                (false, false) => remote.stop(cx),
-                // The language words the views too.
-                _ => remote.touch(Dirty::ALL, cx),
-            }
+        cx.observe(&settings, |remote, settings, cx| match (serves(settings.read(cx).prefs()), matches!(remote.state, State::Off)) {
+            (true, true) => remote.start(cx),
+            (false, false) => remote.stop(cx),
+            _ => remote.touch(Dirty::HELLO, cx),
         })
         .detach();
+        // A language, an override or a source's catalogs: the views' words and the panel's captions follow.
+        cx.observe_global::<Texts>(|remote, cx| remote.touch(Dirty::ALL, cx)).detach();
         cx.observe(&library, |remote, _, cx| remote.touch(Dirty::LIBRARY | Dirty::TRAINER, cx)).detach();
         cx.subscribe(&trainers, |remote, _, event: &TrainerEvent, cx| {
             let open = |game| remote.library.read(cx).open_id() == Some(game);
@@ -97,6 +96,8 @@ impl Remote {
             remote.touch(dirty, cx);
         })
         .detach();
+        // An `auto` accent follows the stage's media once it loads, with no settings change.
+        cx.observe_global::<Theme>(|remote, cx| remote.touch(Dirty::HELLO, cx)).detach();
         // Not `observe`: the run clock notifies every second.
         cx.subscribe(&runs, |remote, _, event: &RunEvent, cx| {
             if !matches!(event, RunEvent::Pressed(_)) {
@@ -107,7 +108,6 @@ impl Remote {
         let on = serves(settings.read(cx).prefs());
         let mut remote = Self {
             serve,
-            settings,
             library,
             trainers,
             runs,
@@ -153,8 +153,14 @@ impl Remote {
                     while let Some(ask) = asks.next().await {
                         let mut burst = vec![ask];
                         burst.extend(iter::from_fn(|| asks.next().now_or_never().flatten()));
+                        // Filter revoked devices before coalescing so an unpaired Set cannot hide a paired one.
+                        let kept = remote.read_with(cx, |remote, _| {
+                            burst.retain(|ask| !matches!(ask, Ask::Command { device, .. } if !remote.devices.has(*device)));
+                            coalesce(burst)
+                        });
+                        let Ok(kept) = kept else { return };
                         // One update each: the views a command changes go out before the next is checked.
-                        for ask in coalesce(burst) {
+                        for ask in kept {
                             if remote.update(cx, |remote, cx| remote.answer(ask, cx)).is_err() {
                                 return;
                             }

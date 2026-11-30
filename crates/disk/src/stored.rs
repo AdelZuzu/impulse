@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// What `Stored` writes into an object; an object without it is not this build's.
 pub const VERSION: u64 = 2;
@@ -36,13 +36,14 @@ impl<T: Serialize + DeserializeOwned + Default> Stored<T> {
                         (T::default(), false)
                     }
                 },
-                Err(_) => {
-                    let aside = file.with_extension("damaged.json");
-                    if let Err(e) = fs::rename(&file, &aside) {
+                // Saved only once moved: a failed move must not lose the damaged copy.
+                Err(_) => match fs::rename(&file, file.with_extension("damaged.json")) {
+                    Ok(()) => (T::default(), true),
+                    Err(e) => {
                         log::warn!("{} not moved aside: {e}", file.display());
+                        (T::default(), false)
                     }
-                    (T::default(), true)
-                }
+                },
             },
             Err(e) if e.kind() == io::ErrorKind::NotFound => (T::default(), true),
             Err(e) => {
@@ -91,12 +92,22 @@ impl<T: Serialize + DeserializeOwned + Default> Stored<T> {
     }
 
     fn save(&self, value: &T) -> Result<()> {
-        let mut json = serde_json::to_value(value)?;
-        if let Value::Object(object) = &mut json {
-            object.insert("version".into(), VERSION.into());
+        match serde_json::to_value(value)? {
+            Value::Object(object) => write_versioned(&self.file, object),
+            other => keep(&self.file, &other),
         }
-        keep(&self.file, &json)
     }
+}
+
+/// Stamps `object` with `VERSION` and saves it via `replace`.
+pub fn write_versioned(file: &Path, mut object: Map<String, Value>) -> Result<()> {
+    object.insert("version".into(), VERSION.into());
+    keep(file, &object)
+}
+
+/// Writes `value` as compact JSON via `replace`.
+pub fn write_json<T: Serialize>(file: &Path, value: &T) -> Result<()> {
+    crate::replace(file, &serde_json::to_vec(value)?)
 }
 
 /// A list has no version; an object must carry this one.

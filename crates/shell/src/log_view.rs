@@ -7,8 +7,8 @@ use std::{
 
 use futures::StreamExt;
 use gpui_kit::{
-    App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, FontWeight, IntoElement, KeyBinding, Modifiers, Render, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window, actions,
+    App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Hsla, IntoElement, KeyBinding, Modifiers, Render, SharedString,
+    Subscription, Task, Toggled, UniformListScrollHandle, Window, actions,
     base::SelectableText,
     component::{
         h_flex,
@@ -18,20 +18,26 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, rgb, uniform_list,
+    px, uniform_list,
+};
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{
+        Edge, Press, Size, Variant, WithTip, bar, button, icon, icon_button, list_row, pressable, styled, text, text_field, tip, toggle,
+    },
 };
 
 use super::{
     about::Link,
     ui::{
         assets::Icon,
+        flash::flash,
+        input::{input, slash},
         key,
         text::{Texts, t, tf},
-        theme::*,
-        widgets::{button, filter, flash, flash_button, icon_button, input, mono, square, tip, tracked},
     },
 };
-use i18n::{Arg, Key, Language};
+use i18n::{Arg, Key};
 use journal::{Level, Record};
 
 actions!(log_view, [CopyRows, SelectAllRows, CloseLog]);
@@ -57,7 +63,8 @@ pub struct LogView {
     all: VecDeque<Arc<Record>>,
     next_seq: u64,
     counts: [usize; LEVELS.len()],
-    shown: [bool; LEVELS.len()],
+    // The levels the user picked; none picked shows every level.
+    picked: [bool; LEVELS.len()],
     query: String,
     rows: Vec<Arc<Record>>,
     selected: BTreeSet<u64>,
@@ -66,8 +73,8 @@ pub struct LogView {
     follow: bool,
     // Runs while the copy button shows its confirmation.
     copied: Option<Task<()>>,
-    // The COPY n caption of the last count and language.
-    copy_label: Option<(usize, Language, SharedString)>,
+    // The COPY n caption of the last count and texts revision.
+    copy_label: Option<(usize, u64, SharedString)>,
     filter: Entity<InputState>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
@@ -82,12 +89,13 @@ fn slot(level: Level) -> usize {
     LEVELS.iter().position(|l| *l == level).unwrap_or(LEVELS.len() - 1)
 }
 
-fn look(level: Level) -> (Key, u32) {
+fn look(level: Level, cx: &App) -> (Key, Hsla, Hsla) {
+    let c = &tokens(cx).color;
     match level {
-        Level::Error => (key::LOG_ERROR, DANGER),
-        Level::Warn => (key::LOG_WARN, WARN),
-        Level::Info => (key::LOG_INFO, MUTED),
-        _ => (key::LOG_DEBUG, GHOST),
+        Level::Error => (key::LOG_ERROR, c.danger.base, c.danger.ink),
+        Level::Warn => (key::LOG_WARN, c.warning.base, c.warning.ink),
+        Level::Info => (key::LOG_INFO, c.text_3, c.text_3),
+        _ => (key::LOG_DEBUG, c.text_4, c.text_4),
     }
 }
 
@@ -113,7 +121,7 @@ impl LogView {
             all: VecDeque::new(),
             next_seq: 0,
             counts: [0; LEVELS.len()],
-            shown: [true; LEVELS.len()],
+            picked: [false; LEVELS.len()],
             query: String::new(),
             rows: Vec::new(),
             selected: BTreeSet::new(),
@@ -184,7 +192,7 @@ impl LogView {
     }
 
     fn passes(&self, record: &Record) -> bool {
-        self.shown[slot(record.level)]
+        (!self.picked.contains(&true) || self.picked[slot(record.level)])
             && (self.query.is_empty()
                 || record.message.to_lowercase().contains(&self.query)
                 || record.source.to_lowercase().contains(&self.query))
@@ -251,140 +259,133 @@ impl LogView {
         if count == 0 {
             return t(cx, key::LOG_COPY_ALL);
         }
-        let language = cx.global::<Texts>().language();
+        let revision = cx.global::<Texts>().revision();
         match &self.copy_label {
-            Some((n, lang, text)) if *n == count && *lang == language => text.clone(),
+            Some((n, rev, text)) if *n == count && *rev == revision => text.clone(),
             _ => {
                 let text = tf(cx, key::LOG_COPY, &[("count", Arg::Num(count as f64))]);
-                self.copy_label = Some((count, language, text.clone()));
+                self.copy_label = Some((count, revision, text.clone()));
                 text
             }
         }
     }
 
-    fn toolbar(&self, copy: &str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn toolbar(&self, copy: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let chips = LEVELS.into_iter().enumerate().map(|(slot, level)| {
-            let (label, color) = look(level);
+            let (label, mark, _) = look(level, cx);
             let label = t(cx, label);
-            h_flex()
-                .id(("log-level", slot))
-                .h(px(26.))
-                .px(px(8.))
-                .gap(px(6.))
-                .border_1()
-                .border_color(line(0.16))
-                .cursor_pointer()
-                .when(!self.shown[slot], |chip| chip.opacity(0.4))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.shown[slot] = !view.shown[slot];
+            let on = self.picked[slot];
+            // As the kit's `toggle` looks, with the level's mark before its name.
+            let (variant, role) = if on { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+            pressable(("log-level", slot), label.clone(), variant, role, Size::Sm, cx)
+                .px(tk.u(2.))
+                .gap(tk.u(1.5))
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .on_press(cx.listener(move |view, _, _, cx| {
+                    view.picked[slot] = !on;
                     view.refilter(cx);
                 }))
-                .child(square(7., rgb(color)))
-                .child(mono(label, TYPE_CAPTION).font_weight(FontWeight::BOLD))
-                .child(mono(self.counts[slot].to_string(), TYPE_CAPTION).text_color(rgb(FAINT)))
+                .child(div().size(px(7.)).flex_none().bg(mark))
+                .child(text(Text::Tag, label, cx))
+                .child(text(Text::Tag, self.counts[slot].to_string(), cx).text_color(tk.color.text_4))
         });
+        let flashed = self.copied.is_some();
+        let (copy_label, copy_variant, copy_role) =
+            if flashed { (t(cx, key::LOG_COPIED), Variant::Outline, Role::Accent) } else { (copy, Variant::Outline, Role::Neutral) };
+        let field_h = tk.character.controls[Size::Sm as usize].height;
         h_flex()
             .h(px(48.))
             .flex_none()
-            .pl(px(16.))
-            .pr(px(8.))
-            .gap(px(10.))
+            .pl(tk.u(4.))
+            .pr(tk.u(2.))
+            .gap(tk.u(2.5))
             .border_b_1()
-            .border_color(line(0.09))
-            .child(tracked(&t(cx, key::LOG_TITLE), TYPE_BODY, 0.16).font_weight(FontWeight::BOLD))
+            .border_color(tk.color.stroke_1)
+            .child(text(Text::Heading, t(cx, key::LOG_TITLE), cx))
             .children(chips)
-            .child(filter(&self.filter, cx).flex_1().min_w(px(120.)).h(px(28.)).px(px(10.)).border_1().border_color(line(0.1)))
+            .child(text_field(&self.filter, t(cx, key::LOG_FILTER)).flex_1().min_w(px(120.)).h(px(field_h)).leading(slash(cx)))
+            .child(toggle("follow", t(cx, key::LOG_FOLLOW), self.follow, Size::Sm, cx).on_press(cx.listener(|view, _, _, cx| {
+                view.follow = !view.follow;
+                if view.follow {
+                    view.scroll.scroll_to_bottom();
+                }
+                cx.notify();
+            })))
+            .child(button("copy", copy_label, copy_variant, copy_role, Size::Sm, cx).on_press(cx.listener(|view, _, _, cx| view.copy(cx))))
             .child(
-                button(&t(cx, key::LOG_FOLLOW))
-                    .id("follow")
-                    .when(self.follow, |button| button.child(square(7., rgb(accent(cx)))))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.follow = !view.follow;
-                        if view.follow {
-                            view.scroll.scroll_to_bottom();
-                        }
-                        cx.notify();
-                    })),
+                button("clear", t(cx, key::LOG_CLEAR), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                    .on_press(cx.listener(|view, _, _, cx| view.clear(cx))),
             )
-            .child(
-                flash_button(copy, &t(cx, key::LOG_COPIED), self.copied.is_some(), cx)
-                    .id("copy")
-                    .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
-            )
-            .child(button(&t(cx, key::LOG_CLEAR)).id("clear").on_click(cx.listener(|view, _, _, cx| view.clear(cx))))
-            .child(button(&t(cx, key::LOG_FOLDER)).id("folder").on_click(|_, _, cx| {
+            .child(button("folder", t(cx, key::LOG_FOLDER), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(|_, _, cx| {
                 if let Some(dir) = journal::dir() {
                     cx.open_with_system(dir);
                 }
             }))
             .child({
                 // An icon: the toolbar already fills the narrowest window.
-                let text = t(cx, key::ABOUT_BUG);
-                icon_button("report", Icon::Bug, 32., 14.)
-                    .tooltip(move |window, cx| tip(text.clone(), window, cx))
-                    .on_click(|_, _, cx| Link::Bug.open(cx))
+                let label = t(cx, key::ABOUT_BUG);
+                icon_button("report", label.clone(), icon(Icon::Bug.path(), 14., tk.color.text_3), 32., cx)
+                    .on_press(|_, _, cx| Link::Bug.open(cx))
+                    .tip(tip(label))
             })
-            .child(icon_button("log-close", Icon::Close, 32., 12.).on_click(cx.listener(|view, _, _, cx| view.close(cx))))
+            .child(
+                icon_button("log-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 12., tk.color.text_3), 32., cx)
+                    .on_press(cx.listener(|view, _, _, cx| view.close(cx))),
+            )
     }
 
     fn row(&self, record: &Record, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let seq = record.seq;
-        let (label, color) = look(record.level);
+        let (label, mark, ink) = look(record.level, cx);
         let label = t(cx, label);
-        let (text, tint) = match record.level {
-            Level::Error => (TEXT_BRIGHT, Some(alpha(DANGER, 0.07))),
-            Level::Warn => (TEXT, Some(alpha(WARN, 0.05))),
-            Level::Info => (TEXT_2, None),
-            _ => (DIM, None),
+        let (line_color, tint) = match record.level {
+            Level::Error => (tk.color.text_1, Some(tk.color.danger.soft)),
+            Level::Warn => (tk.color.text_2, Some(tk.color.warning.soft)),
+            Level::Info => (tk.color.text_2, None),
+            _ => (tk.color.text_3, None),
         };
-        h_flex()
-            .id(("log-row", seq as usize))
+        let selected = self.selected.contains(&seq);
+        list_row(("log-row", seq as usize), selected, cx)
+            .rounded_none()
             .h(px(ROW_HEIGHT))
             .w_full()
-            .px(px(16.))
-            .gap(px(12.))
-            .cursor_pointer()
-            .map(|row| match (self.selected.contains(&seq), tint) {
-                (true, _) => row.bg(rgb(ROW_SELECTED)),
-                (false, Some(tint)) => row.bg(tint),
-                (false, None) => row.hover(|style| style.bg(rgb(ROW_HOVER))),
-            })
+            .px(tk.u(4.))
+            .gap(tk.u(3.))
+            .when_some(tint.filter(|_| !selected), |row, tint| row.no_hover().bg(tint))
             .on_click(cx.listener(move |view, event: &gpui_kit::ClickEvent, window, cx| {
                 view.click(seq, event.modifiers(), window, cx);
             }))
-            .child(mono(record.time.format("%H:%M:%S%.3f").to_string(), TYPE_SMALL).w(px(92.)).flex_none().text_color(rgb(FAINT)))
+            .child(text(Text::Code, record.time.format("%H:%M:%S%.3f").to_string(), cx).w(px(92.)).flex_none().text_color(tk.color.text_4))
             .child(
                 h_flex()
                     .w(px(58.))
                     .flex_none()
-                    .gap(px(6.))
-                    .child(square(7., rgb(color)))
-                    .child(mono(label, TYPE_CAPTION).font_weight(FontWeight::BOLD).text_color(rgb(color))),
+                    .gap(tk.u(1.5))
+                    .child(div().size(px(7.)).flex_none().bg(mark))
+                    .child(text(Text::Tag, label, cx).text_color(ink)),
             )
-            .child(mono(record.source.clone(), TYPE_SMALL).w(px(150.)).flex_none().truncate().text_color(rgb(DIM)))
-            .child(mono(record.message.clone(), TYPE_SMALL).flex_1().min_w_0().truncate().text_color(rgb(text)))
+            .child(text(Text::Code, record.source.clone(), cx).w(px(150.)).flex_none().truncate().text_color(tk.color.text_3))
+            .child(text(Text::Code, record.message.clone(), cx).flex_1().min_w_0().truncate().text_color(line_color))
     }
 
     fn detail(&self, cx: &App) -> impl IntoElement {
+        let tk = tokens(cx);
         let record = self.anchor.and_then(|seq| self.all.iter().find(|record| record.seq == seq));
-        div()
+        styled(bar(Edge::Top, cx), Text::Code, tk)
             .id("log-detail")
             .h(px(92.))
             .flex_none()
-            .px(px(16.))
-            .py(px(10.))
-            .border_t_1()
-            .border_color(line(0.09))
-            .bg(rgb(PANEL))
-            .font_family(MONO)
-            .text_size(px(TYPE_SMALL))
+            .px(tk.u(4.))
+            .py(tk.u(2.5))
             .overflow_y_scroll()
             .map(|strip| match record {
                 // Keyed by record, so a selection never carries over to another one.
                 Some(record) => {
-                    strip.text_color(rgb(TEXT)).child(SelectableText::new(("log-detail-text", record.seq as usize), record.line()))
+                    strip.text_color(tk.color.text_1).child(SelectableText::new(("log-detail-text", record.seq as usize), record.line()))
                 }
-                None => strip.text_color(rgb(FAINT)).child(t(cx, key::LOG_DETAIL_EMPTY)),
+                None => strip.text_color(tk.color.text_4).child(t(cx, key::LOG_DETAIL_EMPTY)),
             })
     }
 }
@@ -393,10 +394,11 @@ const ROW_HEIGHT: f32 = 26.;
 
 impl Render for LogView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let copy = self.copy_text(cx);
         v_flex()
             .size_full()
-            .bg(rgb(BG))
+            .bg(tk.stage.base)
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(|view, _: &CopyRows, _, cx| view.copy(cx)))
@@ -405,7 +407,7 @@ impl Render for LogView {
                 cx.notify();
             }))
             .on_action(cx.listener(|view, _: &CloseLog, _, cx| view.close(cx)))
-            .child(self.toolbar(&copy, cx))
+            .child(self.toolbar(copy, cx))
             .child(
                 div()
                     .relative()

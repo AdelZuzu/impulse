@@ -7,10 +7,14 @@ use anyhow::Result;
 use blocking::unblock;
 use client::map::{media, state::UserPin};
 use gpui_kit::{
-    AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, IntoElement, PathPromptOptions, RenderImage, Task, Window,
-    component::h_flex, div, img, prelude::*, px, rgb,
+    AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, IntoElement, PathPromptOptions, RenderImage, Role as Aria, Task,
+    Window, component::h_flex, div, img, prelude::*, px,
 };
 use image::Frame;
+use tweak_ui::{
+    Radius, Role, tokens,
+    widgets::{Press, Size, Variant, button, control, icon, icon_button},
+};
 
 use super::{Card, Playing, lightbox_frame};
 use crate::{
@@ -19,14 +23,7 @@ use crate::{
         board::{Attach, Board},
         picture::{ASPECT, fill, picture},
     },
-    ui::{
-        art,
-        assets::Icon,
-        key,
-        text::t,
-        theme::*,
-        widgets::{button, icon, icon_button},
-    },
+    ui::{art, assets::Icon, key, text::t},
 };
 
 const THUMB: (f32, f32) = (56., 32.);
@@ -128,21 +125,24 @@ impl Card {
     }
 
     pub(super) fn mark_media(&self, mark: &UserPin, cx: &Context<Self>) -> impl IntoElement {
-        let add = button(&t(cx, key::MAP_ADD_MEDIA)).id("mark-add-media").on_click(cx.listener(|card, _, _, cx| card.pick(cx)));
+        let tk = tokens(cx);
+        let add = button("mark-add-media", t(cx, key::MAP_ADD_MEDIA), Variant::Outline, Role::Neutral, Size::Sm, cx)
+            .on_press(cx.listener(|card, _, _, cx| card.pick(cx)));
         let shown = self.shown_item().map(|item| {
             let layer = self.layer(item, !self.lightbox, || item.small.clone().map(|small| fill(img(small), "mark-small")));
-            div()
-                .id("mark-picture")
-                .flex_none()
-                .cursor_pointer()
-                .child(framed(("mark-pictures", mark.created as usize), layer, (WIDTH, WIDTH / ASPECT)))
-                .on_click(cx.listener(|card, _, _, cx| {
-                    card.lightbox = true;
-                    cx.notify();
-                }))
+            let picture = div().id("mark-picture").flex_none().cursor_pointer().child(framed(
+                ("mark-pictures", mark.created as usize),
+                layer,
+                (WIDTH, WIDTH / ASPECT),
+                cx,
+            ));
+            control(picture, Aria::Button, t(cx, key::MAP_MEDIA), cx).on_press(cx.listener(|card, _, _, cx| {
+                card.lightbox = true;
+                cx.notify();
+            }))
         });
         let thumbs = self.kept.items.iter().enumerate().map(|(index, item)| self.thumb(mark, index, item, cx));
-        div().flex().flex_col().gap(px(8.)).children(shown).child(h_flex().flex_wrap().gap(px(6.)).children(thumbs).child(add))
+        div().flex().flex_col().gap(tk.u(2.)).children(shown).child(h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).child(add))
     }
 
     /// The open mark's shown picture full size, or its clip, over the whole map.
@@ -151,7 +151,7 @@ impl Card {
         let item = self.shown_item()?;
         let full = || Some(fill(img(media::path(&self.media_dir, &item.name)), "mark-full"));
         // Its own cache: the full picture goes once the lightbox closes.
-        let shown = framed(("mark-full-pictures", mark.created as usize), self.layer(item, true, full), self.lightbox_size());
+        let shown = framed(("mark-full-pictures", mark.created as usize), self.layer(item, true, full), self.lightbox_size(), cx);
         Some(lightbox_frame(shown, None::<AnyElement>, cx))
     }
 
@@ -167,34 +167,40 @@ impl Card {
     }
 
     fn thumb(&self, mark: &UserPin, index: usize, item: &Item, cx: &Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let (id, name, picked) = (mark.id.clone(), item.name.clone(), self.shown_item().is_some_and(|shown| shown.name == item.name));
         let content = match (&item.small, item.clip) {
-            (_, true) => h_flex().size_full().justify_center().child(icon(Icon::Play, 12., rgb(MUTED))).into_any_element(),
+            (_, true) => h_flex().size_full().justify_center().child(icon(Icon::Play.path(), 12., tk.color.text_3)).into_any_element(),
             (Some(small), _) => fill(img(small.clone()), ("mark-thumb-media", index)),
             (None, _) => div().into_any_element(),
         };
-        let remove = icon_button(("mark-media-drop", index), Icon::Close, 16., 8.).absolute().top_0().right_0().bg(rgb(PANEL));
+        let remove = icon_button(("mark-media-drop", index), t(cx, key::CLOSE), icon(Icon::Close.path(), 8., tk.color.text_3), 16., cx)
+            .absolute()
+            .top_0()
+            .right_0()
+            .bg(tk.color.scrim);
         let dropped = name.clone();
-        let remove = remove.on_click(cx.listener(move |card, _, _, cx| {
+        let remove = remove.on_press(cx.listener(move |card, _, _, cx| {
             cx.stop_propagation();
             card.board.update(cx, |board, cx| board.detach(&id, &dropped, cx));
         }));
-        div()
+        let thumb = div()
             .id(("mark-thumb", index))
             .relative()
             .w(px(THUMB.0))
             .h(px(THUMB.1))
             .overflow_hidden()
             .cursor_pointer()
-            .bg(rgb(SUNKEN))
+            .rounded(tk.radius(Radius::Sm))
+            .bg(tk.color.sunken)
             .border_1()
-            .border_color(if picked { rgb(accent(cx)) } else { line(0.14) })
+            .border_color(if picked { tk.color.accent.base } else { tk.color.stroke_2 })
             .child(content)
-            .child(remove)
-            .on_click(cx.listener(move |card, _, _, cx| {
-                card.mark_shown = Some(name.clone());
-                cx.notify();
-            }))
+            .child(remove);
+        control(thumb, Aria::Button, name.to_string(), cx).on_press(cx.listener(move |card, _, _, cx| {
+            card.mark_shown = Some(name.clone());
+            cx.notify();
+        }))
     }
 
     /// The target is taken before the picker opens: what lands goes to the mark it was asked for.
@@ -212,8 +218,8 @@ impl Card {
 }
 
 /// `layer` cut to `size` over the sunken stand-in; `id` keeps its pictures while drawn.
-fn framed(id: (&'static str, usize), layer: Option<AnyElement>, size: (f32, f32)) -> Div {
-    let under = div().absolute().size_full().bg(rgb(SUNKEN)).into_any_element();
+fn framed(id: (&'static str, usize), layer: Option<AnyElement>, size: (f32, f32), cx: &App) -> Div {
+    let under = div().absolute().size_full().bg(tokens(cx).color.sunken).into_any_element();
     picture(id, under, layer, size)
 }
 

@@ -5,9 +5,9 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail, ensure};
-use ureq::{Agent, RequestBuilder, config::AutoHeaderValue, typestate::WithoutBody};
-use url::Url;
+use anyhow::{Result, anyhow, bail, ensure};
+use ureq::{Agent, RequestBuilder, config::AutoHeaderValue, http::HeaderValue, typestate::WithoutBody};
+use url::{Host, Url};
 
 mod guarded;
 
@@ -17,6 +17,8 @@ pub use guarded::{Refused, guarded};
 static AGENT: LazyLock<Agent> = LazyLock::new(|| {
     Agent::config_builder()
         .http_status_as_error(false)
+        // Redirect hops are checked by hand so HTTPS never downgrades to HTTP.
+        .max_redirects(0)
         .user_agent(USER_AGENT)
         // A server that stalls must not hold a worker, or a run, forever; a slow one that keeps sending is waited for.
         .timeout_resolve(Some(STALL))
@@ -34,7 +36,9 @@ static AGENT: LazyLock<Agent> = LazyLock::new(|| {
 static NAMED: OnceLock<(String, String)> = OnceLock::new();
 
 const USER_AGENT: &str = concat!("Impulse/", env!("CARGO_PKG_VERSION"));
-const MAX_BODY: u64 = 64 << 20;
+/// The most bytes a body may have.
+pub const MAX_BODY: u64 = 64 << 20;
+const MAX_REDIRECTS: usize = 5;
 const STALL: Duration = Duration::from_secs(30);
 
 pub struct Response {
@@ -45,17 +49,17 @@ pub struct Response {
     pub edge: String,
 }
 
-pub(crate) fn etag_of(headers: &ureq::http::HeaderMap) -> Option<String> {
-    headers.get("etag").and_then(|v| v.to_str().ok()).map(|v| v.trim_start_matches("W/").trim_matches('"').to_owned())
+impl Response {
+    fn of(answer: &Answer, body: Vec<u8>) -> Self {
+        let (status, headers) = (answer.status().as_u16(), answer.headers());
+        let etag = headers.get("etag").and_then(|v| v.to_str().ok()).map(|v| v.trim_start_matches("W/").trim_matches('"').to_owned());
+        let named = |name| headers.get(name).and_then(|v| v.to_str().ok()).map(|v| format!("{name} {v}"));
+        let edge = if status < 400 { Vec::new() } else { ["server", "cf-ray", "cf-cache-status"].into_iter().filter_map(named).collect() };
+        Self { status, etag, body, edge: edge.join(", ") }
+    }
 }
 
-pub(crate) fn edge_of(status: u16, headers: &ureq::http::HeaderMap) -> String {
-    if status < 400 {
-        return String::new();
-    }
-    let named = |name| headers.get(name).and_then(|v| v.to_str().ok()).map(|v| format!("{name} {v}"));
-    ["server", "cf-ray", "cf-cache-status"].into_iter().filter_map(named).collect::<Vec<_>>().join(", ")
-}
+type Answer = ureq::http::Response<ureq::Body>;
 
 /// From now on [`get`] and [`range`] of `domain` or a host under it send `agent` as their User-Agent; the first call
 /// holds.
@@ -64,11 +68,10 @@ pub fn name_as(domain: &str, agent: &str) {
 }
 
 /// A GET of `url`, its User-Agent as [`name_as`] gave its host.
-fn ask(url: &str) -> RequestBuilder<WithoutBody> {
-    let request = AGENT.get(url);
-    let host = Url::parse(url).ok().and_then(|url| url.host_str().map(str::to_owned));
-    match (NAMED.get(), host) {
-        (Some((domain, agent)), Some(host)) if under(&host, domain) => request.header("User-Agent", agent),
+fn ask(url: &Url) -> RequestBuilder<WithoutBody> {
+    let request = AGENT.get(url.as_str());
+    match (NAMED.get(), url.host_str()) {
+        (Some((domain, agent)), Some(host)) if under(host, domain) => request.header("User-Agent", agent),
         _ => request,
     }
 }
@@ -77,60 +80,126 @@ fn under(host: &str, domain: &str) -> bool {
     host.strip_suffix(domain).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
 
+/// Follows redirects by hand: `check` judges the first URL and every hop, `call` asks one (`true` for the first).
+fn follow(
+    mut current: Url,
+    check: impl Fn(&Url) -> Result<()>,
+    mut call: impl FnMut(&Url, bool) -> Result<Answer, ureq::Error>,
+) -> Result<(Url, Answer)> {
+    for hop in 0..=MAX_REDIRECTS {
+        check(&current)?;
+        let answer = call(&current, hop == 0).map_err(|e| failed("GET", &current, e))?;
+        let location = answer.headers().get("location").and_then(|v| v.to_str().ok());
+        match redirect_target(&current, answer.status().as_u16(), location)? {
+            Some(next) => current = next,
+            None => return Ok((current, answer)),
+        }
+    }
+    bail!("too many redirects")
+}
+
+fn redirect_target(base: &Url, status: u16, location: Option<&str>) -> Result<Option<Url>> {
+    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return Ok(None);
+    }
+    let Some(location) = location else { return Ok(None) };
+    // Relative locations resolve against the hop that sent them.
+    let next = base.join(location).map_err(|_| anyhow!("redirect to an invalid URL"))?;
+    Ok(Some(next))
+}
+
+/// `error` named by its host alone: a URL's query may hold a private feed's token.
+fn failed(op: &str, url: &Url, error: ureq::Error) -> anyhow::Error {
+    let host = url.host_str().unwrap_or_default();
+    match error {
+        ureq::Error::Other(inner) if inner.is::<Refused>() => {
+            anyhow::Error::new(Refused).context(format!("{op} {host}: no public address"))
+        }
+        ureq::Error::BadUri(_) | ureq::Error::RequireHttpsOnly(_) => anyhow!("{op} {host}: bad URL"),
+        other => anyhow::Error::new(other).context(format!("{op} {host}")),
+    }
+}
+
+fn loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        None => false,
+    }
+}
+
+fn parse(url: &str) -> Result<Url> {
+    Url::parse(url).map_err(|_| anyhow!("not a valid URL"))
+}
+
 /// Blocking GET; `etag` makes it conditional (304 has an empty body).
 pub fn get(url: &str, etag: Option<&str>) -> Result<Response> {
-    let mut request = ask(url);
-    if let Some(tag) = etag {
-        request = request.header("If-None-Match", format!("\"{tag}\""));
-    }
-    answer(url, request)
+    answer(url, etag, false)
 }
 
 /// [`get`] with no header of its own: no User-Agent, Accept or Accept-Encoding.
 pub fn get_bare(url: &str) -> Result<Response> {
-    let none = || AutoHeaderValue::None;
-    answer(url, AGENT.get(url).config().user_agent(none()).accept(none()).accept_encoding(none()).build())
+    answer(url, None, true)
 }
 
-fn answer(url: &str, request: RequestBuilder<WithoutBody>) -> Result<Response> {
-    let mut response = request.call().with_context(|| format!("GET {url}"))?;
-    let etag = etag_of(response.headers());
-    let status = response.status().as_u16();
-    let edge = edge_of(status, response.headers());
+fn answer(url: &str, etag: Option<&str>, bare: bool) -> Result<Response> {
+    let first = parse(url)?;
+    // Plain http only to this machine (a feed under test), and never after https.
+    let plain = first.scheme() == "http";
+    let check = |hop: &Url| match hop.scheme() {
+        "https" => Ok(()),
+        "http" if plain && loopback(hop) => Ok(()),
+        scheme => bail!("{} over {scheme} refused", hop.host_str().unwrap_or_default()),
+    };
+    let if_none_match = etag.and_then(|tag| HeaderValue::from_str(&format!("\"{tag}\"")).ok());
+    let (at, mut answer) = follow(first, check, |hop, first| {
+        let none = || AutoHeaderValue::None;
+        let request = if bare {
+            AGENT.get(hop.as_str()).config().user_agent(none()).accept(none()).accept_encoding(none()).build()
+        } else {
+            ask(hop)
+        };
+        match if_none_match.as_ref().filter(|_| first) {
+            Some(tag) => request.header("If-None-Match", tag).call(),
+            None => request.call(),
+        }
+    })?;
     // An error's body is never used: one past the limit must not hide its status. A 304 sends none, yet may name an
     // encoding (GitHub's does): reading it would fail in the decoder.
-    let body = match status {
+    let body = match answer.status().as_u16() {
         304 | 400.. => Vec::new(),
-        _ => response.body_mut().with_config().limit(MAX_BODY).read_to_vec().with_context(|| format!("read {url}"))?,
+        _ => answer.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(|e| failed("read", &at, e))?,
     };
-    Ok(Response { status, etag, body, edge })
+    Ok(Response::of(&answer, body))
 }
 
 /// Blocking GET of `len` bytes from `from`: a 206 starting there (shorter only at the file's end). A server that
 /// ignores the range is an error, its body unread; another status (a redirect too: none is followed) comes back with
 /// no body.
 pub fn range(url: &str, from: u64, len: u64) -> Result<Response> {
-    ensure!(len > 0 && len <= MAX_BODY, "GET {url}: a range of {len} bytes");
-    let last = from.checked_add(len - 1).with_context(|| format!("GET {url}: a range past the end"))?;
+    let url = parse(url)?;
+    let host = url.host_str().unwrap_or_default();
+    ensure!(url.scheme() == "https" || loopback(&url), "{host} over {} refused", url.scheme());
+    ensure!(len > 0 && len <= MAX_BODY, "GET {host}: a range of {len} bytes");
+    let last = from.checked_add(len - 1).ok_or_else(|| anyhow!("GET {host}: a range past the end"))?;
     // Offsets count the stored bytes: an encoded answer would shift them.
-    let request = ask(url).config().max_redirects(0).build();
-    let request = request.header("Range", format!("bytes={from}-{last}")).header("Accept-Encoding", "identity");
-    let mut response = request.call().with_context(|| format!("GET {url}"))?;
-    let (status, headers) = (response.status().as_u16(), response.headers());
-    let (etag, edge) = (etag_of(headers), edge_of(status, headers));
+    let request = ask(&url).header("Range", format!("bytes={from}-{last}")).header("Accept-Encoding", "identity");
+    let mut answer = request.call().map_err(|e| failed("GET", &url, e))?;
+    let status = answer.status().as_u16();
     if status != 206 {
-        ensure!(status >= 300, "GET {url}: the server ignores ranges");
-        return Ok(Response { status, etag, body: Vec::new(), edge });
+        ensure!(status >= 300, "GET {host}: the server ignores ranges");
+        return Ok(Response::of(&answer, Vec::new()));
     }
-    let span = headers.get("content-range").and_then(|v| v.to_str().ok()).and_then(content_range);
+    let span = answer.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(content_range);
     // All that was asked, or less only up to the file's end.
     let whole = |&(first, end, size): &(u64, u64, Option<u64>)| {
         first == from && first <= end && (end == last || end < last && size == Some(end + 1))
     };
-    let Some((first, end, _)) = span.filter(whole) else { bail!("GET {url}: a range other than {from}-{last}") };
-    let body = response.body_mut().with_config().limit(len).read_to_vec().with_context(|| format!("read {url}"))?;
-    ensure!(body.len() as u64 == end - first + 1, "GET {url}: {} bytes of {from}-{end}", body.len());
-    Ok(Response { status, etag, body, edge })
+    let Some((first, end, _)) = span.filter(whole) else { bail!("GET {host}: a range other than {from}-{last}") };
+    let body = answer.body_mut().with_config().limit(len).read_to_vec().map_err(|e| failed("read", &url, e))?;
+    ensure!(body.len() as u64 == end - first + 1, "GET {host}: {} bytes of {from}-{end}", body.len());
+    Ok(Response::of(&answer, body))
 }
 
 /// `bytes <first>-<last>/<size>`, the size past `last`; `None` when the server does not know it (`*`).
@@ -155,6 +224,8 @@ mod tests {
 
     use super::*;
 
+    const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
     /// GitHub answers a conditional request with a 304 that names an encoding and sends no body.
     #[test]
     fn a_not_modified_answer_that_names_an_encoding_has_no_body() {
@@ -165,8 +236,20 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_etag_asks_unconditionally_and_errors_name_the_host_alone() {
+        let (url, server) = serve(OK);
+        let response = get(&url, Some("bad\ntag")).unwrap();
+        server.join().unwrap();
+        assert_eq!((response.status, response.body.as_slice()), (200, b"ok".as_slice()));
+        let addr = url.trim_start_matches("http://").trim_end_matches("/file");
+        let err = get(&format!("https://user:secret@{addr}/feed?token=SECRET"), None).err().unwrap();
+        let msg = format!("{err:#}");
+        assert!(!msg.contains("secret") && !msg.contains("SECRET") && !msg.contains("user"), "{msg}");
+        assert!(get("http://example.com/feed", None).is_err());
+    }
+
+    #[test]
     fn a_named_domain_is_asked_as_its_agent_and_a_bare_get_as_none() {
-        const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
         name_as("127.0.0.1", "Named/1");
         let (url, server) = serve(OK);
         get(&url, None).unwrap();

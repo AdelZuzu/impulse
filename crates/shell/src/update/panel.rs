@@ -4,9 +4,12 @@ use gpui_kit::{
     App, Context, Entity, IntoElement, Render, SharedString, Window,
     component::{h_flex, v_flex},
     prelude::*,
-    px, rgb,
 };
 use i18n::Arg;
+use tweak_ui::{
+    Role, tokens,
+    widgets::{Press, Size, Variant, button, segmented, switch},
+};
 use updater::{Channel, Version};
 
 use super::{Mode, Status, Updates};
@@ -17,8 +20,6 @@ use crate::{
         assets::Icon,
         key,
         text::{t, tf},
-        theme::*,
-        widgets::{button, choice, segmented, switch},
     },
 };
 
@@ -33,10 +34,6 @@ impl UpdatePanel {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         Self { updates, settings }
     }
-
-    fn set_channel(&self, channel: Channel, cx: &mut Context<Self>) {
-        self.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.update_channel = channel, cx));
-    }
 }
 
 impl Render for UpdatePanel {
@@ -45,37 +42,40 @@ impl Render for UpdatePanel {
         let (status, current, can_restart) = (updates.status(), updates.version().clone(), updates.can_restart(cx));
         let prefs = self.settings.read(cx).prefs();
         let (channel, auto) = (prefs.update_channel, !prefs.no_update_check);
-        let accent = rgb(accent(cx));
-        let check = button(&t(cx, key::UPDATE_CHECK))
-            .id("update-check")
-            .when(status == Status::Checking, |check| check.opacity(0.4))
-            .on_click(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.check(cx))));
-        let changelog = button(&t(cx, key::UPDATE_OPEN))
-            .id("update-changelog")
-            .on_click(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.present(Mode::Changelog, cx))));
-        let restart = button(&t(cx, key::UPDATE_RESTART))
-            .id("update-restart")
-            .border_color(accent)
-            .text_color(accent)
-            .on_click(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.restart(cx))));
+        let tk = tokens(cx);
+        let check = button("update-check", t(cx, key::UPDATE_CHECK), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press_unless(
+            status == Status::Checking,
+            cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.check(cx))),
+        );
+        let changelog = button("update-changelog", t(cx, key::UPDATE_OPEN), Variant::Outline, Role::Neutral, Size::Sm, cx)
+            .on_press(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.present(Mode::Changelog, cx))));
+        let restart = button("update-restart", t(cx, key::UPDATE_RESTART), Variant::Outline, Role::Accent, Size::Sm, cx)
+            .on_press(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.restart(cx))));
         let ready = matches!(status, Status::Ready(_));
-        let buttons = h_flex().gap(px(8.)).when(ready && can_restart, |buttons| buttons.child(restart)).child(check);
+        let buttons = h_flex().gap(tk.u(2.)).when(ready && can_restart, |buttons| buttons.child(restart)).child(check);
         let version = stacked_row(cx, Icon::Download, ready, t(cx, key::UPDATE_TITLE), state_text(&status, &current, cx), buttons);
         let changelog = tab_row(cx, Icon::Info, false, t(cx, key::UPDATE_CHANGELOG), t(cx, key::UPDATE_CHANGELOG_HINT)).child(changelog);
-        let stable = choice("update-stable", t(cx, key::UPDATE_CHANNEL_STABLE), channel == Channel::Stable, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.set_channel(Channel::Stable, cx)));
-        let pre = choice("update-pre", t(cx, key::UPDATE_CHANNEL_PRE), channel == Channel::Pre, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.set_channel(Channel::Pre, cx)));
+        let settings = self.settings.clone();
         let channels = stacked_row(
             cx,
             Icon::Layers,
             false,
             t(cx, key::UPDATE_CHANNEL),
             t(cx, key::UPDATE_CHANNEL_HINT),
-            segmented().h(px(26.)).w_auto().self_start().child(stable).child(pre),
+            segmented(
+                "update-channel",
+                t(cx, key::UPDATE_CHANNEL),
+                [t(cx, key::UPDATE_CHANNEL_STABLE), t(cx, key::UPDATE_CHANNEL_PRE)],
+                usize::from(channel == Channel::Pre),
+                move |at, _, cx| {
+                    let next = if at == 0 { Channel::Stable } else { Channel::Pre };
+                    settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.update_channel = next, cx));
+                },
+            )
+            .self_start(),
         );
         let automatic = tab_row(cx, Icon::Clock, false, t(cx, key::UPDATE_AUTO), t(cx, key::UPDATE_AUTO_HINT)).child(
-            switch("update-auto", auto, cx).on_click(cx.listener(move |view, _, _, cx| {
+            switch("update-auto", t(cx, key::UPDATE_AUTO), auto, cx).on_press(cx.listener(move |view, _, _, cx| {
                 view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.no_update_check = auto, cx));
             })),
         );

@@ -1,61 +1,31 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    env, fmt, fs,
+    env, fs,
+    io::Write,
     panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
-    process,
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    rc::Rc,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use model::{Chord, Failure, FailureKind};
-use rusty_leveldb::{DB, Options};
+use model::Chord;
+use rusty_leveldb::{DB, MemEnv, Options, env::Env};
 use serde::Deserialize;
 use serde_json::Value;
-
-use crate::texts::{NOT_INSTALLED, SIGNED_OUT, text};
 
 // Chromium layout: `_<origin>\0` + script key; both keys and values carry an encoding byte.
 const KEY: &[u8] = b"_file://\x00\x01infinity:globalStore";
 // Wand 12.x keeps its Electron profile in `wemod`; `Wand` is a stale profile from an older build.
 const PROFILES: [&str; 2] = ["wemod", "Wand"];
 
-pub struct WandToken {
-    access_token: String,
-}
-
-impl WandToken {
-    pub(crate) fn expose(&self) -> &str {
-        &self.access_token
-    }
-}
-
-impl fmt::Debug for WandToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("WandToken(<redacted>)")
-    }
-}
-
 /// A cheat's hotkey slots the user changed in Wand: VKs, or `None` for unbound.
 pub type Slots = BTreeMap<usize, Option<Vec<u16>>>;
 /// By game id, then cheat id.
 pub type Custom = HashMap<String, HashMap<String, Slots>>;
 
-/// Reads Wand's access token from a copy of its localStorage leveldb (blocking).
-pub fn read() -> Result<WandToken> {
-    let found: Vec<_> = stores()?.iter().filter_map(token).collect();
-    if found.is_empty() && !profiles().iter().any(|dir| dir.is_dir()) {
-        let missing = Failure::new(FailureKind::SignedOut).saying(text(NOT_INSTALLED));
-        return Err(anyhow!("Wand has no profile on this PC").context(missing));
-    }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-    newest(found, now)
-}
-
 /// The hotkeys the user changed in Wand, from the profile with the newest session (blocking).
 pub fn hotkeys() -> Result<Custom> {
-    let stores = stores()?;
+    let stores = global_stores()?;
     let expiry = |store: &Value| store["token"]["expiresAt"].as_f64().unwrap_or(f64::MIN);
     stores.iter().max_by(|a, b| expiry(a).total_cmp(&expiry(b))).map_or(Ok(Custom::new()), custom)
 }
@@ -71,13 +41,17 @@ pub fn customize(cheats: &mut [model::Cheat], custom: &HashMap<String, Slots>) {
     }
 }
 
+pub(crate) fn has_profile() -> bool {
+    profiles().iter().any(|dir| dir.is_dir())
+}
+
 fn profiles() -> Vec<PathBuf> {
     let root = env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
     PROFILES.iter().map(|profile| root.join(profile).join(r"Local Storage\leveldb")).collect()
 }
 
 /// Each profile's store; a profile's error only when none could be read.
-fn stores() -> Result<Vec<Value>> {
+pub(crate) fn global_stores() -> Result<Vec<Value>> {
     env::var_os("APPDATA").context("APPDATA is not set")?;
     let mut found = Vec::new();
     let mut failed = None;
@@ -94,48 +68,30 @@ fn stores() -> Result<Vec<Value>> {
     }
 }
 
-fn signed_out() -> Failure {
-    Failure::new(FailureKind::SignedOut).saying(text(SIGNED_OUT))
-}
-
-fn newest(found: Vec<(f64, String)>, now: f64) -> Result<WandToken> {
-    let (expires_at, access_token) =
-        found.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).context("Wand session not found").context(signed_out())?;
-    if expires_at <= now {
-        return Err(anyhow!("Wand session expired").context(signed_out()));
-    }
-    Ok(WandToken { access_token })
-}
-
+// Staged into MemEnv instead of temp_dir so live LevelDB files (including credentials) never hit disk a second time.
 fn read_profile(src: &Path) -> Result<Option<Value>> {
     if !src.is_dir() {
         return Ok(None);
     }
-    // One folder per read: the sign-in and the hotkeys may read at once.
-    static READS: AtomicU64 = AtomicU64::new(0);
-    let read = READS.fetch_add(1, Ordering::Relaxed);
-    let dst = env::temp_dir().join(format!("impulse-wand-{}-{read}", process::id()));
-    let _ = fs::remove_dir_all(&dst);
-    let result = copy_dir(src, &dst).and_then(|()| read_db(&dst));
-    let _ = fs::remove_dir_all(&dst);
-    result
-}
-
-// The live dir is never opened: Wand holds LOCK, and opening would write to it.
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).context("create temp dir")?;
+    let env = MemEnv::new();
+    let db = Path::new("db");
     for entry in fs::read_dir(src).context("list Wand store")? {
         let name = entry.context("list Wand store")?.file_name();
         // Files can vanish mid-copy (leveldb compaction) or be locked; the probe skipped them too.
-        if name != "LOCK" {
-            let _ = fs::copy(src.join(&name), dst.join(&name));
+        if name == "LOCK" {
+            continue;
         }
+        let Ok(bytes) = fs::read(src.join(&name)) else {
+            continue;
+        };
+        let mut file = env.open_writable_file(&db.join(&name)).context("stage Wand store in memory")?;
+        file.write_all(&bytes).context("stage Wand store in memory")?;
     }
-    Ok(())
+    read_db(db, env)
 }
 
-fn read_db(dir: &Path) -> Result<Option<Value>> {
-    let opt = Options { create_if_missing: false, ..Options::default() };
+fn read_db(dir: &Path, env: MemEnv) -> Result<Option<Value>> {
+    let opt = Options { env: Rc::new(Box::new(env)), create_if_missing: false, ..Options::default() };
     // The decoder can panic on a damaged store; that must not end the app.
     panic::catch_unwind(AssertUnwindSafe(|| {
         let mut db = DB::open(dir, opt).context("open Wand store copy")?;
@@ -146,11 +102,6 @@ fn read_db(dir: &Path) -> Result<Option<Value>> {
 
 fn parse(raw: &[u8]) -> Result<Value> {
     serde_json::from_str(&decode(raw)?).map_err(|_| anyhow!("Wand store is not valid JSON"))
-}
-
-fn token(store: &Value) -> Option<(f64, String)> {
-    let token = &store["token"];
-    token["expiresAt"].as_f64().zip(token["accessToken"].as_str()).map(|(at, t)| (at, t.to_owned()))
 }
 
 #[derive(Deserialize)]
@@ -201,10 +152,11 @@ mod tests {
     #[test]
     fn parses_both_encodings() {
         for raw in [utf16(JSON), latin1(JSON)] {
-            assert_eq!(token(&parse(&raw).unwrap()), Some((2000.5, "tok-1".to_owned())));
+            let value = parse(&raw).unwrap();
+            assert_eq!(value["token"]["accessToken"].as_str(), Some("tok-1"));
         }
         assert!(decode(&[7, 1]).is_err());
-        assert_eq!(token(&parse(&latin1(r#"{"token":{}}"#)).unwrap()), None);
+        assert!(parse(&latin1(r#"{"token":{}}"#)).unwrap()["token"]["accessToken"].is_null());
     }
 
     #[test]
@@ -230,22 +182,17 @@ mod tests {
     }
 
     #[test]
-    fn picks_newest_expiry() {
-        let found = vec![(100.0, "old".to_owned()), (300.0, "new".to_owned()), (200.0, "mid".to_owned())];
-        assert_eq!(newest(found, 50.0).unwrap().expose(), "new");
-    }
-
-    #[test]
-    fn rejects_expired_and_missing() {
-        let expired = Failure::from(newest(vec![(100.0, "old".to_owned())], 100.0).unwrap_err());
-        assert_eq!((expired.kind, expired.detail.as_str()), (FailureKind::SignedOut, "SignedOut: Wand session expired"));
-        let missing = Failure::from(newest(vec![], 0.0).unwrap_err());
-        assert_eq!((missing.kind, missing.detail.as_str()), (FailureKind::SignedOut, "SignedOut: Wand session not found"));
-    }
-
-    #[test]
-    fn debug_is_redacted() {
-        let token = WandToken { access_token: "secret-value".to_owned() };
-        assert!(!format!("{token:?}").contains("secret-value"));
+    fn reads_leveldb_through_memory_without_leaving_temp_files() {
+        let dir = env::temp_dir().join(format!("impulse-wand-memtest-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        {
+            let mut db = DB::open(&dir, Options::default()).unwrap();
+            db.put(KEY, &latin1(JSON)).unwrap();
+            db.flush().unwrap();
+        }
+        let value = read_profile(&dir).unwrap().unwrap();
+        assert_eq!(value["token"]["accessToken"].as_str(), Some("tok-1"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

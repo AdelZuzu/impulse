@@ -1,8 +1,12 @@
 //! `picked.json`: the executable the user picked per game, and whether it is used over the launcher's install.
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use launchers::Custom;
+use model::Ref;
 use serde::{Deserialize, Serialize};
 
 use super::GameId;
@@ -20,11 +24,16 @@ struct Games {
     games: BTreeMap<GameId, Exe>,
 }
 
-#[derive(Clone)]
 pub struct Picked {
     by_game: Stored<Games>,
     /// Grows with each change: a scan of an older one is stale.
     version: u64,
+}
+
+/// Read-only projection of `Picked` passed to background scans without write authority.
+#[derive(Clone)]
+pub struct PickedSnapshot {
+    games: BTreeMap<GameId, Exe>,
 }
 
 impl Picked {
@@ -32,16 +41,12 @@ impl Picked {
         Self { by_game: Stored::load(paths.picked()), version: 0 }
     }
 
-    pub fn custom(&self) -> Vec<Custom> {
-        self.by_game.games.iter().filter_map(|(id, exe)| Some(Custom { game: id.game()?, exe: exe.path.clone() })).collect()
+    pub fn snapshot(&self) -> PickedSnapshot {
+        PickedSnapshot { games: self.by_game.games.clone() }
     }
 
     pub fn version(&self) -> u64 {
         self.version
-    }
-
-    pub fn used(&self, game: &GameId) -> bool {
-        self.by_game.games.get(game).is_some_and(|exe| exe.used)
     }
 
     /// A new executable is used at once.
@@ -62,5 +67,19 @@ impl Picked {
                 }
             });
         }
+    }
+}
+
+impl PickedSnapshot {
+    pub fn custom(&self) -> Vec<Custom> {
+        self.games.iter().filter_map(|(id, exe)| Some(Custom { game: id.game()?, exe: exe.path.clone() })).collect()
+    }
+
+    pub fn has(&self, game: &Ref, exe: &Path) -> bool {
+        self.games.get(&GameId::of(game)).is_some_and(|picked| picked.path == exe)
+    }
+
+    pub fn used(&self, game: &GameId) -> bool {
+        self.games.get(game).is_some_and(|exe| exe.used)
     }
 }

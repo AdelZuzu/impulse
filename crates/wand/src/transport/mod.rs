@@ -24,7 +24,7 @@ pub fn profile(data_dir: &Path) -> (u64, bool) {
 }
 
 pub fn clear_profile_on_start(data_dir: &Path) {
-    if let Err(e) = fs::write(data_dir.join(CLEAR), []) {
+    if let Err(e) = disk::replace(&data_dir.join(CLEAR), &[]) {
         log::warn!("browser profile not marked for clearing: {e}");
     }
 }

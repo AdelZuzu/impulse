@@ -12,17 +12,19 @@ use super::{
 };
 use crate::map::{
     board::plane,
-    markers::{Look, Marker},
+    markers::{Look, Marker, MarkerPalette},
 };
 
 impl Stage {
     /// A copy of a map's pin shows that one's FOUND.
+    #[expect(clippy::too_many_arguments, reason = "the marks, the moving one, the camera and the palette over the window")]
     pub(super) fn paint_marks(
         &mut self,
         saved: &Saved,
         open: Option<&str>,
         moving: Option<&Held>,
         camera: &Camera,
+        palette: MarkerPalette,
         window: &mut Window,
         cx: &App,
     ) {
@@ -30,7 +32,7 @@ impl Stage {
         for mark in mark_order(saved, open) {
             let (look, found) = (self.mark_look(&mark.id, open), saved.found_of(mark) == Some(true));
             let marker = Marker { group: None, fill: mark.color, look, found, level: None, picture: false };
-            self.paint_look(marker, None, camera.to_view(drawn_at(mark, moving), area), window, cx);
+            self.paint_look(marker, None, camera.to_view(drawn_at(mark, moving), area), palette, window, cx);
         }
     }
 

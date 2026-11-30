@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use client::storage::{Paths, Stored};
 use frame::HEADER;
-pub(super) use frame::{below_header, frame, input, toolbar};
+pub(super) use frame::{bar_slot, below_header, frame, input, toggles};
 
 use crate::ui::assets::Icon;
 use i18n::Key;

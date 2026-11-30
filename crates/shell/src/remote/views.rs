@@ -9,22 +9,21 @@ use std::{
 
 use client::{
     Load,
-    api::{self, CheatRow, Collection, Control, Game, RunState, Section, View},
+    api::{self, CheatRow, Collection, Control, Game, PanelScript, RunState, Section, View},
     trainer::{PINNED, Sheet},
 };
 use gpui_kit::{App, Context, Entity};
+use i18n::Language;
 
 use super::{Handles, Remote, State};
 use crate::{
     cheats::category,
     library::Library,
     run::{Runs, State as Play},
-    settings::Settings,
     trainer::Trainers,
     ui::{
         key,
-        text::{failed, t, why},
-        theme::accent,
+        text::{Texts, failed, t, why},
     },
 };
 
@@ -38,7 +37,8 @@ impl Dirty {
     pub const TRAINER: Self = Self(4);
     pub const RUN: Self = Self(8);
     pub const VALUES: Self = Self(16);
-    pub const ALL: Self = Self(31);
+    pub const LOCALE: Self = Self(32);
+    pub const ALL: Self = Self(63);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -57,6 +57,7 @@ impl BitOr for Dirty {
 #[derive(Default)]
 pub struct Shown {
     hello: Option<View>,
+    locale: Option<View>,
     library: Option<View>,
     trainer: Option<View>,
     values: Option<View>,
@@ -80,7 +81,7 @@ impl Remote {
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
-        let Self { state: State::On(on), handles, settings, library, trainers, runs, .. } = self else { return };
+        let Self { state: State::On(on), handles, library, trainers, runs, .. } = self else { return };
         let (dirty, views, shown) = (mem::take(&mut on.dirty), &on.views, &mut on.shown);
         let send = |kept: &mut Option<View>, view: View| {
             if kept.as_ref() != Some(&view) {
@@ -89,7 +90,10 @@ impl Remote {
             }
         };
         if dirty.has(Dirty::HELLO) {
-            send(&mut shown.hello, hello(settings, cx));
+            send(&mut shown.hello, hello(cx));
+        }
+        if dirty.has(Dirty::LOCALE) {
+            send(&mut shown.locale, locale(cx));
         }
         if dirty.has(Dirty::LIBRARY) {
             send(&mut shown.library, games(handles, library, trainers, runs, cx));
@@ -118,9 +122,24 @@ impl Remote {
     }
 }
 
-fn hello(settings: &Entity<Settings>, cx: &App) -> View {
-    let language = settings.read(cx).prefs().language().tag.to_owned();
-    View::Hello { version: api::VERSION, language, accent: format!("#{:06x}", accent(cx)) }
+fn hello(cx: &App) -> View {
+    View::Hello { version: api::VERSION, accent: format!("#{:06x}", tweak_ui::look::accent(cx).hex()) }
+}
+
+fn locale(cx: &App) -> View {
+    let texts = cx.global::<Texts>();
+    let language = texts.language();
+    View::Locale { tag: language.tag.to_owned(), layers: texts.panel_layers().to_vec(), script: script(language) }
+}
+
+/// The panel picks its font stack by this, never by a desktop font's name.
+fn script(language: Language) -> PanelScript {
+    match language.tag {
+        "ja" => PanelScript::Ja,
+        "zh-TW" => PanelScript::CjkTc,
+        _ if language.is_cjk() => PanelScript::CjkSc,
+        _ => PanelScript::Default,
+    }
 }
 
 fn games(handles: &mut Handles, library: &Entity<Library>, trainers: &Entity<Trainers>, runs: &Entity<Runs>, cx: &App) -> View {
@@ -196,4 +215,22 @@ fn run(handles: &mut Handles, runs: &Entity<Runs>, since: &mut Option<u64>, cx: 
 fn unix(instant: Instant) -> u64 {
     let then = SystemTime::now().checked_sub(instant.elapsed()).unwrap_or(UNIX_EPOCH);
     then.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use client::api::PanelScript;
+    use i18n::Language;
+
+    use super::script;
+
+    #[test]
+    fn the_panel_gets_a_script_by_the_language() {
+        let script = |tag| script(Language::find(tag).unwrap());
+        assert_eq!(script("ja"), PanelScript::Ja);
+        assert_eq!(script("zh-CN"), PanelScript::CjkSc);
+        assert_eq!(script("zh-TW"), PanelScript::CjkTc);
+        assert_eq!(script("ru"), PanelScript::Default);
+        assert_eq!(script("en"), PanelScript::Default);
+    }
 }

@@ -107,8 +107,15 @@ fn up_is_the_axis_the_plane_leaves_whatever_z_names() {
 #[test]
 fn reads_tms_the_pmtiles_fallback_and_an_archive_of_the_maps_cdn() {
     let tiles = |source| parse(&response(source, Value::Null)).unwrap().0.tile_sets.remove(0).tiles;
-    let tms = json!({"type": "xyz", "urlTemplate": "u/{z}/{x}/{y}.webp", "scheme": "tms", "tileSize": 512, "minZoom": 1, "maxZoom": 6});
-    let want = model::Tiles { template: "u/{z}/{x}/{y}.webp".into(), flipped: true, size: 512, min_zoom: 1, max_zoom: 6, bounds: None };
+    let tms = json!({"type": "xyz", "urlTemplate": "https://cdn.example/{z}/{x}/{y}.webp", "scheme": "tms", "tileSize": 512, "minZoom": 1, "maxZoom": 6});
+    let want = model::Tiles {
+        template: "https://cdn.example/{z}/{x}/{y}.webp".into(),
+        flipped: true,
+        size: 512,
+        min_zoom: 1,
+        max_zoom: 6,
+        bounds: None,
+    };
     assert_eq!(tiles(tms), want);
     let pmtiles = json!({"type": "pmtiles", "url": "https://cdn/map.pmtiles", "minZoom": 0, "maxZoom": 9, "fallback": xyz()});
     let want =
@@ -119,16 +126,21 @@ fn reads_tms_the_pmtiles_fallback_and_an_archive_of_the_maps_cdn() {
     let archive = json!({"type": "pmtiles", "url": url, "minZoom": 0, "maxZoom": 7, "fallback": {"type": "xyz", "urlTemplate": 123}});
     let template = format!("wand:pmtiles/{uuid}/{{z}}/{{x}}/{{y}}");
     assert_eq!(tiles(archive), model::Tiles { template, flipped: false, size: 256, min_zoom: 0, max_zoom: 7, bounds: None });
-    let deep = json!({"type": "xyz", "urlTemplate": "u", "minZoom": 40, "maxZoom": 60});
+    let deep = json!({"type": "xyz", "urlTemplate": "https://cdn.example/u", "tileSize": 0, "minZoom": 40, "maxZoom": 60});
     let deep = tiles(deep);
-    assert_eq!((deep.min_zoom, deep.max_zoom), (model::Tiles::MAX_ZOOM, model::Tiles::MAX_ZOOM));
+    assert_eq!((deep.size, deep.min_zoom, deep.max_zoom), (256, model::Tiles::MAX_ZOOM, model::Tiles::MAX_ZOOM));
 }
 
 #[test]
-fn an_unsupported_tile_source_is_an_error() {
-    for source in [json!({"type": "pmtiles", "url": "u"}), json!({"type": "raster"}), Value::Null] {
-        let Err(e) = parse(&response(source, Value::Null)) else { panic!("accepted") };
-        assert!(e.to_string().contains("unsupported tile source"));
+fn an_unsupported_or_plain_http_tile_source_is_marked_unsupported() {
+    for source in [
+        json!({"type": "pmtiles", "url": "u"}),
+        json!({"type": "raster"}),
+        json!({"type": "xyz", "urlTemplate": "http://cdn.example/{z}/{x}/{y}.png"}),
+        Value::Null,
+    ] {
+        let Err(e) = parse(&response(source.clone(), Value::Null)) else { panic!("accepted {source}") };
+        assert_eq!(Failure::from(e).kind, FailureKind::Unsupported);
     }
 }
 
@@ -193,15 +205,26 @@ fn links_to_pins_stay_inside_and_other_wand_links_lose_their_target() {
 }
 
 #[test]
-fn a_region_goes_by_its_external_id_else_its_title() {
-    let outline = json!({"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1]]]});
-    let raw = json!({
+fn a_region_goes_by_its_external_id_else_a_stable_geometry_id() {
+    let outline_a = json!({"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1]]]});
+    let outline_b = json!({"type": "Polygon", "coordinates": [[[2, 2], [3, 2], [3, 3]]]});
+    let en = json!({
         "metadata": {"tileSource": xyz()},
         "regions": {"features": [
-            {"geometry": outline, "properties": {"externalId": "r1", "title": "Tour"}},
-            {"geometry": outline, "properties": {"title": "Tower"}}]}
+            {"geometry": outline_a, "properties": {"externalId": "r1", "title": "Tour"}},
+            {"geometry": outline_a, "properties": {"title": "Tower"}},
+            {"geometry": outline_b, "properties": {"title": "Tower"}}]}
     });
-    let (map, _) = parse(&raw).unwrap();
-    let ids: Vec<(&str, &str)> = map.regions.iter().map(|region| (region.id.as_str(), region.name.as_str())).collect();
-    assert_eq!(ids, [("r1", "Tour"), ("Tower", "Tower")]);
+    let fr = json!({
+        "metadata": {"tileSource": xyz()},
+        "regions": {"features": [
+            {"geometry": outline_a, "properties": {"externalId": "r1", "title": "Tour"}},
+            {"geometry": outline_a, "properties": {"title": "Tour"}},
+            {"geometry": outline_b, "properties": {"title": "Tour"}}]}
+    });
+    let (en_map, _) = parse(&en).unwrap();
+    let (fr_map, _) = parse(&fr).unwrap();
+    assert_eq!(en_map.regions[0].id, "r1");
+    assert_eq!(en_map.regions[1].id, fr_map.regions[1].id);
+    assert_ne!(en_map.regions[1].id, en_map.regions[2].id);
 }

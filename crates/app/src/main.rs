@@ -21,8 +21,8 @@ fn main() {
         std::process::exit(code);
     }
     // One Impulse at a time: a second start shows the first, which may sit in the tray. An update's restart
-    // waits for the one it replaces instead.
-    if !tray::claim(updater::restarted()) {
+    // waits for the one it replaces instead. A debug build claims nothing, so it runs beside an installed one.
+    if !cfg!(debug_assertions) && !tray::claim(updater::restarted()) {
         return;
     }
     let data_dir = PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set on Windows")).join("Impulse");
@@ -53,9 +53,11 @@ fn main() {
     let store = ::plugins::Store::new(paths.plugins(), paths.plugin_lock(), paths.plugin_cache());
     let plugins = Arc::new(client::plugins::Plugins::new(Arc::new(Host(store)), registry.clone()));
     plugins.start();
+    // Read here so `shell::init` does no disk I/O.
+    let fonts = client::locales::fonts(&paths.locales());
     gpui_kit::application().with_assets(shell::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        shell::init(&data_dir, registry.clone(), cx);
+        shell::init(&data_dir, registry.clone(), fonts, cx);
         // Where the window was last time, else centered.
         let (window_bounds, display_id) = shell::window_placement(&data_dir, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {

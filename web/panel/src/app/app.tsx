@@ -19,16 +19,18 @@ import { useDockAutoHide } from './use-dock-auto-hide';
 
 export const App = () => {
     const state = useSession();
-    const language = state.hello?.language ?? 'en';
+    const { locale } = state;
     const accent = state.hello?.accent;
-    const words = useMemo(() => texts(language), [language]);
+    const words = useMemo(() => texts(locale?.tag ?? 'en', locale?.layers), [locale]);
     const [drawer, setDrawer] = useState<'connection' | 'library' | null>(null);
     const dock = useDockAutoHide();
     const { t } = words;
 
+    // The page's lang and script pick its font stack (`index.css`).
     useEffect(() => {
-        document.documentElement.lang = language;
-    }, [language]);
+        document.documentElement.lang = words.tag;
+        document.documentElement.dataset.script = locale?.script ?? 'default';
+    }, [words.tag, locale?.script]);
     // On the root: the body and the dialog's top layer read it too.
     useEffect(() => {
         if (accent) document.documentElement.style.setProperty('--deck-accent', accent);
@@ -91,7 +93,7 @@ export const App = () => {
                     <Drawer
                         open={drawer === 'connection'}
                         side="left"
-                        label={t('connection-title')}
+                        label={t('panel-connection-title')}
                         onClose={close}
                     >
                         <ConnectionDrawer link={state.link} onClose={close} />
@@ -99,7 +101,7 @@ export const App = () => {
                     <Drawer
                         open={drawer === 'library'}
                         side="right"
-                        label={t('library-title')}
+                        label={t('panel-library-title')}
                         onClose={close}
                     >
                         <LibraryDrawer

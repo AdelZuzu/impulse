@@ -18,6 +18,8 @@ model.workspace = true
 sound.workspace = true
 topmost.workspace = true
 tray.workspace = true
+tweak-theme.workspace = true
+tweak-ui = { workspace = true, features = ["video"] }
 updater.workspace = true
 video.workspace = true
 

@@ -2,16 +2,20 @@
 
 use client::map::state::{PALETTE, PinEdit, UserPin};
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, FontWeight, Subscription, Window,
+    AnyElement, Context, Entity, EventEmitter, Subscription, Window,
     component::{
         h_flex,
-        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        input::{InputEvent, InputState, TextareaState},
     },
     div,
     prelude::*,
     px, rgb,
 };
 use model::Map;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, button, icon, icon_button, swatch, text, text_field, textarea},
+};
 
 use super::{Card, found_button, media::paste_into};
 use crate::{
@@ -19,14 +23,14 @@ use crate::{
     map::board::{Board, Target, plane},
     ui::{
         assets::Icon,
+        input::{input, relabel},
         key,
         text::t,
-        theme::*,
-        widgets::{button, icon_button, input, mono, number_field, relabel},
     },
 };
 
-const SWATCH: f32 = 18.;
+// A typed axis value's box, in px.
+const AXIS: f32 = 66.;
 
 /// The open mark's name and note fields; edits go straight into the mark.
 pub(super) fn inputs(window: &mut Window, cx: &mut Context<Card>) -> (Entity<InputState>, Entity<TextareaState>, Subscription) {
@@ -129,71 +133,73 @@ impl Card {
         if map.frame.is_none() {
             return mark.position.map(|position| self.coordinates(position, cx).into_any_element());
         }
+        let tk = tokens(cx);
         let labels = [key::MAP_AXIS_X, key::MAP_AXIS_Y, key::MAP_AXIS_Z];
         let fields = labels.into_iter().zip(&self.mark_axes).map(|(label, field)| {
-            h_flex().gap(px(4.)).child(mono(t(cx, label), TYPE_TAG).text_color(rgb(DIM))).child(number_field(field, 66., false))
+            let name = t(cx, label);
+            h_flex()
+                .gap(tk.u(1.))
+                .child(text(Text::Tag, name.clone(), cx).text_color(tk.color.text_3))
+                .child(text_field(field, name).w(px(AXIS)).editor(|editor| editor.text_center()))
         });
-        Some(h_flex().gap(px(8.)).children(fields).into_any_element())
+        Some(h_flex().gap(tk.u(2.)).children(fields).into_any_element())
     }
 
     pub(super) fn mark_card(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Option<AnyElement> {
         let mark = board.open_mark()?;
         let (id, color) = (mark.id.clone(), mark.color);
-        let field = || div().px(px(8.)).py(px(4.)).border_1().border_color(line(0.14)).bg(rgb(SUNKEN)).text_size(px(TYPE_BODY));
-        let swatches = PALETTE.iter().enumerate().map(|(slot, &swatch)| {
-            div()
-                .id(("mark-color", slot))
-                .size(px(SWATCH))
-                .cursor_pointer()
-                .bg(rgb(swatch))
-                .border_2()
-                .border_color(if swatch == color { rgb(TEXT_BRIGHT) } else { rgb(PANEL) })
-                .on_click(cx.listener(move |card, _, _, cx| {
-                    card.board.update(cx, |board, cx| {
-                        board.edit_mark(PinEdit::Color(swatch), cx);
-                        board.save();
-                    })
-                }))
+        let tk = tokens(cx);
+        let swatches = PALETTE.iter().enumerate().map(|(slot, &hex)| {
+            swatch(("mark-color", slot), format!("#{hex:06X}"), rgb(hex), hex == color, cx).on_press(cx.listener(move |card, _, _, cx| {
+                card.board.update(cx, |board, cx| {
+                    board.edit_mark(PinEdit::Color(hex), cx);
+                    board.save();
+                })
+            }))
         });
         let teleport = board.can_teleport_to_mark(map, mark).then(|| {
             let id = id.clone();
-            button(&t(cx, key::MAP_TELEPORT))
-                .id("mark-teleport")
+            button("mark-teleport", t(cx, key::MAP_TELEPORT), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                .keeps_focus()
                 .flex_1()
-                .on_click(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_mark(&id, cx))))
+                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_mark(&id, cx))))
         });
         // A copy of a map's pin carries its FOUND.
         let found = board.saved.found_of(mark).map(|found| {
             let id = id.clone();
             found_button("mark-found", found, cx)
-                .on_click(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
+                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
         });
-        let delete = button(&t(cx, key::MAP_DELETE))
-            .id("mark-delete")
+        // These take the card away: the focus stays on the stage, whose keys work on.
+        let delete = button("mark-delete", t(cx, key::MAP_DELETE), Variant::Outline, Role::Danger, Size::Sm, cx)
+            .keeps_focus()
             .flex_1()
-            .on_click(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(&id, cx))));
-        let close = icon_button("mark-close", Icon::Close, 28., 11.).on_click(cx.listener(|card, _, _, cx| {
-            card.board.update(cx, |board, cx| board.deselect(cx));
-        }));
+            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(&id, cx))));
+        let close = icon_button("mark-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx)
+            .keeps_focus()
+            .on_press(cx.listener(|card, _, _, cx| {
+                card.board.update(cx, |board, cx| board.deselect(cx));
+            }));
         let head = h_flex()
-            .gap(px(10.))
+            .gap(tk.u(2.5))
             .child(div().size(px(14.)).flex_none().bg(rgb(color)))
-            .child(mono(t(cx, key::MAP_MY_PIN), TYPE_CAPTION).flex_1().text_color(rgb(DIM)))
+            .child(text(Text::Meta, t(cx, key::MAP_MY_PIN), cx).flex_1().text_color(tk.color.text_3))
             .child(close);
         // A picture or files pasted into either field go to the mark.
-        let name = Input::new(&self.mark_name).appearance(false).px_0().on_paste(paste_into(self.board.clone()));
-        let note = Textarea::new(&self.mark_note).appearance(false).on_paste(paste_into(self.board.clone()));
+        let (paste_name, paste_note) = (paste_into(self.board.clone()), paste_into(self.board.clone()));
+        let name = text_field(&self.mark_name, t(cx, key::MAP_NAME_FIELD)).editor(move |editor| editor.on_paste(paste_name));
+        let note = textarea(&self.mark_note, t(cx, key::MAP_NOTE_FIELD), cx).editor(move |editor| editor.on_paste(paste_note));
         let card = self
-            .panel("mark-card")
-            .p(px(14.))
+            .panel("mark-card", cx)
+            .p(tk.u(3.5))
             .child(head)
             .children(self.axes_row(map, mark, cx))
             .child(self.mark_media(mark, cx))
-            .child(field().font_weight(FontWeight::BOLD).child(name))
-            .child(field().child(note))
-            .child(h_flex().gap(px(8.)).children(swatches))
-            .child(h_flex().gap(px(8.)).children(found).children(teleport).child(delete))
-            .child(mono(t(cx, key::MAP_PIN_DRAG), TYPE_TAG).text_color(rgb(FAINT)));
+            .child(name)
+            .child(note)
+            .child(h_flex().gap(tk.u(2.)).children(swatches))
+            .child(h_flex().gap(tk.u(2.)).children(found).children(teleport).child(delete))
+            .child(text(Text::Tag, t(cx, key::MAP_PIN_DRAG), cx).text_color(tk.color.text_4));
         Some(card.into_any_element())
     }
 }
