@@ -223,16 +223,15 @@ pub fn label(title: impl Into<SharedString>, about: impl Into<SharedString>, cx:
 /// `cut`: the hint stays on one line, cut where the box ends, its whole in a tip.
 fn described(title: impl Into<SharedString>, about: SharedString, note: Option<SharedString>, cut: bool, cx: &App) -> Div {
     let tk = tokens(cx);
-    let note = note.map(|note| div().id("note").child(icon(Icon::Info.path(), 13., tk.color.warning.ink)).tip(tip(note)));
+    // Ids of their own: a tab's rows share one id scope, and a tip is keyed by its id.
+    let note = note.map(|note| div().id(note.clone()).child(icon(Icon::Info.path(), 13., tk.color.warning.ink)).tip(tip(note)));
     let label = div().flex().flex_col().child(h_flex().gap(tk.u(1.5)).child(name(title, cx)).children(note));
     if about.is_empty() {
         return label;
     }
-    // A pixel under the kit's hint, so the name stays what reads first.
-    let size = tk.text(tk.character.of_text(Text::Hint).size) - px(1.);
     let about = match cut {
-        true => clipped("hint", Text::Hint, about).text_color(tk.color.text_3).text_size(size).into_any_element(),
-        false => hint(about, cx).text_size(size).into_any_element(),
+        true => clipped(about.clone(), Text::Hint, about).text_color(tk.color.text_3).into_any_element(),
+        false => hint(about, cx).into_any_element(),
     };
     // A caps title starts lower in its line than a hint ends, so the pair sits 2 px low in its row: the pad lifts it.
     label.pb(px(4.)).child(about)
