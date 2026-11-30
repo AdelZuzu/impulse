@@ -23,6 +23,7 @@ use crate::{
     run::{RunEvent, Runs},
     settings::{Prefs, Settings},
     trainer::{TrainerEvent, Trainers},
+    ui::text::Texts,
 };
 pub use view::RemoteView;
 use views::{Dirty, Shown};
@@ -38,7 +39,6 @@ pub type Serve = fn(ServerSide) -> io::Result<(SocketAddr, BoxFuture<'static, ()
 
 pub struct Remote {
     serve: Serve,
-    settings: Entity<Settings>,
     library: Entity<Library>,
     trainers: Entity<Trainers>,
     runs: Entity<Runs>,
@@ -76,15 +76,14 @@ impl Remote {
         paths: &Paths,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&settings, |remote, settings, cx| {
-            match (serves(settings.read(cx).prefs()), matches!(remote.state, State::Off)) {
-                (true, true) => remote.start(cx),
-                (false, false) => remote.stop(cx),
-                // The language words the views too.
-                _ => remote.touch(Dirty::ALL, cx),
-            }
+        cx.observe(&settings, |remote, settings, cx| match (serves(settings.read(cx).prefs()), matches!(remote.state, State::Off)) {
+            (true, true) => remote.start(cx),
+            (false, false) => remote.stop(cx),
+            _ => remote.touch(Dirty::HELLO, cx),
         })
         .detach();
+        // A language, an override or a source's catalogs: the views' words and the panel's captions follow.
+        cx.observe_global::<Texts>(|remote, cx| remote.touch(Dirty::ALL, cx)).detach();
         cx.observe(&library, |remote, _, cx| remote.touch(Dirty::LIBRARY | Dirty::TRAINER, cx)).detach();
         cx.subscribe(&trainers, |remote, _, event: &TrainerEvent, cx| {
             let open = |game| remote.library.read(cx).open_id() == Some(game);
@@ -109,7 +108,6 @@ impl Remote {
         let on = serves(settings.read(cx).prefs());
         let mut remote = Self {
             serve,
-            settings,
             library,
             trainers,
             runs,

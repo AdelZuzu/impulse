@@ -10,7 +10,7 @@ The remote panel: a Preact page `remote` embeds from `web/panel/dist`. It shows 
 ## Surface
 - `src/api.ts`: the protocol, generated from `client::api` (`IMPULSE_BLESS=1 cargo test -p client api`); never edited by hand.
 - `src/session/`: the only code that talks to the server. `connect` pairs with the address's `#code`, then keeps one socket to `/ws`; `useSession` (the newest of each view), `send`; `state.ts` derives `valuesOf`, `isLive`, `isOutdated`. `demo.ts` feeds sample views in `pnpm dev` (`/?demo`, `/?demo=fr`).
-- `src/i18n/`: `useT()`, captions from the `panel-*` share of the root `locales/<tag>.ftl` (`virtual:panel-locales`, cut at build by `locales.ts`) in the language Hello names, English for a missing one; `useLanguage()`, the tag numbers follow.
+- `src/i18n/`: `useT()`, captions from the `panel-*` share of the root `locales/<tag>.ftl` (`virtual:panel-locales`, cut at build by `locales.ts`) in the language the `Locale` view names, behind that view's override layers (a layer that cannot format a message falls to the next), English for a missing one and until `Locale` arrives; `useLanguage()`, the tag numbers follow. `<html lang>` and `data-script` come from `Locale`; `index.css` picks the font stack by `data-script`.
 - `src/session/` also names the server's paths the page loads directly: `coverOf` (`/art/<game>`).
 - Feature folders: `app/` (the frame: top bar, dock, drawers, placeholders, notes), `library/` (the games, the open game's header with its run, favorite, start and stop), `trainer/` (sections, tiles, controls, collections), `shared/` (primitives). `app` composes the features; a feature reaches only `shared`, `session` and `i18n`.
 

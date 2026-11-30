@@ -1,16 +1,16 @@
-import type { View } from '@/api';
+import { type PanelScript, VERSION, type View } from '@/api';
 
 import { opened, receive } from './store';
 
-/** `pnpm dev`, then `/?demo`: views as the app would send them, without the app. */
+/** What the app names for the languages that are not Latin or Cyrillic. */
+const SCRIPTS: Record<string, PanelScript> = { 'zh-CN': 'cjk_sc', ja: 'ja' };
+
+/** `pnpm dev`, then `/?demo` (`/?demo=fr`): views as the app would send them, without the app. */
 export function play(): void {
+    const tag = new URLSearchParams(location.search).get('demo') || 'en';
     const views: View[] = [
-        {
-            type: 'hello',
-            version: 1,
-            language: new URLSearchParams(location.search).get('demo') || 'en',
-            accent: '#b4f000',
-        },
+        { type: 'hello', version: VERSION, accent: '#b4f000' },
+        { type: 'locale', tag, layers: [], script: SCRIPTS[tag] ?? 'default' },
         {
             type: 'library',
             games: [

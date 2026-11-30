@@ -1,8 +1,10 @@
 // Generated from crates/client/src/api.rs by its tests; `IMPULSE_BLESS=1 cargo test -p client api` rewrites it.
 
-export const VERSION = 1;
+export const VERSION = 2;
 
-export type View = { "type": "hello", version: number, language: string, accent: string, } | { "type": "library", games: Array<Game>, } | { "type": "trainer", sheet: number, game: number | null, trainer: Sheet, } | { "type": "values", sheet: number, values: Array<number>, } | { "type": "run", state: RunState, game: number | null, since: number | null, why: string | null, } | { "type": "note", text: string, };
+export type View = { "type": "hello", version: number, accent: string, } | { "type": "locale", tag: string, layers: Array<string>, script: PanelScript, } | { "type": "library", games: Array<Game>, } | { "type": "trainer", sheet: number, game: number | null, trainer: Sheet, } | { "type": "values", sheet: number, values: Array<number>, } | { "type": "run", state: RunState, game: number | null, since: number | null, why: string | null, } | { "type": "note", text: string, };
+
+export type PanelScript = "default" | "cjk_sc" | "ja";
 
 export type Game = { game: number, name: string, favorite: boolean, open: boolean, live: boolean, 
 /**

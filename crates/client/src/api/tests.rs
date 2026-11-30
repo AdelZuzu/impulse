@@ -10,6 +10,7 @@ fn typescript() -> String {
     let cfg = Config::new().with_large_int("number");
     let decls = [
         View::decl(&cfg),
+        PanelScript::decl(&cfg),
         Game::decl(&cfg),
         Sheet::decl(&cfg),
         Section::decl(&cfg),
@@ -42,6 +43,14 @@ fn the_panel_types_are_generated_from_these() {
 
 #[test]
 fn views_and_commands_are_tagged_by_type() {
+    let hello = serde_json::to_value(View::Hello { version: VERSION, accent: "#00ffd5".into() }).unwrap();
+    assert_eq!(hello, serde_json::json!({ "type": "hello", "version": 2, "accent": "#00ffd5" }));
+    let locale =
+        serde_json::to_value(View::Locale { tag: "zh-CN".into(), layers: vec!["panel-brand = X\n".into()], script: PanelScript::CjkSc })
+            .unwrap();
+    assert_eq!(locale, serde_json::json!({ "type": "locale", "tag": "zh-CN", "layers": ["panel-brand = X\n"], "script": "cjk_sc" }));
+    assert_eq!(serde_json::to_value(PanelScript::Ja).unwrap(), serde_json::json!("ja"));
+    assert_eq!(serde_json::to_value(PanelScript::Default).unwrap(), serde_json::json!("default"));
     let note = serde_json::to_value(View::Note { text: "no".into() }).unwrap();
     assert_eq!(note, serde_json::json!({ "type": "note", "text": "no" }));
     let none = serde_json::to_value(View::Trainer { sheet: 2, game: None, trainer: Sheet::None }).unwrap();

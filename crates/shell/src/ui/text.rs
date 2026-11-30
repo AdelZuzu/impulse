@@ -25,6 +25,8 @@ pub struct Texts {
     locale: Locale,
     // Bumped on every commit so caches keyed on `revision` drop stale overrides after a reload.
     revision: u64,
+    // The overrides' `panel-*` share: all the remote panel needs of them, cut once here.
+    panel: Vec<String>,
     // Messages without arguments by domain, each made once per language.
     made: RefCell<FxHashMap<String, FxHashMap<Arc<str>, SharedString>>>,
     // Messages with arguments by a hash of key and arguments, checked against the copy kept, so a redraw formats nothing.
@@ -61,11 +63,20 @@ impl Texts {
         let domains = sources.iter().filter_map(|(id, files)| files.as_ref().map(|files| (id.as_str(), &files[..])));
         let (locale, revision, made, formatted) =
             (Locale::new(language.tag), NEXT_REVISION.fetch_add(1, Ordering::Relaxed), RefCell::default(), RefCell::default());
-        Self { catalog: Catalog::new(language, pseudo, core, overrides, domains), locale, revision, made, formatted }
+        let panel = overrides.iter().map(|source| i18n::panel_projection(source)).filter(|share| !share.is_empty()).collect();
+        Self { catalog: Catalog::new(language, pseudo, core, overrides, domains), locale, revision, panel, made, formatted }
     }
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn language(&self) -> Language {
+        self.catalog.language()
+    }
+
+    pub fn panel_layers(&self) -> &[String] {
+        &self.panel
     }
 
     fn made(&self, domain: &str, key: &str) -> SharedString {
@@ -223,6 +234,13 @@ mod tests {
 
     fn texts(tag: &str) -> Texts {
         Texts::new(Language::find(tag).unwrap(), &[], &[])
+    }
+
+    #[test]
+    fn an_override_goes_to_the_panel_as_its_panel_messages_only() {
+        let source = "close = Custom Close\npanel-brand = Custom Brand\n";
+        let texts = Texts::new(Language::find("en").unwrap(), &[source, "close = Only the app\n"], &[]);
+        assert_eq!(texts.panel_layers(), ["panel-brand = Custom Brand\n"]);
     }
 
     #[test]
