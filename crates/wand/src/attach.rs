@@ -6,8 +6,9 @@ use agent::Image;
 use anyhow::{Context, Result, anyhow, ensure};
 use blocking::unblock;
 use futures::{
+    TryFutureExt,
     channel::mpsc::Receiver,
-    future::{self, Either},
+    future::{self, BoxFuture, Either, FutureExt},
 };
 use model::{Failure, FailureKind, Process};
 use uuid::Uuid;
@@ -17,7 +18,7 @@ use crate::{
     inject::{self, Startup},
     install::{PUBLISHERS, binaries, trainer_host},
     texts::{SERVICE_SILENT, text},
-    tophat::{Event, Run, Server, Session, within},
+    tophat::{Event, Outcome, Run, Server, Session, within},
     trainer::Activate,
     trainer_host::TrainerHost,
 };
@@ -41,10 +42,35 @@ pub struct Game<'a> {
 }
 
 /// A trainer running in the game, and the external host when it asked for one. On drop the session ends first,
-/// then the host.
+/// then the service lock and host.
 pub struct Attached {
-    pub session: Session,
+    session: Session,
+    _service: Image,
     _host: Option<TrainerHost>,
+}
+
+impl model::Session for Attached {
+    fn set<'a>(&'a self, key: &'a str, value: f64) -> BoxFuture<'a, Result<(), Failure>> {
+        async move {
+            match self.session.set_value(key, value).await? {
+                Outcome::Failed => Err(Failure { detail: "the trainer refused it".into(), ..Failure::new(FailureKind::Refused) }),
+                Outcome::Set | Outcome::Changed => Ok(()),
+            }
+        }
+        .boxed()
+    }
+
+    fn stop(&self) -> BoxFuture<'_, Result<(), Failure>> {
+        self.session.stop().map_err(Failure::from).boxed()
+    }
+
+    fn position(&self) -> BoxFuture<'_, Result<[f64; 3], Failure>> {
+        self.session.position().map_err(Failure::from).boxed()
+    }
+
+    fn teleport(&self, to: [f64; 3]) -> BoxFuture<'_, Result<(), Failure>> {
+        self.session.teleport(to).map_err(Failure::from).boxed()
+    }
 }
 
 /// `trainerlib` is the directory of Wand's service and plugin DLLs. Every DLL is checked before
@@ -54,13 +80,17 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
         let (trainerlib, trainer, process) = (trainerlib.to_owned(), game.trainer.to_owned(), game.process.clone());
         let (hash, external) = (game.trainer_hash.to_owned(), game.activate.external_host());
         unblock(move || {
-            let trainer = Image::open(&trainer, PUBLISHERS)?;
-            // The download was checked earlier; the file may have been swapped before it was locked.
-            let found = binary::hash_of(trainer.path()).context("cannot read the trainer")?;
-            ensure!(found.eq_ignore_ascii_case(&hash), "the trainer on disk does not match its hash");
-            // Of the trainer's architecture; the injection checks it against the game's.
-            let [service, plugin] = binaries(&trainerlib, trainer.x64());
-            let (service, plugin) = (Image::open(&service, PUBLISHERS)?, Image::open(&plugin, PUBLISHERS)?);
+            let (service, plugin, trainer) = (|| -> Result<_> {
+                let trainer = Image::open(&trainer, PUBLISHERS)?;
+                // The download was checked earlier; the file may have been swapped before it was locked.
+                let found = binary::hash_of(trainer.path()).context("cannot read the trainer")?;
+                ensure!(found.eq_ignore_ascii_case(&hash), "the trainer on disk does not match its hash");
+                // Of the trainer's architecture; the injection checks it against the game's.
+                let [service, plugin] = binaries(&trainerlib, trainer.x64());
+                let (service, plugin) = (Image::open(&service, PUBLISHERS)?, Image::open(&plugin, PUBLISHERS)?);
+                Ok((service, plugin, trainer))
+            })()
+            .map_err(unless_marked(FailureKind::LoadFailed))?;
             let host = external.then(|| TrainerHost::start(&trainer_host(&trainerlib, trainer.x64()), &process)).transpose()?;
             Ok::<_, anyhow::Error>((service, plugin, trainer, host))
         })
@@ -81,9 +111,10 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
     // Before the injection: the service dials in as soon as it starts.
     let waiting = server.expect(&client_id);
     let (port, id) = (server.port, client_id.clone());
-    unblock(move || {
+    let service = unblock(move || {
         let startup = Startup { wand_port: port, client_id: &id, trainer_session_id: &Uuid::new_v4().to_string() };
-        inject::tophat(&target, &service, &startup)
+        inject::tophat(&target, &service, &startup)?;
+        Ok(service)
     })
     .await
     .map_err(unless_marked(FailureKind::LoadFailed))?;
@@ -109,7 +140,7 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
     if let Some(held) = held {
         held.ready(game.activate.resume()).await.context("cannot let the game go after the trainer's setup")?;
     }
-    Ok((Attached { session, _host: host }, events))
+    Ok((Attached { session, _service: service, _host: host }, events))
 }
 
 /// Marks an error `kind` unless a step inside marked it already.
@@ -200,15 +231,16 @@ mod tests {
         let version = var("VERSION").map_or(0, |version| version.parse().unwrap());
         let activate = Activate(var("FLAGS").map_or(0, |flags| flags.parse().unwrap()));
         let game = Game { process: &process, version, trainer: &trainer, trainer_hash: &hash, variables: &variables, activate };
-        let (Attached { session, _host: host }, mut events) = block_on(attach(&server, &trainerlib, game)).unwrap();
-        println!("attached, phase {:?}, host {:?}", session.phase(), host.as_ref().map(|host| host.process.pid));
+        let (attached, mut events) = block_on(attach(&server, &trainerlib, game)).unwrap();
+        println!("attached, phase {:?}, host {:?}", attached.session.phase(), attached._host.as_ref().map(|host| host.process.pid));
 
         for pair in var("SET").iter().flat_map(|sets| sets.split(';')) {
             let (name, value) = pair.split_once('=').expect("name=value");
-            println!("{name}={value}: {:?}", block_on(session.set_value(name, value.parse().unwrap())));
+            let outcome = block_on(attached.session.set_value(name, value.parse().unwrap())).unwrap();
+            assert!(matches!(outcome, Outcome::Set | Outcome::Changed), "{name}={value}: {outcome:?}");
         }
         sleep(Duration::from_secs(var("HOLD").map_or(0, |secs| secs.parse().unwrap())));
-        println!("stop: {:?}", block_on(session.stop()));
+        block_on(attached.session.stop()).unwrap();
         while let Ok(event) = events.try_recv() {
             match event {
                 Event::Buffer { kind, data } => println!("buffer {kind}, {} bytes", data.len()),
@@ -216,8 +248,8 @@ mod tests {
             }
         }
         // The host ends a moment after the session, off this thread: the test outlives that.
-        let hosted = host.as_ref().map(|host| host.process.clone());
-        drop((session, host));
+        let hosted = attached._host.as_ref().map(|host| host.process.clone());
+        drop(attached);
         if let Some(hosted) = hosted {
             sleep(Duration::from_secs(3));
             assert!(agent::of(hosted.pid).is_none_or(|now| now != hosted), "the host outlived its session");

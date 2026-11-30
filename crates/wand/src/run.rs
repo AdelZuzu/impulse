@@ -7,17 +7,17 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use blocking::unblock;
-use futures::{FutureExt, StreamExt, TryFutureExt, future::BoxFuture};
+use futures::{FutureExt, StreamExt, future::BoxFuture};
 use model::{Attach, Failure, FailureKind, Live, Origin, Process};
 
 use crate::{
-    attach::{Attached, Game, attach},
+    attach::{Game, attach},
     binary,
     folder::Setting,
     install::PUBLISHERS,
     proxy::{self, Proxy},
     texts::{ACTIVATE_UNSUPPORTED, FOLDER_UNSET, PROXY_FAILED, PROXY_MISSING, PROXY_RESTART, text},
-    tophat::{Event, Outcome, Server},
+    tophat::{Event, Server},
     trainer::{Activate, Binary, Load},
 };
 
@@ -106,9 +106,8 @@ impl Attach for Prepared {
                     let missing = Failure::new(FailureKind::SetupNeeded).saying(text(PROXY_MISSING));
                     return Err(Failure { detail: format!("{} is missing", stand_in.display()), ..missing });
                 }
-                let mounted = proxy::mount(&stand_in, &install, &proxy, |copy| agent::signed(copy, PUBLISHERS));
-                // Guarded already here: a stop before this future is polled again drops it.
-                mounted.map(|mounted| OffThread(Some(mounted))).map_err(|e| Failure::from(e).saying(text(PROXY_FAILED)))
+                proxy::mount(&stand_in, &install, &proxy, |copy| agent::signed(copy, PUBLISHERS))
+                    .map_err(|e| Failure::from(e).saying(text(PROXY_FAILED)))
             })
             .await?;
             Ok(Some(Box::new(mounted) as Box<dyn Send>))
@@ -146,40 +145,5 @@ impl Attach for Prepared {
             Ok(Live { session: Box::new(attached), events: events.boxed() })
         }
         .boxed()
-    }
-}
-
-/// Puts the launcher back off the dropping thread, which may be the UI's.
-struct OffThread(Option<proxy::Mounted>);
-
-impl Drop for OffThread {
-    fn drop(&mut self) {
-        if let Some(mounted) = self.0.take() {
-            unblock(move || drop(mounted)).detach();
-        }
-    }
-}
-
-impl model::Session for Attached {
-    fn set<'a>(&'a self, key: &'a str, value: f64) -> BoxFuture<'a, Answer<()>> {
-        async move {
-            match self.session.set_value(key, value).await? {
-                Outcome::Failed => Err(Failure { detail: "the trainer refused it".into(), ..Failure::new(FailureKind::Refused) }),
-                Outcome::Set | Outcome::Changed => Ok(()),
-            }
-        }
-        .boxed()
-    }
-
-    fn stop(&self) -> BoxFuture<'_, Answer<()>> {
-        self.session.stop().map_err(Failure::from).boxed()
-    }
-
-    fn position(&self) -> BoxFuture<'_, Answer<[f64; 3]>> {
-        self.session.position().map_err(Failure::from).boxed()
-    }
-
-    fn teleport(&self, to: [f64; 3]) -> BoxFuture<'_, Answer<()>> {
-        self.session.teleport(to).map_err(Failure::from).boxed()
     }
 }

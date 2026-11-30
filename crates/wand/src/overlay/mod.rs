@@ -1,11 +1,10 @@
 //! Wand's overlay inside a game: its DLL from the install, loaded once per game process, which hooks the game's
 //! frames and dials our host for the textures to draw and sends the game's input over an interactive one back.
 
-mod host;
-mod state;
-mod wire;
-
-use std::sync::{Mutex, PoisonError};
+use std::{
+    sync::{Mutex, PoisonError},
+    thread,
+};
 
 use agent::Image;
 use anyhow::{Context, Result, anyhow};
@@ -13,6 +12,10 @@ use host::Load;
 use model::{Canvas, Failure, FailureKind, Process, Ref};
 
 use crate::{catalog::Overlaid, folder::Setting, install::PUBLISHERS};
+
+mod host;
+mod state;
+mod wire;
 
 // Two first `enter`s into one game must not both load the DLL.
 static LOADING: Mutex<()> = Mutex::new(());
@@ -27,21 +30,35 @@ pub fn enter(overlaid: &Overlaid, folder: &Setting, game: &Ref, process: &Proces
     host::sweep();
     let _one = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
     match host::loaded(process) {
-        Some(true) => {}
-        Some(false) => return Err(anyhow!("the overlay failed to enter process {} before", process.pid).context(unsupported())),
+        Some(Ok(())) => {}
+        Some(Err(kind)) => {
+            return Err(anyhow!("the overlay failed to enter process {} before", process.pid).context(Failure::new(kind)));
+        }
         None => {
             let install = folder.install().context("Wand's folder is not set").context(Failure::new(FailureKind::SetupNeeded))?;
             let image = Image::open(&install.overlay(agent::x64(process)?), PUBLISHERS)?;
             host::record(process, Load::Running);
             if let Err(e) = agent::map(process, &image) {
-                host::record(process, Load::Failed);
+                let kind = e.downcast_ref::<Failure>().map_or(FailureKind::Internal, |f| f.kind);
+                host::record(process, Load::Failed(kind));
                 return Err(e);
             }
             host::record(process, Load::Kept { _lock: image });
+            watch_exit(process.clone());
             log::debug!("overlay: the DLL went into process {}", process.pid);
         }
     }
-    Ok(host::bind(process.pid))
+    host::bind(process)
+}
+
+// Releases the verified DLL image lock when the game exits even if its link closed earlier. A small thread while the
+// game runs: `Exit` wakes through the `blocking` pool, so a wait there could hold up its own wake.
+fn watch_exit(process: Process) {
+    let Ok(exit) = agent::exit(std::slice::from_ref(&process)) else { return };
+    let watch = thread::Builder::new().name("overlay exit".into()).stack_size(256 << 10);
+    if let Err(e) = watch.spawn(move || host::retire(&futures::executor::block_on(exit))) {
+        log::warn!("overlay: the game's exit is not watched: {e}");
+    }
 }
 
 #[cfg(test)]

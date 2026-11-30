@@ -4,7 +4,7 @@ use std::{
     io, mem,
     path::{Path, PathBuf},
     ptr, thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -47,21 +47,23 @@ pub async fn wait(rule: &Rule, within: Duration) -> Result<Option<Process>> {
 
 /// `None`: past `within`; without one, as soon as nothing matches.
 async fn poll(rule: &Rule, within: Option<Duration>) -> Result<Option<Process>> {
-    let mut waited = Duration::ZERO;
+    let started = Instant::now();
     loop {
         let found = {
             let rule = rule.clone();
             unblock(move || running().map(|candidates| pick(candidates, &rule, |process| takes(process, &rule.target)))).await?
         };
+        // A scan takes time too: the deadline is the clock's, and the last look falls on it.
+        let left = within.map(|within| within.saturating_sub(started.elapsed()));
         match found {
             Some(candidate) if candidate.age >= rule.target.minimum_age => return Ok(Some(candidate.process)),
             None if within.is_none() => return Ok(None),
-            _ if within.is_some_and(|within| waited >= within) => return Ok(None),
+            _ if left == Some(Duration::ZERO) => return Ok(None),
             _ => {}
         }
+        let sleep = left.map_or(POLL, |left| left.min(POLL));
         // A blocking-pool sleep: the caller's executor may have no timer.
-        unblock(|| thread::sleep(POLL)).await;
-        waited += POLL;
+        unblock(move || thread::sleep(sleep)).await;
     }
 }
 
@@ -128,7 +130,7 @@ fn running() -> Result<Vec<Candidate>> {
 
 /// The process `pid` is now, if it can be looked at (blocking).
 pub fn of(pid: u32) -> Option<Process> {
-    candidate(pid).map(|candidate| candidate.process)
+    opened(pid).map(|(_, process)| process)
 }
 
 /// Whether `target` is a 64-bit process, asked of the process: its exe may be unreadable (a GDK game's).
@@ -148,12 +150,21 @@ pub(crate) fn open_pid(pid: u32, access: u32) -> Result<Handle> {
     // SAFETY: plain Win32 call; the handle is owned by the guard.
     let handle = unsafe { OpenProcess(access, 0, pid) };
     if handle.is_null() {
-        let error = io::Error::last_os_error();
-        let denied = error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
-        let error = anyhow!("cannot open process {pid}: {error}");
-        return Err(if denied { error.context(Failure::new(FailureKind::Protected)) } else { error });
+        return Err(guarded_os_error(&format!("cannot open process {pid}")));
     }
     Ok(Handle(handle))
+}
+
+/// Turns the last OS error into an anyhow error marked `Protected` on `ERROR_ACCESS_DENIED`.
+pub(crate) fn guarded_os_error(what: &str) -> anyhow::Error {
+    let error = io::Error::last_os_error();
+    let denied = error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+    let error = anyhow!("{what}: {error}");
+    if denied { error.context(Failure::new(FailureKind::Protected)) } else { error }
+}
+
+pub(crate) fn marked(error: &anyhow::Error, kind: FailureKind) -> bool {
+    error.downcast_ref::<Failure>().is_some_and(|failure| failure.kind == kind)
 }
 
 /// A 32-bit process on 64-bit Windows.
@@ -164,23 +175,28 @@ pub(crate) fn wow64(process: &Handle, pid: u32) -> Result<bool> {
     Ok(wow != 0)
 }
 
-fn candidate(pid: u32) -> Option<Candidate> {
+fn opened(pid: u32) -> Option<(Handle, Process)> {
     // SAFETY: plain Win32 call; the handle is owned by the guard.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
         return None;
     }
-    let process = Handle(handle);
-    let (path, created) = identity(&process)?;
-    let age = Duration::from_nanos(now().saturating_sub(created) * 100);
+    let handle = Handle(handle);
+    let (path, created) = identity(&handle)?;
+    Some((handle, Process { pid, path, created }))
+}
+
+fn candidate(pid: u32) -> Option<Candidate> {
+    let (handle, process) = opened(pid)?;
+    let age = Duration::from_nanos(now().saturating_sub(process.created) * 100);
 
     // SAFETY: zeroed counters of the declared size.
     let mut memory: PROCESS_MEMORY_COUNTERS = unsafe { mem::zeroed() };
     memory.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
     // SAFETY: the guard holds a live process handle and `memory` is a valid output of size `cb`.
-    let known = unsafe { GetProcessMemoryInfo(process.0, &mut memory, memory.cb) } != 0;
+    let known = unsafe { GetProcessMemoryInfo(handle.0, &mut memory, memory.cb) } != 0;
     let working_set = if known { memory.WorkingSetSize } else { 0 };
-    Some(Candidate { process: Process { pid, path, created }, age, working_set })
+    Some(Candidate { process, age, working_set })
 }
 
 /// Fails unless `handle` is the very process `expected` describes. A handle keeps its process
@@ -296,5 +312,18 @@ mod tests {
         let found = listed.iter().find(|c| c.process.pid == std::process::id()).expect("our own process");
         assert!(found.process.path.to_string_lossy().eq_ignore_ascii_case(&me.to_string_lossy()));
         assert!(found.working_set > 0 && found.age < Duration::from_secs(3600), "{found:?}");
+    }
+
+    #[test]
+    fn wait_honors_short_and_zero_timeouts() {
+        let missing = Rule {
+            target: Target { image: Some("no-such-impulse-proc-xyz.exe".into()), ..rule(Pick::Biggest).target },
+            location: PathBuf::new(),
+            alternates: Vec::new(),
+        };
+        assert_eq!(futures::executor::block_on(wait(&missing, Duration::ZERO)).unwrap(), None);
+        let started = Instant::now();
+        assert_eq!(futures::executor::block_on(wait(&missing, Duration::from_millis(80))).unwrap(), None);
+        assert!(started.elapsed() < Duration::from_millis(500));
     }
 }

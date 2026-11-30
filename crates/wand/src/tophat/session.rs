@@ -16,7 +16,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use futures::{
     StreamExt,
     channel::{
-        mpsc::{self, Receiver, Sender, UnboundedReceiver, UnboundedSender},
+        mpsc::{self, Receiver, Sender, UnboundedSender},
         oneshot,
     },
     future::{self, Either},
@@ -102,8 +102,8 @@ struct Shared {
     client_id: String,
     outgoing: Mutex<Option<UnboundedSender<Vec<u8>>>>,
     waiting: Mutex<Waiting>,
-    // The trainer's own variables (`wm_*`), as it last pushed them.
-    values: Mutex<HashMap<String, f64>>,
+    // Only the five location protocol keys are cached; forwarding handles all other values.
+    values: Mutex<HashMap<&'static str, f64>>,
     phase: watch::Sender<Phase>,
     // Sequence numbers start at 1 and do not skip: they are only for requests.
     seq: AtomicU64,
@@ -234,10 +234,13 @@ impl Session {
     }
 
     async fn call(&self, kind: &str, payload: &[u8], limit: Duration) -> Result<Vec<u8>> {
-        let (seq, reply) = self.shared.ask(kind, payload)?;
+        let seq = self.shared.next_seq();
+        let (tx, reply) = oneshot::channel();
+        self.shared.waiting().replies.insert(seq, tx);
         let _forget = Forget(|| {
             self.shared.waiting().replies.remove(&seq);
         });
+        self.shared.send(proto::request(kind, payload, seq))?;
         let Some(reply) = within(&self.runtime, limit, reply).await else {
             bail!("{kind} got no reply in {limit:?}");
         };
@@ -292,17 +295,6 @@ impl Shared {
         outgoing.unbounded_send(message).map_err(|_| closed())
     }
 
-    fn ask(&self, kind: &str, payload: &[u8]) -> Result<(u64, oneshot::Receiver<Vec<u8>>)> {
-        let seq = self.next_seq();
-        let (reply, replies) = oneshot::channel();
-        self.waiting().replies.insert(seq, reply);
-        if let Err(err) = self.send(proto::request(kind, payload, seq)) {
-            self.waiting().replies.remove(&seq);
-            return Err(err);
-        }
-        Ok((seq, replies))
-    }
-
     /// Ends our side of the stream and fails everything still waiting.
     fn close(&self) {
         drop(self.outgoing.lock().unwrap().take());
@@ -336,9 +328,9 @@ impl Shared {
                     });
                 }
                 if let Event::Value { name, value, .. } = &event
-                    && name.starts_with("wm_")
+                    && let Some(&key) = location::TRACKED_KEYS.iter().find(|&&key| key == name)
                 {
-                    self.values.lock().unwrap().insert(name.clone(), *value);
+                    self.values.lock().unwrap().insert(key, *value);
                 }
                 let _ = events.try_send(event);
             }
@@ -379,7 +371,7 @@ impl Pulse {
 /// Reads the service's messages and keeps the heartbeat until the stream ends.
 async fn drive(
     shared: Arc<Shared>,
-    mut incoming: UnboundedReceiver<Vec<u8>>,
+    mut incoming: Receiver<Vec<u8>>,
     mut events: Sender<Event>,
     // An argument, so it also closes the session when a shutting-down runtime drops the task unpolled.
     _close: Forget<impl Fn()>,

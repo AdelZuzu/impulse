@@ -52,9 +52,11 @@ fn main() {
     let store = ::plugins::Store::new(paths.plugins(), paths.plugin_lock(), paths.plugin_cache());
     let plugins = Arc::new(client::plugins::Plugins::new(Arc::new(Host(store)), registry.clone()));
     plugins.start();
+    // Read here so `shell::init` does no disk I/O.
+    let fonts = client::locales::fonts(&paths.locales());
     gpui_kit::application().with_assets(shell::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        shell::init(&data_dir, registry.clone(), cx);
+        shell::init(&data_dir, registry.clone(), fonts, cx);
         // Where the window was last time, else centered.
         let (window_bounds, display_id) = shell::window_placement(&data_dir, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {

@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use model::{Failure, Ref};
+use model::{Chord, Failure, Ref};
 
 use super::Sheet;
 use crate::{
     Load,
     library::{GameId, Stamp},
-    profile::Profiles,
+    profile::{Profiles, TrainerProfile},
 };
 
 #[derive(Default)]
@@ -33,6 +33,30 @@ impl Shelf {
             Load::Ready(sheet) => Some(sheet),
             _ => None,
         }
+    }
+
+    fn sheets_of_mut<'a>(&'a mut self, trainer: &'a Ref) -> impl Iterator<Item = &'a mut Sheet> + 'a {
+        let shown = self.shown.values_mut().filter_map(|load| match load {
+            Load::Ready(sheet) => Some(sheet),
+            _ => None,
+        });
+        shown.chain(self.waiting.values_mut()).filter(move |sheet| sheet.trainer == *trainer)
+    }
+
+    /// Every copy of `trainer`, shown or waiting, takes `profile`'s pins and folds.
+    pub fn restore(&mut self, trainer: &Ref, profile: &TrainerProfile) {
+        for sheet in self.sheets_of_mut(trainer) {
+            sheet.restore(profile);
+        }
+    }
+
+    /// Every copy of `trainer`, shown or waiting, takes its `slots`; the shown games it reached.
+    pub fn rebind(&mut self, trainer: &Ref, slots: impl Fn(&Sheet) -> Vec<Vec<Option<Chord>>>) -> Vec<GameId> {
+        for sheet in self.sheets_of_mut(trainer) {
+            sheet.hotkeys = slots(sheet);
+        }
+        let of_trainer = |load: &Load<Sheet>| ready(load).is_some_and(|sheet| sheet.trainer == *trainer);
+        self.shown.iter().filter(|(_, load)| of_trainer(load)).map(|(game, _)| game.clone()).collect()
     }
 
     pub fn sheets(&self) -> impl Iterator<Item = &Sheet> {

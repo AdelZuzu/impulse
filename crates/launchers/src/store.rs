@@ -2,25 +2,33 @@
 
 use crate::registry::{self, CLASSES_ROOT, View};
 
+pub(crate) const GOG_OPEN: &str = "goggalaxy://openGameView/";
+pub(crate) const STORE_PDP: &str = "ms-windows-store://pdp/";
+
 /// The store apps' page routes; any other app link is refused: the links come from a remote catalog.
-const APP_PAGES: [&str; 5] =
-    ["steam://store/", "com.epicgames.launcher://store/", "goggalaxy://openGameView/", "ms-windows-store://pdp/", "msxbox://game/"];
+const APP_PAGES: [(&str, &str); 5] = [
+    ("steam://store/", "STEAM"),
+    ("com.epicgames.launcher://store/", "EPIC"),
+    (GOG_OPEN, "GOG"),
+    (STORE_PDP, "XBOX"),
+    ("msxbox://game/", "XBOX"),
+];
 
 /// The stores' web hosts: a page elsewhere would show under a store's name.
-const WEB_STORES: [&str; 13] = [
-    "store.steampowered.com",
-    "www.epicgames.com",
-    "store.epicgames.com",
-    "www.gog.com",
-    "www.microsoft.com",
-    "apps.microsoft.com",
-    "www.xbox.com",
-    "store.ubi.com",
-    "store.ubisoft.com",
-    "www.origin.com",
-    "www.ea.com",
-    "store.rockstargames.com",
-    "shop.battle.net",
+const WEB_STORES: [(&str, &str); 13] = [
+    ("store.steampowered.com", "STEAM"),
+    ("www.epicgames.com", "EPIC"),
+    ("store.epicgames.com", "EPIC"),
+    ("www.gog.com", "GOG"),
+    ("www.microsoft.com", "XBOX"),
+    ("apps.microsoft.com", "XBOX"),
+    ("www.xbox.com", "XBOX"),
+    ("store.ubi.com", "UBISOFT"),
+    ("store.ubisoft.com", "UBISOFT"),
+    ("www.origin.com", "EA"),
+    ("www.ea.com", "EA"),
+    ("store.rockstargames.com", "ROCKSTAR"),
+    ("shop.battle.net", "BATTLENET"),
 ];
 
 /// A store id's prefix as the app prints it.
@@ -33,26 +41,36 @@ pub fn store_name(store: &str) -> String {
     }
 }
 
-/// The one of `uris` to open: a store app's page Windows has the app for (blocking: the registry), else a web
-/// page; none when neither is there.
-pub fn store_link(uris: &[String]) -> Option<&str> {
-    pick(uris, handled)
+/// One page per store of `uris`, by the store's name: its app's page when Windows has the app (blocking: the registry),
+/// else its web page.
+pub fn store_links<'a>(uris: impl IntoIterator<Item = &'a str>) -> Vec<(&'static str, &'a str)> {
+    links(uris, handled)
 }
 
-fn pick(uris: &[String], handled: impl Fn(&str) -> bool) -> Option<&str> {
+fn classify(uri: &str, handled: &impl Fn(&str) -> bool) -> Option<(&'static str, bool)> {
     // A quote or a space would reach the app's command line.
-    let plain = |uri: &&String| uri.bytes().all(|b| b.is_ascii_graphic() && !br#""<>\^`{|}"#.contains(&b));
-    let app = |uri: &&String| {
-        APP_PAGES.iter().any(|page| uri.starts_with(page)) && uri.split_once("://").is_some_and(|(scheme, _)| handled(scheme))
-    };
-    let web = |uri: &&String| {
-        uri.strip_prefix("https://").is_some_and(|rest| {
-            let host = rest.split('/').next().unwrap_or_default();
-            WEB_STORES.iter().any(|store| store.eq_ignore_ascii_case(host))
-        })
-    };
-    let mut shown = uris.iter().filter(plain);
-    shown.clone().find(app).or_else(|| shown.find(web)).map(String::as_str)
+    if !uri.bytes().all(|b| b.is_ascii_graphic() && !br#""<>\^`{|}"#.contains(&b)) {
+        return None;
+    }
+    if let Some((_, store)) = APP_PAGES.iter().find(|(page, _)| uri.starts_with(page)) {
+        return uri.split_once("://").is_some_and(|(scheme, _)| handled(scheme)).then_some((*store, true));
+    }
+    let rest = uri.strip_prefix("https://")?;
+    let host = rest.split('/').next().unwrap_or_default();
+    WEB_STORES.iter().find(|(known, _)| known.eq_ignore_ascii_case(host)).map(|(_, store)| (*store, false))
+}
+
+fn links<'a>(uris: impl IntoIterator<Item = &'a str>, handled: impl Fn(&str) -> bool) -> Vec<(&'static str, &'a str)> {
+    let mut kept: Vec<(&'static str, &str, bool)> = Vec::new();
+    for uri in uris {
+        let Some((store, app)) = classify(uri, &handled) else { continue };
+        match kept.iter_mut().find(|(seen, ..)| *seen == store) {
+            Some((_, link, was_app)) if app && !*was_app => (*link, *was_app) = (uri, true),
+            Some(_) => {}
+            None => kept.push((store, uri, app)),
+        }
+    }
+    kept.into_iter().map(|(store, link, _)| (store, link)).collect()
 }
 
 /// Windows opens links of `scheme` with an app.
@@ -64,22 +82,18 @@ fn handled(scheme: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn uris(all: &[&str]) -> Vec<String> {
-        all.iter().map(|uri| uri.to_string()).collect()
-    }
-
     #[test]
     fn the_store_app_opens_its_page_when_windows_has_it_else_the_web() {
-        let steam = uris(&["steam://store/1", "https://store.steampowered.com/app/1"]);
-        assert_eq!(pick(&steam, |scheme| scheme == "steam"), Some("steam://store/1"));
-        assert_eq!(pick(&steam, |_| false), Some("https://store.steampowered.com/app/1"));
-        assert_eq!(pick(&uris(&["https://Store.SteamPowered.com/app/1"]), |_| false), Some("https://Store.SteamPowered.com/app/1"));
-        assert_eq!(pick(&uris(&["goggalaxy://openGameView/2"]), |_| false), None);
+        let steam = ["steam://store/1", "https://store.steampowered.com/app/1"];
+        assert_eq!(links(steam, |scheme| scheme == "steam"), [("STEAM", "steam://store/1")]);
+        assert_eq!(links(steam, |_| false), [("STEAM", "https://store.steampowered.com/app/1")]);
+        assert_eq!(links(["https://Store.SteamPowered.com/app/1"], |_| false), [("STEAM", "https://Store.SteamPowered.com/app/1")]);
+        assert!(links(["goggalaxy://openGameView/2"], |_| false).is_empty());
     }
 
     #[test]
     fn a_link_of_another_kind_or_with_a_quote_never_passes() {
-        let odd = uris(&[
+        let odd = [
             "steam://run/1",
             "ms-msdt:/id",
             "file:///c:/x.exe",
@@ -87,12 +101,19 @@ mod tests {
             "http://store.steampowered.com/app/1",
             "https://store.steampowered.com.example/app/1",
             "https://elsewhere.example/app/1",
-        ]);
-        assert_eq!(pick(&odd, |_| true), None);
+        ];
+        assert!(links(odd, |_| true).is_empty());
     }
 
     #[test]
     fn stores_print_by_the_name_users_know() {
         assert_eq!([store_name("uwp"), store_name("origin"), store_name("uplay"), store_name("gog")], ["XBOX", "EA", "UBISOFT", "GOG"]);
+    }
+
+    #[test]
+    fn each_store_has_one_page() {
+        let mixed =
+            ["https://store.steampowered.com/app/1", "https://www.gog.com/game/x", "steam://store/1", "https://www.gog.com/en/game/x"];
+        assert_eq!(links(mixed, |scheme| scheme == "steam"), [("STEAM", "steam://store/1"), ("GOG", "https://www.gog.com/game/x")]);
     }
 }

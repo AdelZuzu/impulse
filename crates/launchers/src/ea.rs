@@ -4,10 +4,8 @@ use model::Game;
 
 use super::{
     App,
-    registry::{self, LOCAL_MACHINE, View},
+    registry::{self, INSTALL_LOCATION, LOCAL_MACHINE, UNINSTALL, View},
 };
-
-const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
 /// EA app games. Its local records carry no offer ids the catalog knows,
 /// so a game is recognised by its `exe` inside an EA install folder.
@@ -19,11 +17,8 @@ pub fn apps(games: &[Game]) -> Vec<App> {
 fn install_folders() -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
     for view in [View::Wow64, View::Wow32] {
-        let Some(root) = registry::open(LOCAL_MACHINE, UNINSTALL, view) else {
-            continue;
-        };
-        for (_, entry) in registry::children(&root, view) {
-            let Some(dir) = registry::string(&entry, "InstallLocation") else {
+        for (_, entry) in registry::children(LOCAL_MACHINE, UNINSTALL, view) {
+            let Some(dir) = registry::string(&entry, INSTALL_LOCATION) else {
                 continue;
             };
             let dir = PathBuf::from(dir.trim_matches('"'));
@@ -39,7 +34,7 @@ fn match_folders(games: &[Game], folders: &[PathBuf]) -> Vec<App> {
     let games: Vec<(&str, &str)> = games
         .iter()
         .filter_map(|game| {
-            let id = game.store_ids.iter().find(|id| id.store() == "origin")?;
+            let id = game.store_ids.iter().find(|id| id.store().eq_ignore_ascii_case("origin"))?;
             Some((id.as_str(), game.exe.as_deref()?))
         })
         .collect();
@@ -57,7 +52,7 @@ mod tests {
     fn matches_origin_games_by_version_path() {
         let game = |store_id: &str, exe: &str| crate::tests::game(store_id, Some(exe), &[store_id]);
         let games = [
-            game("origin:Origin.OFR.50.0000001", r"bin\game.exe"),
+            game("Origin:Origin.OFR.50.0000001", r"bin\game.exe"),
             game("steam:1", r"bin\game.exe"),
             game("origin:Origin.OFR.50.0000003", "other.exe"),
         ];
@@ -67,6 +62,6 @@ mod tests {
         let found = match_folders(&games, std::slice::from_ref(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         let ids: Vec<_> = found.iter().map(|a| a.store_id.as_str()).collect();
-        assert_eq!(ids, ["origin:Origin.OFR.50.0000001"]);
+        assert_eq!(ids, ["Origin:Origin.OFR.50.0000001"]);
     }
 }

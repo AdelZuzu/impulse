@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, PoisonError, RwLock},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use model::{Game, Locator, MapOffer, Offer, Ref, Standalone, StoreId};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
@@ -17,6 +17,8 @@ pub use cache::{cached, forget, refresh, size};
 pub(crate) const ART_CDN: &str = "https://api-cdn.wemod.com";
 /// A game's `flags` bit: Wand's overlay supports it.
 const OVERLAY_SUPPORTED: u64 = 256;
+// Caps title*release MapOffer fan-out so a pathological catalog below the 64 MiB wire cap cannot OOM.
+const MAX_MAP_OFFERS: usize = 500_000;
 
 /// The ids of the games Wand's overlay draws in, from the last catalog read.
 #[derive(Clone, Default)]
@@ -29,13 +31,16 @@ impl Overlaid {
 }
 
 #[derive(Deserialize)]
-struct Catalog {
+struct Catalog<'a> {
     /// Ordered, so a title's releases list the same way at every start.
-    games: BTreeMap<String, Entry>,
-    titles: HashMap<String, Title>,
-    platforms: Platforms,
-    #[serde(default)]
-    maps: Vec<Map>,
+    #[serde(borrow)]
+    games: BTreeMap<String, &'a RawValue>,
+    #[serde(borrow)]
+    titles: HashMap<String, &'a RawValue>,
+    #[serde(borrow)]
+    platforms: Platforms<'a>,
+    #[serde(borrow, default)]
+    maps: Vec<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -43,7 +48,7 @@ struct Catalog {
 struct Entry {
     id: String,
     title_id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "strings")]
     correlation_ids: Vec<String>,
     version_path: Option<String>,
     #[serde(default, deserialize_with = "strings")]
@@ -85,8 +90,9 @@ struct Map {
 }
 
 #[derive(Deserialize)]
-struct Platforms {
-    standalone: StandaloneApps,
+struct Platforms<'a> {
+    #[serde(borrow)]
+    standalone: StandaloneApps<'a>,
     /// `containers`: the application to start by package family (Halo MCC's without its anti-cheat). Any value: a bad one
     /// is skipped.
     #[serde(default)]
@@ -94,8 +100,9 @@ struct Platforms {
 }
 
 #[derive(Deserialize)]
-struct StandaloneApps {
-    apps: Vec<StandaloneApp>,
+struct StandaloneApps<'a> {
+    #[serde(borrow)]
+    apps: Vec<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -125,7 +132,13 @@ enum LocatorKind {
 /// The games, the ones the overlay draws in noted in `overlaid`.
 fn parse(json: &[u8], overlaid: &Overlaid) -> Result<Vec<Game>> {
     let Catalog { games, titles, platforms, maps } = serde_json::from_slice(json).context("parse catalog")?;
-    let drawn = games.values().filter(|entry| entry.flags.as_u64().is_some_and(|flags| flags & OVERLAY_SUPPORTED != 0));
+    let games: Vec<Entry> = games.into_values().filter_map(|raw| serde_json::from_str(raw.get()).ok()).collect();
+    let titles: HashMap<String, Title> =
+        titles.into_iter().filter_map(|(k, raw)| Some((k, serde_json::from_str(raw.get()).ok()?))).collect();
+    let maps = maps.into_iter().filter_map(|raw| serde_json::from_str::<Map>(raw.get()).ok());
+    let apps: Vec<StandaloneApp> = platforms.standalone.apps.into_iter().filter_map(|raw| serde_json::from_str(raw.get()).ok()).collect();
+
+    let drawn = games.iter().filter(|entry| entry.flags.as_u64().is_some_and(|flags| flags & OVERLAY_SUPPORTED != 0));
     *overlaid.0.write().unwrap_or_else(PoisonError::into_inner) = drawn.map(|entry| entry.id.clone()).collect();
     let wand = crate::source();
     let mut maps_of: HashMap<String, Vec<MapOffer>> = HashMap::new();
@@ -133,29 +146,45 @@ fn parse(json: &[u8], overlaid: &Overlaid) -> Result<Vec<Game>> {
         maps_of.entry(map.title_id).or_default().push(MapOffer {
             id: Ref::new(&wand, &map.external_id),
             name: map.name,
-            thumbnail: map.thumbnail.map(|path| format!("{ART_CDN}{path}")),
+            thumbnail: map.thumbnail.as_deref().and_then(art_path).map(|path| format!("{ART_CDN}{path}")),
             revision: map.updated_at,
         });
     }
-    let standalone: HashMap<String, &StandaloneApp> =
-        platforms.standalone.apps.iter().map(|app| (format!("standalone:{}", app.id).to_ascii_lowercase(), app)).collect();
+    let standalone: HashMap<String, (String, &StandaloneApp)> = apps
+        .iter()
+        .map(|app| {
+            let store_id = format!("standalone:{}", app.id);
+            (store_id.to_ascii_lowercase(), (store_id, app))
+        })
+        .collect();
     let containers = platforms.uwp["containers"].as_object().into_iter().flatten();
     let containers: HashMap<String, &str> =
         containers.filter_map(|(family, app)| Some((family.to_ascii_lowercase(), app.as_str()?))).collect();
-    let games = games.into_values().filter_map(|entry| {
-        let title = titles.get(&entry.title_id)?;
+    let mut parsed = Vec::new();
+    let mut total_offers: usize = 0;
+    for entry in games {
+        let Some(title) = titles.get(&entry.title_id) else { continue };
         let store_ids: Vec<StoreId> = entry.correlation_ids.iter().filter_map(|id| StoreId::parse(id)).collect();
         let packaged = store_ids.iter().filter(|id| id.store().eq_ignore_ascii_case("uwp"));
         let package_apps =
             packaged.filter_map(|id| Some((id.clone(), containers.get(&id.id().to_ascii_lowercase())?.to_string()))).collect();
-        let art = |size: u32| title.thumbnail.as_deref().map(|path| format!("{ART_CDN}{}", path.replace("{size}", &size.to_string())));
+        let thumb = title.thumbnail.as_deref().and_then(art_path);
+        let art = |size: u32| thumb.map(|path| format!("{ART_CDN}{}", path.replace("{size}", &size.to_string())));
         let standalone = entry.correlation_ids.iter().filter_map(|id| standalone.get(&id.to_ascii_lowercase()));
-        Some(Game {
+        let maps = match maps_of.get(&entry.title_id) {
+            Some(list) => {
+                total_offers = total_offers.saturating_add(list.len());
+                ensure!(total_offers <= MAX_MAP_OFFERS, "catalog exceeds map offer limit");
+                list.clone()
+            }
+            None => Vec::new(),
+        };
+        parsed.push(Game {
             name: title.name.clone(),
             terms: title.terms.clone(),
             standalone: standalone
-                .map(|app| Standalone {
-                    store_id: format!("standalone:{}", app.id),
+                .map(|(store_id, app)| Standalone {
+                    store_id: store_id.clone(),
                     launcher: app.launcher.clone(),
                     locators: app.locators.iter().filter_map(locator).collect(),
                 })
@@ -163,7 +192,7 @@ fn parse(json: &[u8], overlaid: &Overlaid) -> Result<Vec<Game>> {
             package_apps,
             cover: art(460),
             thumbnail: art(100),
-            maps: maps_of.get(&entry.title_id).cloned().unwrap_or_default(),
+            maps,
             // Wand keeps one trainer per game, under the game's id.
             trainer: entry.trainer.map(|trainer| Offer {
                 id: Ref::new(&wand, &entry.id),
@@ -176,9 +205,13 @@ fn parse(json: &[u8], overlaid: &Overlaid) -> Result<Vec<Game>> {
             store_ids,
             exe: entry.version_path,
             purchase: entry.purchase_uris,
-        })
-    });
-    Ok(games.collect())
+        });
+    }
+    Ok(parsed)
+}
+
+pub(crate) fn art_path(path: &str) -> Option<&str> {
+    (path.starts_with('/') && !path.starts_with("//") && !path.chars().any(char::is_whitespace)).then_some(path)
 }
 
 /// The strings of a list; anything else, a null or an item of another kind, is skipped. Read as raw text first: no
@@ -211,15 +244,15 @@ mod tests {
     fn reads_games_in_model_terms() {
         let games = read(
             br#"{"games":{
-                "1":{"id":"1","titleId":"t","correlationIds":["steam:1","Standalone:App","standalone:other","uwp:Game.Pkg_8w","uwp:Odd_8w"],
+                "1":{"id":"1","titleId":"t","correlationIds":[null,123,"steam:1","Standalone:App","standalone:other","uwp:Game.Pkg_8w","uwp:Odd_8w"],
                      "versionPath":"a.exe",
-                     "purchaseUris":["steam://store/1"],
+                     "purchaseUris":[1e400,null,"steam://store/1"],
                      "trainer":{"cheatCount":3,"supportedVersions":[7],"updatedAt":"u"}},
                 "2":{"id":"2","titleId":"gone","purchaseUris":null},
-                "3":{"id":"3","titleId":"gone","purchaseUris":[1e400,"steam://store/3"]}},
+                "bad":{"id":null}},
               "titles":{"t":{"name":"Game","terms":["gm"],"thumbnail":"/t/{size}.jpg"}},
               "maps":[{"id":"1","titleId":"t","externalId":"x1","name":"First","thumbnail":"/m/1.webp","updatedAt":"r1"},
-                       {"id":"2","titleId":"t","externalId":"x2","name":"Second"},
+                       {"id":"2","titleId":"t","externalId":"x2","name":"Second","thumbnail":"@evil.com/x"},
                        {"id":"3","titleId":"other","externalId":"x3","name":"Elsewhere"}],
               "platforms":{"standalone":{"apps":[{"id":"app","launcher":"l.exe",
                 "locators":[{"type":"directory","value":"C:\\G"},{"type":"from-the-future","value":"x"}]},

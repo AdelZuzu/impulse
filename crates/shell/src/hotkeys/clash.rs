@@ -83,8 +83,10 @@ impl Hotkeys {
         });
         let clash = match asked {
             Ok(()) => {
-                let slots = self.slots(sheet);
-                self.trainers.update(cx, |trainers, cx| trainers.bind(game, slots, cx));
+                let (trainer, trainers, input) = (sheet.trainer.clone(), self.trainers.clone(), self.input.clone());
+                trainers.update(cx, |trainers, cx| {
+                    trainers.rebind(&trainer, |sheet, cx| Hotkeys::slots_with(&self.store, input.read(cx), sheet), cx);
+                });
                 if self.runs.read(cx).is_live(game) {
                     self.arm(cx);
                 }

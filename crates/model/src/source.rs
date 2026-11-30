@@ -122,6 +122,8 @@ pub enum Snapshot<T> {
 pub enum SignIn {
     /// Cached first, then fresh.
     Account(Account),
+    /// A new session superseded the cached account before the fresh one arrived.
+    Cleared,
     /// No session: signed out, offline or the source cannot start; the failure says which.
     Failed(Failure),
 }

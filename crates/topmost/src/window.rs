@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, POINT, RECT},
     Graphics::{
         Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
-        Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+        Gdi::{ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
     },
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
     UI::{
@@ -123,16 +123,26 @@ pub fn exclude_from_capture(window: isize, on: bool) {
 /// Shows `window` topmost over the whole monitor of `over`, with the input. Whether `window` is in front after it.
 pub fn raise(window: isize, over: isize) -> bool {
     let (window, over) = (window as HWND, over as HWND);
-    // SAFETY: plain Win32 calls; `info` outlives them, and gone windows fail them.
+    // SAFETY: plain Win32 calls; gone windows fail them.
     unsafe {
-        let monitor = MonitorFromWindow(if IsWindow(over) != 0 { over } else { window }, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..mem::zeroed() };
-        if GetMonitorInfoW(monitor, &mut info) != 0 {
-            let RECT { left, top, right, bottom } = info.rcMonitor;
-            SetWindowPos(window, HWND_TOPMOST, left, top, right - left, bottom - top, SWP_SHOWWINDOW);
+        if let Some((_, Area { left, top, width, height })) = monitor_info(if IsWindow(over) != 0 { over } else { window }) {
+            SetWindowPos(window, HWND_TOPMOST, left, top, width, height, SWP_SHOWWINDOW);
         }
         take_input(window);
         GetForegroundWindow() == window
+    }
+}
+
+unsafe fn monitor_info(window: HWND) -> Option<(HMONITOR, Area)> {
+    // SAFETY: `info` is plain integers and outlives the calls.
+    unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..mem::zeroed() };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        let RECT { left, top, right, bottom } = info.rcMonitor;
+        Some((monitor, Area { left, top, width: right - left, height: bottom - top }))
     }
 }
 
@@ -242,16 +252,14 @@ pub fn owner(window: isize) -> u32 {
 
 /// The monitor `window` is on, or the nearest.
 pub fn monitor_of(window: isize) -> Option<Monitor> {
-    // SAFETY: plain Win32 calls; `info` and the DPIs outlive them.
+    // SAFETY: `monitor_info` returns a live monitor handle and `dpi` outlives the query.
     unsafe {
-        let monitor = MonitorFromWindow(window as HWND, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..mem::zeroed() };
+        let (monitor, area) = monitor_info(window as HWND)?;
         let (mut dpi, mut unused) = (0, 0);
-        if GetMonitorInfoW(monitor, &mut info) == 0 || GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused) != 0 {
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused) != 0 {
             return None;
         }
-        let RECT { left, top, right, bottom } = info.rcMonitor;
-        Some(Monitor { origin: (left, top), size: (right - left, bottom - top), scale: dpi as f32 / 96. })
+        Some(Monitor { origin: (area.left, area.top), size: (area.width, area.height), scale: dpi as f32 / 96. })
     }
 }
 
@@ -279,15 +287,18 @@ pub fn pass_through(window: isize) {
 }
 
 /// Shows `window` topmost at `area`, without the input.
-pub fn place(window: isize, Area { left, top, width, height }: Area) {
-    // SAFETY: a gone window fails it.
-    unsafe { SetWindowPos(window as HWND, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+pub fn place(window: isize, area: Area) {
+    position(window, HWND_TOPMOST, area);
 }
 
 /// Shows `window` at `area` out of the topmost band, without the input.
-pub fn show(window: isize, Area { left, top, width, height }: Area) {
+pub fn show(window: isize, area: Area) {
+    position(window, HWND_NOTOPMOST, area);
+}
+
+fn position(window: isize, band: HWND, Area { left, top, width, height }: Area) {
     // SAFETY: a gone window fails it.
-    unsafe { SetWindowPos(window as HWND, HWND_NOTOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+    unsafe { SetWindowPos(window as HWND, band, left, top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
 }
 
 pub fn hide(window: isize) {

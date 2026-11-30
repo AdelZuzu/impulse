@@ -17,7 +17,7 @@ use serde::{
 };
 use serde_json::Value;
 
-use crate::{session::Session, texts, transport::Transport};
+use crate::{or_default, proxy::Proxy, safe_id, session::Session, texts, transport::Transport};
 
 mod history;
 mod plan;
@@ -32,13 +32,13 @@ const DIR: &str = "trainers";
 pub struct Trainer {
     blueprint: Blueprint,
     /// Cheat uuids the user pinned in Wand.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pinned_mods: Vec<String>,
     // What running it takes: read by `plan`.
     loader: Option<String>,
     #[serde(default, deserialize_with = "object_or_default")]
     loader_args: LoaderArgs,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     game_events: Vec<Value>,
     /// Which release it is: the history's id for it.
     #[serde(default)]
@@ -57,8 +57,9 @@ struct LoaderArgs {
 
 #[derive(Deserialize)]
 struct Blueprint {
+    #[serde(default, deserialize_with = "cheats")]
     cheats: Vec<Cheat>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     flags: u32,
     // Free-form on purpose: a shape we do not read must not make the trainer unreadable.
     #[serde(default)]
@@ -78,12 +79,12 @@ struct Cheat {
     name: String,
     category: String,
     /// The variable the trainer exposes for this cheat.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     target: String,
     #[serde(rename = "type")]
     kind: Kind,
     /// Key chords as Windows virtual-key codes.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "hotkeys")]
     hotkeys: Vec<Vec<u16>>,
     #[serde(default, deserialize_with = "object_or_default")]
     args: Args,
@@ -113,13 +114,28 @@ fn object_or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(d
     }
 }
 
+// Skip individually malformed cheats so one bad entry never drops valid cheats or the trainer's binary.
+fn cheats<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Cheat>, D::Error> {
+    let items = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(items
+        .into_iter()
+        .filter_map(|item| Cheat::deserialize(item).inspect_err(|e| log::debug!("skipping malformed cheat: {e}")).ok())
+        .collect())
+}
+
+// Preserve slot indexing (`None` for unbound/bad slots) without rejecting the whole cheat on a null chord.
+fn hotkeys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Vec<u16>>, D::Error> {
+    let items = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(items.into_iter().map(|item| Vec::<u16>::deserialize(item).unwrap_or_default()).collect())
+}
+
 #[derive(Default, Deserialize)]
 struct Args {
     min: Option<f64>,
     max: Option<f64>,
     step: Option<f64>,
     /// Each is a string, a number or `{label, value}`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     options: Vec<Value>,
     /// A label or `true` when the value is applied with a button.
     button: Option<Value>,
@@ -128,9 +144,11 @@ struct Args {
 }
 
 impl Trainer {
-    /// `runner` is the one made from `load`.
-    pub fn into_model(self, runner: Arc<dyn Runner>) -> model::Trainer {
-        let plan = self.plan(runner);
+    /// Builds both the model trainer and its runner from this single `Trainer`.
+    pub fn into_model(self, runner: impl FnOnce(Load) -> Arc<dyn Runner>) -> model::Trainer {
+        let load = self.load();
+        let proxy_game = load.proxy.as_ref().ok().and_then(Option::as_ref).map(Proxy::game);
+        let plan = self.plan(proxy_game, runner(load));
         let flags = self.blueprint.flags;
         let strings = self.strings;
         model::Trainer {
@@ -226,6 +244,8 @@ struct Answer {
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game_id: Option<String>,
     stamp: Stamp,
     #[serde(flatten)]
     answer: Answer,

@@ -74,9 +74,14 @@ pub struct Views(Arc<Mutex<Board>>);
 pub struct Feed(Arc<Mutex<Board>>);
 
 #[derive(Default)]
+struct Slot {
+    json: Option<Arc<str>>,
+    version: u64,
+}
+
+#[derive(Default)]
 struct Board {
-    latest: [Option<Arc<str>>; KINDS],
-    versions: [u64; KINDS],
+    slots: [Slot; KINDS],
     // By number, for one device each.
     notes: VecDeque<(u64, u32, Arc<str>)>,
     noted: u64,
@@ -110,8 +115,8 @@ impl Views {
             View::Note { .. } => return log::warn!("a note is for a device: Views::note"),
         };
         let mut board = lock(&self.0);
-        board.latest[kind] = Some(json.into());
-        board.versions[kind] += 1;
+        board.slots[kind].json = Some(json.into());
+        board.slots[kind].version += 1;
         board.wake();
     }
 
@@ -153,9 +158,10 @@ impl Feed {
         }
         let mut out = Vec::new();
         for kind in 0..KINDS {
-            if seen.versions[kind] != board.versions[kind] {
-                seen.versions[kind] = board.versions[kind];
-                out.extend(board.latest[kind].clone());
+            let slot = &board.slots[kind];
+            if seen.versions[kind] != slot.version {
+                seen.versions[kind] = slot.version;
+                out.extend(slot.json.clone());
             }
         }
         let notes = board.notes.iter().filter(|(number, to, _)| *number > seen.note && *to == device);

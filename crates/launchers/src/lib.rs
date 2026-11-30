@@ -27,7 +27,7 @@ use model::{Game, Installation, Origin, Ref, StoreId};
 
 pub use custom::{Custom, install, owners};
 pub use start::start;
-pub use store::{store_link, store_name};
+pub use store::{store_links, store_name};
 
 struct App {
     store_id: String,
@@ -66,13 +66,7 @@ pub fn same_install(record: &Game, game: &Game, store_id: &StoreId) -> bool {
 /// Scans every launcher for `games`, then the executables the user picked (blocking: registry and
 /// file reads). A game has one launcher's install at most, and its picked one after it.
 pub fn scan(games: &[Game], custom: &[Custom]) -> Vec<Installation> {
-    // Several editions can share a store id.
-    let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
-    for game in games {
-        for id in &game.store_ids {
-            by_store_id.entry(id.as_str().to_ascii_lowercase()).or_default().push(game);
-        }
-    }
+    let by_store_id = index_by_store_id(games);
     let apps = [
         timed("steam", steam::apps),
         timed("epic", epic::apps),
@@ -165,6 +159,17 @@ fn final_path(path: &Path) -> Option<PathBuf> {
     })
 }
 
+fn index_by_store_id(games: &[Game]) -> HashMap<String, Vec<&Game>> {
+    // Several editions can share a store id.
+    let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
+    for game in games {
+        for id in &game.store_ids {
+            by_store_id.entry(id.as_str().to_ascii_lowercase()).or_default().push(game);
+        }
+    }
+    by_store_id
+}
+
 /// The launcher's name and the URI of the game's page in it, for the stores that have one.
 pub fn page(store_id: &StoreId) -> Option<(&'static str, String)> {
     let id = store_id.id();
@@ -173,17 +178,16 @@ pub fn page(store_id: &StoreId) -> Option<(&'static str, String)> {
     let digits = only(|b| b.is_ascii_digit());
     match store_id.store() {
         "steam" if digits => Some(("Steam", format!("steam://nav/games/details/{id}"))),
-        "gog" if digits => Some(("GOG Galaxy", format!("goggalaxy://openGameView/{id}"))),
+        "gog" if gog::valid_id(id) => Some(("GOG Galaxy", format!("{}{id}", store::GOG_OPEN))),
         "uwp" if only(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) => {
-            Some(("Microsoft Store", format!("ms-windows-store://pdp/?PFN={id}")))
+            Some(("Microsoft Store", format!("{}?PFN={id}", store::STORE_PDP)))
         }
         _ => None,
     }
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
-    norm(a) == norm(b)
+    model::normalize_folder(a) == model::normalize_folder(b)
 }
 
 #[cfg(test)]
@@ -228,12 +232,7 @@ pub(crate) mod tests {
             versioned("3", &["steam:9", "gog:8"]),
             game("4", None, &["steam:5"]),
         ];
-        let mut by_store_id = HashMap::<String, Vec<&Game>>::new();
-        for game in &games {
-            for id in &game.store_ids {
-                by_store_id.entry(id.as_str().to_owned()).or_default().push(game);
-            }
-        }
+        let by_store_id = index_by_store_id(&games);
         let app = |id: &str| App::new(id.into(), base.join(id.replace(':', "_")));
         let apps = ["steam:5", "steam:6", "gog:7", "steam:9", "gog:8"].map(app);
         let installs = launched(&games, &by_store_id, apps.into_iter());
@@ -260,7 +259,7 @@ pub(crate) mod tests {
         ];
         let builds = version::build(&dir, "v.jar", false).into_iter().collect();
         games[1].trainer = Some(model::Offer { id: games[1].id.clone(), cheats: 1, builds, revision: None });
-        let by_store_id = HashMap::from([("steam:1".to_owned(), games.iter().collect::<Vec<_>>())]);
+        let by_store_id = index_by_store_id(&games);
         let found = |name| {
             let app = App::new("steam:1".into(), dir.clone()).named(name);
             launched(&games, &by_store_id, [app].into_iter()).iter().map(|install| install.game.id().to_owned()).collect::<Vec<_>>()

@@ -17,7 +17,8 @@ window.impulse = async ({ id, method, url, headers, body }) => {
   let reply, status;
   try {
     // Bounds the body too: a reply that never comes would leave its caller waiting.
-    const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
+    // Refuse redirects so credential-bearing POST forms are never forwarded across origins.
+    const res = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(120000) });
     status = res.status;
     reply = { id, status, body: await res.text() };
   } catch (e) {

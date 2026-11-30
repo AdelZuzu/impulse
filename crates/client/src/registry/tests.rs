@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use futures::executor::block_on;
+use futures::{FutureExt, executor::block_on};
 use model::{Clear, Source, Text};
 
 use super::*;
@@ -137,6 +137,8 @@ fn a_download_goes_to_the_source_its_url_names() {
     for unrouted in ["c://tiles.io/1.png", "https://tiles.io/1.png", "no scheme"] {
         assert_eq!(registry.download(unrouted).unwrap_err().kind, FailureKind::Unsupported, "{unrouted}");
     }
+    let leaked = registry.download("c://tiles.io/1.png?token=secret#frag").unwrap_err();
+    assert!(!leaked.detail.contains("secret"), "{}", leaked.detail);
 }
 
 #[test]
@@ -166,7 +168,7 @@ fn a_removed_source_ends_its_streams_lets_nothing_late_through_and_answers_again
     let mut open = ask(&registry, "a:open");
     registry.remove(&a.id);
     a.open.lock().unwrap()[0].unbounded_send(Snapshot::Cached(None)).unwrap();
-    assert!(block_on(open.next()).is_none(), "the late copy is dropped and the stream ends");
+    assert!(open.next().now_or_never().is_some_and(|item| item.is_none()), "the late copy is dropped and the stream ends");
     assert_eq!(answer(&registry, "a:x"), "no source for a:x");
     assert_eq!(registry.texts().len(), 1);
     registry.add(every(&a));
@@ -175,7 +177,7 @@ fn a_removed_source_ends_its_streams_lets_nothing_late_through_and_answers_again
     a.open.lock().unwrap()[1].unbounded_send(Snapshot::Cached(None)).unwrap();
     assert!(matches!(block_on(again.next()), Some(Snapshot::Cached(None))), "the new registration answers");
     registry.add(every(&a));
-    assert!(block_on(again.next()).is_none(), "added again: the older registration's streams end");
+    assert!(again.next().now_or_never().is_some_and(|item| item.is_none()), "added again: the older registration's streams end");
     drop(registry);
     let changes: Vec<_> = block_on(changes.collect());
     let (added, removed) = (Change::Added(a.id.clone()), Change::Removed(a.id.clone()));

@@ -17,19 +17,19 @@ fn process(created: u64) -> Process {
 /// A canvas bound to `GAME`, whose DLL linked and, when `hooked`, reported its id and adapter.
 fn linked(hooked: bool) -> (State, UnboundedReceiver<CanvasEvent>) {
     let mut state = State::default();
-    state.record(&process(1), Load::Running);
-    state.linked(GAME, 1);
+    let proc = process(1);
+    state.record(&proc, Load::Running);
+    state.linked(GAME, Some(proc.clone()), 1);
     if hooked {
         hook(&mut state);
     }
     let (events, received) = mpsc::unbounded();
-    state.bind(GAME, events);
+    state.bind(&proc, events);
     (state, received)
 }
 
 fn hook(state: &mut State) {
-    let client = state.clients.get_mut(&GAME).unwrap();
-    (client.id, client.adapter) = (Some(5), Some(10370));
+    state.received(GAME, 5, r#"{"type":"graphics-hook-info","adapter_id":10370}"#).unwrap();
 }
 
 fn show(state: &mut State, rect: Rect, frame: Texture) {
@@ -97,11 +97,11 @@ fn after_a_late_send_the_whole_state_goes_again_and_a_hidden_layer_is_closed_aga
     let (mut state, _events) = linked(true);
     show(&mut state, RECT, FRAME);
     sent(&mut state);
-    state.clients.get_mut(&GAME).unwrap().unsure = true;
+    state.mark_unsure(GAME, 1);
     assert_eq!(sent(&mut state), ["global-init-config", "offscreen-window-info", "offscreen-window-frame-update"]);
     hide(&mut state);
     sent(&mut state);
-    state.clients.get_mut(&GAME).unwrap().unsure = true;
+    state.mark_unsure(GAME, 1);
     assert_eq!(sent(&mut state), ["global-init-config", "close-offscreen-window"]);
 }
 
@@ -139,7 +139,7 @@ fn a_canvas_closing_before_the_dll_said_anything_ends_without_a_word() {
 fn the_host_rests_only_without_a_canvas_and_a_link_of_ours_and_lets_the_others_go() {
     let (mut state, _events) = linked(true);
     state.window = 1;
-    state.clients.insert(7, Client::new(70));
+    state.clients.insert(7, Client::new(70, None));
     assert_eq!(state.idle(), None, "a canvas draws");
     state.canvases.get_mut(&GAME).unwrap().closing = true;
     sent(&mut state);
@@ -200,7 +200,7 @@ fn the_global_block_goes_only_over_an_interactive_layer_again_when_unsure_and_en
     show(&mut state, RECT, FRAME);
     assert_eq!(sent(&mut state), ["offscreen-window-info", "offscreen-window-frame-update", "global-block"]);
     assert!(sent(&mut state).is_empty());
-    state.clients.get_mut(&GAME).unwrap().unsure = true;
+    state.mark_unsure(GAME, 1);
     assert_eq!(sent(&mut state), ["global-init-config", "offscreen-window-info", "offscreen-window-frame-update", "global-block"]);
     state.canvases.get_mut(&GAME).unwrap().closing = true;
     assert!(unblocked(&bodies(&mut state)));
@@ -214,7 +214,7 @@ fn a_closed_canvas_s_last_words_go_again_while_sends_are_late() {
     state.canvases.get_mut(&GAME).unwrap().closing = true;
     assert_eq!(sent(&mut state), ["close-offscreen-window", "global-block"]);
     for _ in 0..2 {
-        state.clients.get_mut(&GAME).unwrap().unsure = true;
+        state.mark_unsure(GAME, 1);
         let bodies = bodies(&mut state);
         assert_eq!(bodies.len(), 3, "the init, then the last words");
         assert!(unblocked(&bodies));
@@ -227,7 +227,7 @@ fn a_new_canvas_lifts_the_old_one_s_block() {
     let (mut state, _old) = linked(true);
     blocked(&mut state);
     let (events, _new) = mpsc::unbounded();
-    state.bind(GAME, events);
+    state.bind(&process(1), events);
     let bodies = bodies(&mut state);
     assert_eq!(bodies.len(), 2);
     assert!(unblocked(&bodies));
@@ -236,14 +236,15 @@ fn a_new_canvas_lifts_the_old_one_s_block() {
 #[test]
 fn the_dll_s_words_reach_a_canvas_only_once_ready() {
     let (mut state, mut events) = linked(false);
-    state.heard(GAME, CanvasEvent::Resized { width: 1, height: 1 });
+    state.received(GAME, 5, r#"{"type":"offscreen-window-input","window_id":1,"msg":1,"wparam":0,"lparam":0}"#).unwrap();
+    state.received(GAME, 5, r#"{"type":"graphics-window-info","width":1,"height":1}"#).unwrap();
     assert!(events.next().now_or_never().is_none());
     hook(&mut state);
     sent(&mut state);
     let input = CanvasEvent::Input { layer: 0, message: 512, wparam: 0, lparam: 0 };
-    state.heard(GAME, input);
+    state.received(GAME, 5, r#"{"type":"offscreen-window-input","window_id":1,"msg":512,"wparam":0,"lparam":0}"#).unwrap();
     drop(state);
-    assert_eq!(ended(events), [CanvasEvent::Ready, input]);
+    assert_eq!(ended(events), [CanvasEvent::Ready, CanvasEvent::Resized { width: 1, height: 1 }, input]);
 }
 
 #[test]
@@ -274,7 +275,7 @@ fn a_new_canvas_closes_the_old_one_s_layers_unless_it_shows_them_and_the_old_eve
     show(&mut state, RECT, FRAME);
     sent(&mut state);
     let (events, _new) = mpsc::unbounded();
-    state.bind(GAME, events);
+    state.bind(&process(1), events);
     assert_eq!(sent(&mut state), ["close-offscreen-window"]);
     assert_eq!(ended(old), [CanvasEvent::Ready]);
     show(&mut state, RECT, FRAME);
@@ -284,12 +285,13 @@ fn a_new_canvas_closes_the_old_one_s_layers_unless_it_shows_them_and_the_old_eve
 #[test]
 fn a_canvas_bound_after_the_dll_reported_its_size_learns_it_once_ready() {
     let mut state = State::default();
-    state.record(&process(1), Load::Running);
-    state.linked(GAME, 1);
+    let proc = process(1);
+    state.record(&proc, Load::Running);
+    state.linked(GAME, Some(proc.clone()), 1);
     hook(&mut state);
-    state.clients.get_mut(&GAME).unwrap().size = Some((1772, 1041));
+    state.received(GAME, 5, r#"{"type":"graphics-window-info","width":1772,"height":1041}"#).unwrap();
     let (events, received) = mpsc::unbounded();
-    state.bind(GAME, events);
+    state.bind(&proc, events);
     sent(&mut state);
     drop(state);
     assert_eq!(ended(received), [CanvasEvent::Ready, CanvasEvent::Resized { width: 1772, height: 1041 }]);
@@ -302,4 +304,22 @@ fn a_new_process_under_an_old_pid_drops_the_old_link_and_canvas() {
     assert!(state.clients.is_empty() && state.canvases.is_empty());
     assert!(ended(events).is_empty());
     assert!(state.mapped.get(&GAME).is_some_and(|(known, _)| *known == process(2)));
+}
+
+#[test]
+fn an_untracked_link_is_dropped_when_a_new_process_takes_the_pid() {
+    let mut state = State::default();
+    state.linked(GAME, Some(process(1)), 1);
+    hook(&mut state);
+    state.record(&process(2), Load::Running);
+    assert!(state.clients.is_empty());
+}
+
+#[test]
+fn malformed_or_mismatched_client_id_and_oversized_resize_are_ignored() {
+    let (mut state, _events) = linked(true);
+    assert!(state.received(GAME, 99, r#"{"type":"graphics-hook-info","adapter_id":1}"#).is_none());
+    assert!(state.received(GAME, 99, "not json").is_none());
+    assert!(state.received(GAME, 5, r#"{"type":"graphics-window-info","width":2147483648,"height":100}"#).is_none());
+    assert_eq!(state.clients.get(&GAME).unwrap().id, Some(5));
 }

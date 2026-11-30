@@ -1,7 +1,10 @@
 //! `games.json`: what the user keeps about a game, the star and the play time, and about its trainer, the mods a
 //! run starts with, their collections, the pins and the folded sections.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::LazyLock,
+};
 
 use model::Ref;
 use serde::{Deserialize, Serialize};
@@ -15,6 +18,8 @@ use crate::{
 pub type Values = BTreeMap<String, f64>;
 /// A collection name's most characters.
 pub const NAME_LENGTH: usize = 24;
+/// Most collections kept per trainer so `games.json` and remote views stay bounded.
+pub const COLLECTIONS_LIMIT: usize = 32;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Collection {
@@ -64,18 +69,27 @@ impl TrainerProfile {
     pub fn blank() -> &'static Self {
         &BLANK_TRAINER
     }
+
+    /// Adds `collection`, or updates `was` in place; `false` when adding past `COLLECTIONS_LIMIT`.
+    pub fn keep_collection(&mut self, was: Option<&Collection>, collection: Collection) -> bool {
+        match was {
+            Some(was) => {
+                if let Some(kept) = self.collections.iter_mut().find(|kept| *kept == was) {
+                    (kept.name, kept.icon) = (collection.name, collection.icon);
+                }
+                true
+            }
+            None if self.collections.len() < COLLECTIONS_LIMIT => {
+                self.collections.push(collection);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
-static BLANK_GAME: GameProfile = GameProfile { favorite: false, sessions: 0, played: 0, last: 0 };
-
-static BLANK_TRAINER: TrainerProfile = TrainerProfile {
-    save_mods: false,
-    values: Values::new(),
-    collections: Vec::new(),
-    pinned: None,
-    folded: BTreeSet::new(),
-    folded_labels: BTreeSet::new(),
-};
+static BLANK_GAME: LazyLock<GameProfile> = LazyLock::new(GameProfile::default);
+static BLANK_TRAINER: LazyLock<TrainerProfile> = LazyLock::new(TrainerProfile::default);
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -156,6 +170,18 @@ mod tests {
         let back = Profiles::load(&paths);
         assert!(back.game(&old).favorite && back.game(&new).sessions == 1);
         assert_eq!(back.trainer(&trainer).collections[0].mods["a"], 1.);
+
+        let mut capped = TrainerProfile::default();
+        let item = |name: &str| Collection::new(name, "skull", Values::from([("a".to_owned(), 1.)])).unwrap();
+        for at in 0..COLLECTIONS_LIMIT {
+            assert!(capped.keep_collection(None, item(&format!("c{at}"))));
+        }
+        assert!(!capped.keep_collection(None, item("extra")));
+        assert_eq!(capped.collections.len(), COLLECTIONS_LIMIT);
+        let first = capped.collections[0].clone();
+        assert!(capped.keep_collection(Some(&first), item("renamed")));
+        assert_eq!(capped.collections[0].name, "renamed");
+
         fs::remove_dir_all(&dir).unwrap();
     }
 }

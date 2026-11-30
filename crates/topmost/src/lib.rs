@@ -34,6 +34,15 @@ thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
 }
 
+struct EventHook(HWINEVENTHOOK);
+
+impl Drop for EventHook {
+    fn drop(&mut self) {
+        // SAFETY: an event hook registered on this thread, unhooked once.
+        unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
 /// Dropping it stops the watch.
 pub struct Watch {
     thread: u32,
@@ -65,10 +74,10 @@ impl Watch {
                     let _ = ready.send(Err(io::Error::other("cannot watch the foreground window")));
                     return;
                 }
+                let _hook = EventHook(hook);
                 let _ = ready.send(Ok(GetCurrentThreadId()));
                 // The hook is called from inside this loop.
                 while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {}
-                UnhookWinEvent(hook);
             }
         })?;
         let thread = started.recv().map_err(|_| io::Error::other("the topmost thread ended"))??;

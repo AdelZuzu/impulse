@@ -3,7 +3,7 @@
 
 use client::{
     library::GameId,
-    profile::{Collection, NAME_LENGTH, Values},
+    profile::{COLLECTIONS_LIMIT, Collection, NAME_LENGTH, Values},
     trainer::Sheet,
 };
 use gpui_kit::{
@@ -67,7 +67,7 @@ impl CheatList {
         let tk = tokens(cx);
         let collections = &self.trainers.read(cx).trainer_profile(game).collections;
         // A new one is made of the mods that are on.
-        let addable = running && sheet.active() > 0;
+        let addable = running && sheet.active() > 0 && collections.len() < COLLECTIONS_LIMIT;
         let add_tip = t(cx, key::CHEATS_COLLECT_TIP);
         let chips = collections
             .iter()

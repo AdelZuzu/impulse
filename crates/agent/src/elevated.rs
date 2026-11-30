@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{handle::Handle, image::Image, inject};
+use crate::{handle::Handle, image::Image, inject, process};
 
 const FLAG: &str = "--agent-load";
 // UAC's prompt is answered before the copy starts: this covers its load alone.
@@ -171,13 +171,14 @@ impl Request {
     fn load(self, publishers: &[&str]) -> u32 {
         let Ok(image) = Image::open(&self.image, publishers) else { return REFUSED };
         let loaded = match &self.export {
-            Some(export) => inject::load(&self.target, &image, export, &self.arg),
-            None => inject::map(&self.target, &image),
+            Some(export) => inject::export(image.path(), export)
+                .and_then(|start| inject::open(self.target.pid).and_then(|h| inject::load_in(&h, &self.target, &image, start, &self.arg))),
+            None => inject::open(self.target.pid).and_then(|h| inject::map_in(&h, &self.target, &image)),
         };
         match loaded {
             Ok(()) => LOADED,
-            Err(e) if inject::marked(&e, FailureKind::Protected) => DENIED,
-            Err(e) if inject::marked(&e, FailureKind::Architecture { needs_x64: image.x64() }) => ARCHITECTURE,
+            Err(e) if process::marked(&e, FailureKind::Protected) => DENIED,
+            Err(e) if process::marked(&e, FailureKind::Architecture { needs_x64: image.x64() }) => ARCHITECTURE,
             Err(_) => FAILED,
         }
     }

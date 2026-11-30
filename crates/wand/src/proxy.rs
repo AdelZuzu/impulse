@@ -13,6 +13,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::binary;
+
 // The names Wand's service and the stand-in use beside the launcher.
 const BACKUP: &str = ".wand-backup";
 const CONFIG: &str = ".wand-config";
@@ -74,10 +76,41 @@ fn inside(field: &str, path: &str, exe: bool) -> Result<String, String> {
     plain.ok_or_else(|| format!("launch.proxy.{field} '{path}' is not a file in the game's folder"))
 }
 
-/// The stand-in in place of the launcher; dropping it puts the launcher back. Blocks.
+/// The stand-in in place of the launcher; dropping it puts the launcher back off the dropping thread.
 pub struct Mounted {
+    state: Option<MountState>,
+}
+
+struct MountState {
     launcher: PathBuf,
+    ours_hash: String,
     _lease: Lease,
+}
+
+impl MountState {
+    fn unmount(self) {
+        if let Err(e) = unmount(&self.launcher, &self.ours_hash) {
+            // The stand-in restores it itself at the next start.
+            log::warn!("cannot put {} back: {e}", self.launcher.display());
+        }
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.take() {
+            blocking::unblock(move || state.unmount()).detach();
+        }
+    }
+}
+
+#[cfg(test)]
+impl Mounted {
+    fn unmount_sync(mut self) {
+        if let Some(state) = self.state.take() {
+            state.unmount();
+        }
+    }
 }
 
 /// Launchers a mount holds until they are back: a retry waits for the restore of the run before it.
@@ -109,16 +142,17 @@ impl Drop for Lease {
 /// stand-in starts. `check` vets the copy that will run. A stand-in left by a start that never came (ours, or
 /// another Wand version's: it passes `check`) keeps its backup; any other leftover is refused, never overwritten.
 pub fn mount(stand_in: &Path, install: &Path, proxy: &Proxy, check: impl Fn(&Path) -> Result<()>) -> Result<Mounted> {
-    let launcher = install.join(&proxy.launcher);
+    // Resolve links on the install and parent first so lease, mount, and restore share one concrete entry.
+    let real = |path: &Path| fs::canonicalize(path).with_context(|| format!("cannot find {}", path.display()));
+    let real_install = real(install)?;
+    let raw_launcher = install.join(&proxy.launcher);
+    let real_parent = real(raw_launcher.parent().unwrap_or(install))?;
+    ensure!(real_parent.starts_with(&real_install), "{} leads out of the game's folder", raw_launcher.display());
+    let file_name = raw_launcher.file_name().context("launcher has no file name")?;
+    let launcher = real_parent.join(file_name);
     let backup = beside(&launcher, BACKUP);
     let lease = Lease::take(&launcher)?;
-    // A link in the game's folder must not carry the writes out of it.
-    let real = |path: &Path| fs::canonicalize(path).with_context(|| format!("cannot find {}", path.display()));
-    ensure!(
-        real(launcher.parent().unwrap_or(install))?.starts_with(real(install)?),
-        "{} leads out of the game's folder",
-        launcher.display()
-    );
+
     let ours = fs::read(stand_in).with_context(|| format!("cannot read {}", stand_in.display()))?;
     let theirs = fs::read(&launcher).with_context(|| format!("cannot read {}", launcher.display()))?;
     let stood_in = theirs == ours || check(&launcher).is_ok();
@@ -128,32 +162,37 @@ pub fn mount(stand_in: &Path, install: &Path, proxy: &Proxy, check: impl Fn(&Pat
         (true, false) => bail!("{} is Wand's stand-in, without the launcher it stands for", launcher.display()),
         (false, true) => bail!("{} is left from an earlier start", backup.display()),
     }
-    // From here a failure puts the launcher back.
-    let mounted = Mounted { launcher, _lease: lease };
-    if theirs != ours {
-        fs::write(&mounted.launcher, &ours).with_context(|| format!("cannot write {}", mounted.launcher.display()))?;
-    }
-    check(&mounted.launcher)?;
-    let config = serde_json::to_vec(&proxy.config).context("cannot write the proxy's config")?;
-    fs::write(beside(&mounted.launcher, CONFIG), config).context("cannot write the proxy's config")?;
-    Ok(mounted)
-}
-
-impl Drop for Mounted {
-    fn drop(&mut self) {
-        if let Err(e) = unmount(&self.launcher) {
-            // The stand-in restores it itself at the next start.
-            log::warn!("cannot put {} back: {e}", self.launcher.display());
+    // From here a failure puts the launcher back before it returns.
+    let state = MountState { launcher, ours_hash: binary::sha256(&ours), _lease: lease };
+    let written = (|| -> Result<()> {
+        let launcher = &state.launcher;
+        if theirs != ours {
+            disk::replace(launcher, &ours).with_context(|| format!("cannot write {}", launcher.display()))?;
+        }
+        check(launcher)?;
+        let config = serde_json::to_vec(&proxy.config).context("cannot write the proxy's config")?;
+        disk::replace(&beside(launcher, CONFIG), &config).context("cannot write the proxy's config")
+    })();
+    match written {
+        Ok(()) => Ok(Mounted { state: Some(state) }),
+        Err(e) => {
+            state.unmount();
+            Err(e)
         }
     }
 }
 
 /// The stand-in moves itself to `.wand` once the game starts; a running one cannot be removed yet.
-fn unmount(launcher: &Path) -> io::Result<()> {
+fn unmount(launcher: &Path, ours_hash: &str) -> io::Result<()> {
     let (backup, left) = (beside(launcher, BACKUP), beside(launcher, LEFT));
     remove(&left).ok();
     if backup.exists() {
         if launcher.exists() {
+            if !binary::hash_of(launcher).is_ok_and(|hash| hash == ours_hash) {
+                // An update replaced the stand-in while `.wand-backup` stayed; keep the newer real launcher.
+                log::warn!("{} was replaced while mounted; leaving it untouched", launcher.display());
+                return remove(&beside(launcher, CONFIG));
+            }
             fs::rename(launcher, &left)?;
         }
         if let Err(e) = fs::rename(&backup, launcher) {
@@ -256,7 +295,7 @@ mod tests {
         assert_eq!(fs::read(beside(&launcher, BACKUP)).unwrap(), ORIGINAL);
         let config: Value = serde_json::from_slice(&fs::read(beside(&launcher, CONFIG)).unwrap()).unwrap();
         assert_eq!(config, json!({"exe": "Game\\Binaries\\Win64\\AceCombat8.exe", "flags": 0}));
-        drop(mounted);
+        mounted.unmount_sync();
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
         assert_eq!(files(&game), ["start_protected_game.exe"]);
         fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
@@ -271,7 +310,7 @@ mod tests {
         fs::write(&launcher, STAND_IN).unwrap();
         let again = mount(&stand_in, &game, &ace_combat(), signed).unwrap();
         assert_eq!(fs::read(beside(&launcher, BACKUP)).unwrap(), ORIGINAL);
-        drop(again);
+        again.unmount_sync();
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
         fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
     }
@@ -288,7 +327,7 @@ mod tests {
             let retry = retry.join().unwrap();
             assert_eq!(fs::read(&launcher).unwrap(), STAND_IN, "the first restore left the retry's stand-in alone");
             assert!(beside(&launcher, CONFIG).exists());
-            drop(retry);
+            retry.unmount_sync();
         });
         assert_eq!(files(&game), ["start_protected_game.exe"]);
         fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
@@ -334,9 +373,21 @@ mod tests {
         fs::rename(&launcher, beside(&launcher, LEFT)).unwrap();
         fs::rename(beside(&launcher, BACKUP), &launcher).unwrap();
         fs::remove_file(beside(&launcher, CONFIG)).unwrap();
-        drop(mounted);
+        mounted.unmount_sync();
         assert_eq!(files(&game), ["start_protected_game.exe"]);
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
+        fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn unmount_keeps_a_newer_launcher_that_replaced_the_stand_in() {
+        let (stand_in, game) = install("updated");
+        let launcher = game.join("start_protected_game.exe");
+        let mounted = mount(&stand_in, &game, &ace_combat(), signed).unwrap();
+        fs::write(&launcher, b"updated real launcher").unwrap();
+        mounted.unmount_sync();
+        assert_eq!(fs::read(&launcher).unwrap(), b"updated real launcher");
+        assert!(!beside(&launcher, CONFIG).exists());
         fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
     }
 
@@ -358,7 +409,7 @@ mod tests {
         let status = Command::new(&launcher).env("SteamAppId", "480").current_dir(&game).status().unwrap();
         assert!(status.success(), "{status}");
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL, "the stand-in put the launcher back");
-        drop(mounted);
+        mounted.unmount_sync();
         assert_eq!(files(&game), ["Game", "start_protected_game.exe"]);
         fs::remove_dir_all(game.parent().unwrap()).unwrap();
     }

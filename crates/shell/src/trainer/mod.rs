@@ -217,6 +217,17 @@ impl Trainers {
         cx.notify();
     }
 
+    /// Updates hotkeys on every cached or waiting sheet of `trainer`.
+    pub fn rebind(&mut self, trainer: &Ref, slots: impl Fn(&Sheet, &App) -> Vec<Vec<Option<Chord>>>, cx: &mut Context<Self>) {
+        let rebound = self.shelf.rebind(trainer, |sheet| slots(sheet, cx));
+        if !rebound.is_empty() {
+            for game in rebound {
+                cx.emit(TrainerEvent::Rebound(game));
+            }
+            cx.notify();
+        }
+    }
+
     pub fn set(&mut self, game: &GameId, index: usize, value: f64, cx: &mut Context<Self>) {
         let Some(sheet) = self.shelf.sheet_mut(game) else { return };
         sheet.values[index] = value;
@@ -226,26 +237,32 @@ impl Trainers {
 
     /// Every cheat at rest, as a trainer starts.
     pub fn reset(&mut self, game: &GameId, cx: &mut Context<Self>) {
-        if let Some(sheet) = self.shelf.sheet_mut(game) {
-            sheet.reset();
+        let Some(sheet) = self.shelf.sheet_mut(game) else { return };
+        sheet.reset();
+        cx.emit(TrainerEvent::Changed(game.clone()));
+        cx.notify();
+    }
+
+    pub fn toggle_pin(&mut self, game: &GameId, index: usize, cx: &mut Context<Self>) {
+        if self.edit_sheet(game, |sheet, profile| sheet.toggle_pin(index, profile)) {
             cx.emit(TrainerEvent::Changed(game.clone()));
             cx.notify();
         }
     }
 
-    pub fn toggle_pin(&mut self, game: &GameId, index: usize, cx: &mut Context<Self>) {
-        let Some(sheet) = self.shelf.sheet_mut(game) else { return };
-        let trainer = sheet.trainer.clone();
-        self.profiles.edit_trainer(&trainer, |profile| sheet.toggle_pin(index, profile));
-        cx.emit(TrainerEvent::Changed(game.clone()));
-        cx.notify();
+    pub fn toggle_fold(&mut self, game: &GameId, section: &str, cx: &mut Context<Self>) {
+        if self.edit_sheet(game, |sheet, profile| sheet.toggle_fold(section, profile)) {
+            cx.notify();
+        }
     }
 
-    pub fn toggle_fold(&mut self, game: &GameId, section: &str, cx: &mut Context<Self>) {
-        let Some(sheet) = self.shelf.sheet_mut(game) else { return };
+    /// Edits the profile of `game`'s trainer through its sheet; every copy of that trainer shows the change.
+    fn edit_sheet(&mut self, game: &GameId, change: impl FnOnce(&Sheet, &mut TrainerProfile)) -> bool {
+        let Some(sheet) = self.shelf.sheet(game) else { return false };
         let trainer = sheet.trainer.clone();
-        self.profiles.edit_trainer(&trainer, |profile| sheet.toggle_fold(section, profile));
-        cx.notify();
+        self.profiles.edit_trainer(&trainer, |profile| change(sheet, profile));
+        self.shelf.restore(&trainer, self.profiles.trainer(&trainer));
+        true
     }
 
     pub fn toggle_favorite(&mut self, game: &GameId, cx: &mut Context<Self>) {
@@ -271,16 +288,10 @@ impl Trainers {
     }
 
     /// Renames `was` and changes its icon, or adds `collection`. Found by value: a device may have deleted one meanwhile.
-    pub fn keep_collection(&mut self, game: &GameId, was: Option<&Collection>, collection: Collection, cx: &mut Context<Self>) {
-        let change = |profile: &mut TrainerProfile| match was {
-            Some(was) => {
-                if let Some(kept) = profile.collections.iter_mut().find(|kept| *kept == was) {
-                    (kept.name, kept.icon) = (collection.name, collection.icon);
-                }
-            }
-            None => profile.collections.push(collection),
-        };
-        self.edit_trainer(game, change, cx);
+    pub fn keep_collection(&mut self, game: &GameId, was: Option<&Collection>, collection: Collection, cx: &mut Context<Self>) -> bool {
+        let mut kept = false;
+        self.edit_trainer(game, |profile| kept = profile.keep_collection(was, collection), cx);
+        kept
     }
 
     pub fn delete_collection(&mut self, game: &GameId, at: usize, cx: &mut Context<Self>) {

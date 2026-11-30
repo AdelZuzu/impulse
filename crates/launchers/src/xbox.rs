@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use std::{collections::HashMap, path::PathBuf};
 
 use super::{
     App,
@@ -40,14 +37,15 @@ pub fn apps(known: impl Fn(&str) -> bool) -> Vec<App> {
         }
         let root = registry::open(&packages, &full, View::Wow64).and_then(|key| registry::string(&key, "PackageRootFolder"));
         if let Some(root) = root {
-            found.insert(store_id, Package { rank, full, root });
+            found.insert(store_id, Package { rank, full: full.to_lowercase(), root });
         }
     }
-    let mut folders = package_folders(found.values().map(|package| package.full.to_lowercase()).collect());
+    let mut folders: HashMap<String, Vec<PathBuf>> = found.values().map(|package| (package.full.clone(), Vec::new())).collect();
+    package_folders(&mut folders);
     let apps = found.into_iter().map(|(store_id, Package { full, root, .. })| {
         let location = PathBuf::from(root);
         let mut app = App::new(store_id, location.clone());
-        app.alternates = folders.remove(&full.to_lowercase()).unwrap_or_default();
+        app.alternates = folders.remove(&full).unwrap_or_default();
         app.alternates.retain(|folder| !same_path(folder, &location));
         app
     });
@@ -56,14 +54,12 @@ pub fn apps(known: impl Fn(&str) -> bool) -> Vec<App> {
 
 /// Each package's other folders by lower-cased full name: a GDK game may run from its `InstalledLocation`
 /// or a mutable copy rather than the package root.
-fn package_folders(wanted: HashSet<String>) -> HashMap<String, Vec<PathBuf>> {
-    let Some(data) = registry::open(LOCAL_MACHINE, PACKAGE_DATA, View::Wow64) else {
-        return HashMap::new();
-    };
-    let mut out = HashMap::new();
-    for (_, key) in registry::children(&data, View::Wow64) {
-        let Some(full) = registry::string(&key, "PackageFullName").map(|full| full.to_lowercase()).filter(|full| wanted.contains(full))
-        else {
+fn package_folders(folders_by_full: &mut HashMap<String, Vec<PathBuf>>) {
+    for (_, key) in registry::children(LOCAL_MACHINE, PACKAGE_DATA, View::Wow64) {
+        let Some(full) = registry::string(&key, "PackageFullName").map(|full| full.to_lowercase()) else {
+            continue;
+        };
+        let Some(slot) = folders_by_full.get_mut(&full) else {
             continue;
         };
         let mut folders: Vec<PathBuf> = Vec::new();
@@ -74,9 +70,8 @@ fn package_folders(wanted: HashSet<String>) -> HashMap<String, Vec<PathBuf>> {
                 folders.push(folder);
             }
         }
-        out.insert(full, folders);
+        *slot = folders;
     }
-    out
 }
 
 // Full name: name_version_arch_resourceId_publisherId; family: name_publisherId.
@@ -104,6 +99,8 @@ mod tests {
     #[test]
     fn package_folders_of_this_machine_read_without_failing() {
         // Whatever is installed: only the read is checked, and that an unwanted package is not.
-        assert!(package_folders(HashSet::from(["no.such.package_1.0.0.0_x64__x".into()])).is_empty());
+        let mut folders = HashMap::from([("no.such.package_1.0.0.0_x64__x".into(), Vec::new())]);
+        package_folders(&mut folders);
+        assert!(folders["no.such.package_1.0.0.0_x64__x"].is_empty());
     }
 }

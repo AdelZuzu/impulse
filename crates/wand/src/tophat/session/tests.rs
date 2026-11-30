@@ -1,4 +1,7 @@
-use futures::{channel::mpsc::unbounded, executor::block_on};
+use std::task::Poll;
+
+use futures::{channel::mpsc::channel, executor::block_on};
+use model::{Failure, FailureKind};
 
 use super::{
     super::{
@@ -16,8 +19,8 @@ async fn soon<T>(work: impl Future<Output = T>) -> T {
 
 /// The service's end of a session.
 struct Fake {
-    to_session: UnboundedSender<Vec<u8>>,
-    from_session: UnboundedReceiver<Vec<u8>>,
+    to_session: Sender<Vec<u8>>,
+    from_session: futures::channel::mpsc::UnboundedReceiver<Vec<u8>>,
 }
 
 struct Request {
@@ -27,8 +30,8 @@ struct Request {
 }
 
 fn link() -> (Channel, Fake) {
-    let (to_session, incoming) = unbounded();
-    let (outgoing, from_session) = unbounded();
+    let (to_session, incoming) = channel(4096);
+    let (outgoing, from_session) = futures::channel::mpsc::unbounded();
     (Channel { incoming, outgoing }, Fake { to_session, from_session })
 }
 
@@ -53,16 +56,23 @@ impl Fake {
         (request.seq, command.text(0), params)
     }
 
-    fn reply(&self, seq: u64, payload: Vec<u8>) {
-        self.to_session.unbounded_send(from_service("command_response", &payload, seq)).unwrap();
+    fn reply(&mut self, seq: u64, payload: Vec<u8>) {
+        self.to_session.try_send(from_service("command_response", &payload, seq)).unwrap();
     }
 
-    fn ok(&self, seq: u64) {
+    fn ok(&mut self, seq: u64) {
         self.reply(seq, table(&[(0, Field::Bool(true)), (6, Field::U8(0))]));
     }
 
-    fn event(&self, kind: &str, payload: &[u8]) {
-        self.to_session.unbounded_send(from_service(kind, payload, 0)).unwrap();
+    fn event(&mut self, kind: &str, payload: &[u8]) {
+        self.to_session.try_send(from_service(kind, payload, 0)).unwrap();
+    }
+
+    fn verdict(&mut self, id: u64, code: u64) {
+        let mut answer = vec![0u8; 24];
+        answer[8..16].copy_from_slice(&id.to_le_bytes());
+        answer[16..].copy_from_slice(&code.to_le_bytes());
+        self.event("trainer_value_response", &answer);
     }
 }
 
@@ -94,22 +104,29 @@ async fn start_loads_the_plugin_runs_the_mod_and_waits_for_ready() {
     let variables = ["hp".to_owned(), "mp".to_owned()];
     let (plugin, trainer) = (Image::unchecked(PLUGIN_DLL), Image::unchecked(TRAINER_DLL));
     let run = Run { process_id: 4242, game_version: 7, trainer, variables: &variables };
-    let service = async {
-        let load = fake.request().await;
-        assert_eq!(load.kind, "LoadPlugin");
-        let load_args = Table::root(&load.payload).unwrap();
-        assert_eq!((load_args.text(0), load_args.text(1)), ("trainerlib".to_owned(), PLUGIN_DLL.to_owned()));
-        fake.reply(load.seq, table(&[(0, Field::Bool(true)), (2, Field::U64(7))]));
+    let mut start = pin!(session.start(plugin, run));
+    assert!(matches!(futures::poll!(&mut start), Poll::Pending));
 
-        let (seq, name, params) = fake.command().await;
-        assert_eq!(name, "trainer_run_mod_json");
-        let expected = json!({"processId": 4242, "gameVersion": 7, "trainerDllPath": TRAINER_DLL, "initialVars": ["hp", "mp"]});
-        assert_eq!(params, expected);
-        fake.ok(seq);
-        fake.event("trainer_ready", &[]);
+    let load = fake.request().await;
+    assert_eq!(load.kind, "LoadPlugin");
+    let load_args = Table::root(&load.payload).unwrap();
+    assert_eq!((load_args.text(0), load_args.text(1)), ("trainerlib".to_owned(), PLUGIN_DLL.to_owned()));
+    fake.reply(load.seq, table(&[(0, Field::Bool(true)), (2, Field::U64(7))]));
+
+    let (seq, name, params) = tokio::select! {
+        res = &mut start => panic!("finished before command: {res:?}"),
+        cmd = fake.command() => cmd,
     };
-    let (started, ()) = tokio::join!(session.start(plugin, run), service);
-    started.unwrap();
+    assert_eq!(name, "trainer_run_mod_json");
+    let expected = json!({"processId": 4242, "gameVersion": 7, "trainerDllPath": TRAINER_DLL, "initialVars": ["hp", "mp"]});
+    assert_eq!(params, expected);
+    fake.ok(seq);
+    // Let the driver consume the command reply, then confirm start is still waiting for trainer_ready.
+    tokio::task::yield_now().await;
+    assert!(matches!(futures::poll!(&mut start), Poll::Pending));
+
+    fake.event("trainer_ready", &[]);
+    soon(&mut start).await.unwrap();
     assert_eq!(session.phase(), Phase::Ready);
 }
 
@@ -175,10 +192,7 @@ async fn set_value_returns_the_trainers_verdict() {
         assert_eq!(name, "trainer_push_client_req_from_json");
         assert_eq!((&params["name"], &params["value"]), (&json!("hp"), &json!(1.0)));
         fake.ok(seq);
-        let mut verdict = vec![0u8; 24];
-        verdict[8..16].copy_from_slice(&params["requestId"].as_u64().unwrap().to_le_bytes());
-        verdict[16..].copy_from_slice(&1u64.to_le_bytes());
-        fake.event("trainer_value_response", &verdict);
+        fake.verdict(params["requestId"].as_u64().unwrap(), 1);
     };
     let (outcome, ()) = tokio::join!(session.set_value("hp", 1.0), service);
     assert_eq!(outcome.unwrap(), Outcome::Changed);
@@ -195,10 +209,7 @@ impl Fake {
             pushed[48..].copy_from_slice(&value.to_le_bytes());
             self.event("trainer_value_request", &pushed);
         }
-        let mut answer = vec![0u8; 24];
-        answer[8..16].copy_from_slice(&params["requestId"].as_u64().unwrap().to_le_bytes());
-        answer[16..].copy_from_slice(&verdict.to_le_bytes());
-        self.event("trainer_value_response", &answer);
+        self.verdict(params["requestId"].as_u64().unwrap(), verdict);
         (params["name"].as_str().unwrap().to_owned(), params["value"].as_f64().unwrap())
     }
 }
@@ -212,9 +223,16 @@ async fn position_is_what_the_trainer_pushes_for_this_request() {
     };
     let (position, ()) = tokio::join!(session.position(), service);
     assert_eq!(position.unwrap(), [1.5, -2., 3.]);
-    // The answer to the first request does not count for the second.
-    let (position, _) = tokio::join!(session.position(), fake.take_value(&[], 1));
-    assert!(position.unwrap_err().to_string().contains("wm_coord_get"));
+    // The answer to the first request does not count for the second, even partially.
+    let (position, _) =
+        tokio::join!(session.position(), fake.take_value(&[("wm_coord_x", 9.), ("wm_coord_y", 8.), ("wm_coord_get", 1.)], 1));
+    assert!(position.unwrap_err().to_string().contains("wm_coord_z"));
+    // Non-finite axes are rejected rather than returned.
+    let (position, _) = tokio::join!(
+        session.position(),
+        fake.take_value(&[("wm_coord_x", f64::NAN), ("wm_coord_y", 2.), ("wm_coord_z", 3.), ("wm_coord_get", 1.)], 1)
+    );
+    assert!(position.unwrap_err().to_string().contains("invalid wm_coord_x"));
 }
 
 #[tokio::test]
@@ -232,19 +250,35 @@ async fn teleport_sets_the_axes_then_asks_the_trainer_to_move() {
     moved.unwrap();
     let sent: Vec<_> = sent.iter().map(|(name, value)| (name.as_str(), *value)).collect();
     assert_eq!(sent, [("wm_coord_x", 7.), ("wm_coord_y", 8.), ("wm_coord_z", 9.), ("wm_coord_set", -1.)]);
-    // A refused axis ends it before the trainer is asked to move.
+    // A refused axis ends it before the trainer is asked to move and marks Refused.
     let service = async {
         for verdict in [0, 2, 0] {
             fake.take_value(&[], verdict).await;
         }
     };
     let (moved, ()) = tokio::join!(session.teleport([7., 8., 9.]), service);
-    assert!(moved.unwrap_err().to_string().contains("refused"));
+    let failure = Failure::from(moved.unwrap_err());
+    assert_eq!(failure.kind, FailureKind::Refused);
+    assert!(failure.detail.contains("refused"));
+}
+
+#[tokio::test]
+async fn distinct_non_location_wm_values_do_not_grow_the_cache() {
+    let (session, mut fake, _events) = started().await;
+    for i in 0..8 {
+        let name = format!("wm_custom_{i}");
+        let mut pushed = vec![0u8; 56];
+        pushed[16..16 + name.len()].copy_from_slice(name.as_bytes());
+        fake.event("trainer_value_request", &pushed);
+    }
+    fake.event("trainer_ready", &[]);
+    tokio::task::yield_now().await;
+    assert!(session.shared.values.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn the_services_events_reach_the_consumer() {
-    let (channel, fake) = link();
+    let (channel, mut fake) = link();
     let (_session, mut events) = Session::open(Handle::current(), channel, "cid");
     fake.event("trainer_status", b"loading\0");
     fake.event("trainer_initializing", &[]);
@@ -328,7 +362,7 @@ async fn a_cancelled_call_leaves_no_waiter_behind() {
 
 #[tokio::test]
 async fn a_consumer_that_falls_behind_loses_events_instead_of_growing_memory() {
-    let (channel, fake) = link();
+    let (channel, mut fake) = link();
     let (session, mut events) = Session::open(Handle::current(), channel, "cid");
     for _ in 0..EVENT_BACKLOG * 2 {
         fake.event("trainer_log", b"noise");
@@ -359,9 +393,7 @@ fn calls_work_from_a_thread_without_a_runtime() {
         let _enter = runtime.enter();
         let (seq, _, params) = block_on(fake.command());
         fake.ok(seq);
-        let mut verdict = vec![0u8; 24];
-        verdict[8..16].copy_from_slice(&params["requestId"].as_u64().unwrap().to_le_bytes());
-        fake.event("trainer_value_response", &verdict);
+        fake.verdict(params["requestId"].as_u64().unwrap(), 0);
     });
     assert_eq!(block_on(session.set_value("hp", 1.0)).unwrap(), Outcome::Set);
     service.join().unwrap();

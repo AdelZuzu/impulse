@@ -17,9 +17,12 @@ use tao::{
     platform::windows::{EventLoopBuilderExtWindows, WindowBuilderExtWindows},
     window::{Window, WindowBuilder},
 };
+use url::Url;
 use webview2_com::{Error::WindowsError, Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2, take_pwstr};
 use windows::core::{HSTRING, Interface, PWSTR};
-use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows, http::Response as HttpResponse};
+use wry::{
+    NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows, http::Response as HttpResponse,
+};
 
 use super::{BRIDGE, Cmd, Request, Response, offline};
 use crate::{
@@ -27,12 +30,14 @@ use crate::{
     texts::{PROBE_FAILED, PROBE_OK, text},
 };
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Response>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, (oneshot::Sender<Result<Response>>, Instant)>>>;
 // Fields drop in order: the WebView closes before its window.
 type Bridge = (WebView, WebContext, Window);
 
 // A running WebView2 commits ~65 MB across its processes, so it runs only around requests.
 const IDLE: Duration = Duration::from_secs(30);
+// Longer than JS's 120 s fetch timeout plus 15 s probe, so only a dead/wedged renderer triggers it.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
 // wry's defaults, then no GPU process and the network service inside the browser process.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=NetworkServiceInProcess2 \
@@ -90,23 +95,34 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
                 }
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                let now = Instant::now();
+                let idle = now >= last + IDLE;
                 // A page that never loaded would hold its queue forever.
-                if !ready {
+                if !ready && idle {
                     for (_, tx) in queue.drain(..) {
                         let _ = tx.send(Err(offline("the bridge page did not load")));
                     }
                 }
-                if queue.is_empty() && pending.lock().unwrap().is_empty() {
+                // A request past its deadline: the renderer is dead or stuck, so everything goes again on a new one.
+                if pending.lock().unwrap().values().any(|(_, at)| now >= *at) {
+                    fail_all(&mut queue, &pending, "webview request timed out");
+                    (bridge, ready) = (None, false);
+                    log::warn!("WebView2 bridge reset after request timeout");
+                } else if !queue.is_empty() || !pending.lock().unwrap().is_empty() {
+                    last = now;
+                } else if idle {
                     (bridge, ready) = (None, false);
                     log::debug!("WebView2 closed while idle");
-                } else {
-                    last = Instant::now();
                 }
             }
             _ => {}
         }
         *flow = match bridge {
-            Some(_) => ControlFlow::WaitUntil(last + IDLE),
+            Some(_) => {
+                let deadline = pending.lock().unwrap().values().map(|(_, at)| *at).min();
+                let until = deadline.map_or(last + IDLE, |at| at.min(last + IDLE));
+                ControlFlow::WaitUntil(until)
+            }
             None => ControlFlow::Wait,
         };
         let Some((webview, ..)) = bridge.as_ref().filter(|_| ready) else {
@@ -114,14 +130,23 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
         };
         for (request, tx) in queue.drain(..) {
             next_id += 1;
-            pending.lock().unwrap().insert(next_id, tx);
+            pending.lock().unwrap().insert(next_id, (tx, Instant::now() + REQUEST_TIMEOUT));
             let sent = serde_json::to_string(&Call { id: next_id, request: &request })
                 .is_ok_and(|json| webview.evaluate_script(&format!("impulse({json})")).is_ok());
-            if !sent && let Some(tx) = pending.lock().unwrap().remove(&next_id) {
+            if !sent && let Some((tx, _)) = pending.lock().unwrap().remove(&next_id) {
                 let _ = tx.send(Err(offline("webview dispatch failed")));
             }
         }
     });
+}
+
+fn fail_all(queue: &mut Vec<(Request, oneshot::Sender<Result<Response>>)>, pending: &Pending, why: &str) {
+    for (_, tx) in queue.drain(..) {
+        let _ = tx.send(Err(offline(why)));
+    }
+    for (_, (tx, _)) in pending.lock().unwrap().drain() {
+        let _ = tx.send(Err(offline(why)));
+    }
 }
 
 // After some hard kills WebView2 keeps the profile busy for about 50 s; a clean exit frees it at once.
@@ -169,20 +194,22 @@ fn build_retrying(
 // COM: WebViewBuilder::build runs CoInitializeEx(STA) on this thread, and tao skips OLE with drag and drop off.
 fn build(data_dir: &Path, wand: &str, target: &EventLoopWindowTarget<Cmd>, proxy: EventLoopProxy<Cmd>, pending: Pending) -> Result<Bridge> {
     // Written for each build: a page removed since the last one would never load.
-    std::fs::write(data_dir.join("bridge.html"), BRIDGE)?;
+    disk::replace(&data_dir.join("bridge.html"), BRIDGE.as_bytes())?;
     let window = WindowBuilder::new().with_visible(false).with_drag_and_drop(false).build(target)?;
     let mut context = WebContext::new(Some(data_dir.join(super::PROFILE)));
-    let url = url::Url::from_file_path(data_dir.join("bridge.html")).map_err(|()| anyhow!("data dir is not an absolute path"))?;
+    let url = Url::from_file_path(data_dir.join("bridge.html")).map_err(|()| anyhow!("data dir is not an absolute path"))?;
+    let page = url.clone();
+    // Only our page runs here: what it posts is trusted.
     let webview = WebViewBuilder::new_with_web_context(&mut context)
+        .with_navigation_handler(move |uri| same_page(&uri, &page))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_custom_protocol("impulse".into(), move |_, request| {
             match request.uri().path() {
-                "/ready" => {
-                    let _ = proxy.send_event(Cmd::Ready);
-                }
+                "/ready" => drop(proxy.send_event(Cmd::Ready)),
                 "/response" => reply(&pending, request.body()),
                 _ => {}
             }
-            HttpResponse::builder().status(204).header("Access-Control-Allow-Origin", "*").body(Cow::Borrowed(&[][..])).unwrap()
+            HttpResponse::builder().status(204).body(Cow::Borrowed(&[][..])).unwrap()
         })
         .with_additional_browser_args(BROWSER_ARGS)
         .build(&window)?;
@@ -191,6 +218,10 @@ fn build(data_dir: &Path, wand: &str, target: &EventLoopWindowTarget<Cmd>, proxy
     }
     webview.load_url(url.as_str())?;
     Ok((webview, context, window))
+}
+
+fn same_page(uri: &str, page: &Url) -> bool {
+    Url::parse(uri).is_ok_and(|uri| uri.scheme() == "file" && uri.path().eq_ignore_ascii_case(page.path()))
 }
 
 fn name_wand(webview: &WebView, wand: &str) -> windows::core::Result<()> {
@@ -217,7 +248,7 @@ fn reply(pending: &Pending, raw: &[u8]) {
     let Ok(reply) = serde_json::from_slice::<Reply>(raw) else {
         return;
     };
-    if let Some(tx) = pending.lock().unwrap().remove(&reply.id) {
+    if let Some((tx, _)) = pending.lock().unwrap().remove(&reply.id) {
         let _ = tx.send(reply.result());
     }
 }
@@ -226,6 +257,8 @@ impl Reply {
     fn result(self) -> Result<Response> {
         match (self.status, self.error.as_deref()) {
             (Some(status), None) => Ok(Response { status, body: self.body.unwrap_or_default() }),
+            // Preserve credential rejection status even if reading the response body fails.
+            (Some(status @ (401 | 403)), Some(_)) => Ok(Response { status, body: String::new() }),
             (Some(status), Some(error)) => Err(offline(&format!("HTTP {status}: could not read the response body ({error})"))),
             (None, error) => Err(failed(error.unwrap_or("browser request failed"), self.probe_ok)),
         }
@@ -246,6 +279,22 @@ mod tests {
         let got = failure(r#"{"id":1,"status":502,"error":"TypeError","body":"private"}"#);
         assert_eq!(got.kind, FailureKind::Offline);
         assert_eq!(got.detail, "Offline: HTTP 502: could not read the response body (TypeError)");
+    }
+
+    #[test]
+    fn unauthorized_body_read_error_preserves_http_status() {
+        for status in [401, 403] {
+            let reply: Reply = serde_json::from_str(&format!(r#"{{"id":1,"status":{status},"error":"TypeError"}}"#)).unwrap();
+            let res = reply.result().unwrap();
+            assert_eq!(res.status, status);
+        }
+    }
+
+    #[test]
+    fn the_bridge_navigates_only_to_its_own_page() {
+        let page = Url::parse("file:///C:/Users/a/bridge.html").unwrap();
+        assert!(same_page("file:///C:/Users/a/bridge.html", &page) && same_page("file:///c:/Users/a/bridge.html", &page));
+        assert!(!same_page("https://example.com/", &page) && !same_page("file:///C:/Users/a/other.html", &page));
     }
 
     #[test]

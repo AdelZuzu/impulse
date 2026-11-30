@@ -13,7 +13,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, ensure};
 use model::{Failure, FailureKind, Process};
 use windows_sys::Win32::{
-    Foundation::{ERROR_ACCESS_DENIED, HMODULE, WAIT_OBJECT_0},
+    Foundation::{HMODULE, WAIT_OBJECT_0},
     System::{
         Diagnostics::Debug::WriteProcessMemory,
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
@@ -27,45 +27,26 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{elevated, handle::Handle, image::Image, process};
+use crate::{handle::Handle, image::Image, process};
 
 const LOAD_WITHIN_MS: u32 = 30_000;
 
 type ThreadStart = unsafe extern "system" fn(*mut c_void) -> u32;
 
-/// Loads `image` into `target` and starts `export` with a pointer to a copy of `arg`, which stays
-/// in the target: the thread reads it after this returns. Returns once the thread runs; the DLL
-/// stays mapped for the process's lifetime. `target` is checked against the opened process: a
-/// reused pid must not receive the DLL. A process that denies us (a game run as administrator) is loaded by an
-/// elevated copy of the host executable, once the user accepts UAC's prompt (`serve_elevated`).
-pub fn load(target: &Process, image: &Image, export: &str, arg: &[u8]) -> Result<()> {
-    let start = pe::export(image.path(), export).with_context(|| format!("{} has no {export}", image.path().display()))?;
-    let Some(process) = open_or_elevate(target, image, Some((export, arg)))? else { return Ok(()) };
-    let base = load_image(&process, target, image)?;
+pub(crate) fn export(path: &Path, name: &str) -> Result<u32> {
+    pe::export(path, name).with_context(|| format!("{} has no {name}", path.display()))
+}
 
-    let arg = write(&process, arg)?;
-    spawn(&process, start_address(base, start), arg.ptr)?;
+pub(crate) fn load_in(process: &Handle, target: &Process, image: &Image, start: u32, arg: &[u8]) -> Result<()> {
+    let base = load_image(process, target, image)?;
+    let arg = write(process, arg)?;
+    spawn(process, start_address(base, start), arg.ptr)?;
     arg.leak();
     Ok(())
 }
 
-/// Loads `image` into `target` like `load` and starts no export: for a DLL whose `DllMain` does the work. A process
-/// that denies us is mapped by the elevated copy too.
-pub fn map(target: &Process, image: &Image) -> Result<()> {
-    let Some(process) = open_or_elevate(target, image, None)? else { return Ok(()) };
-    load_image(&process, target, image).map(drop)
-}
-
-/// `target` opened for a load, or `None` once a denying one was served by the elevated copy (`export` and its argument,
-/// none for a map).
-fn open_or_elevate(target: &Process, image: &Image, export: Option<(&str, &[u8])>) -> Result<Option<Handle>> {
-    match open(target.pid) {
-        Ok(process) => Ok(Some(process)),
-        Err(denied) if marked(&denied, FailureKind::Protected) && elevated::can_elevate() => {
-            elevated::load(target, image, export).map(|()| None)
-        }
-        Err(e) => Err(e),
-    }
+pub(crate) fn map_in(process: &Handle, target: &Process, image: &Image) -> Result<()> {
+    load_image(process, target, image).map(drop)
 }
 
 /// The checks and the `LoadLibraryW` run shared by `load` and `map`, on a process just opened. Returns the
@@ -117,26 +98,22 @@ impl Drop for Remote<'_> {
     }
 }
 
-fn open(pid: u32) -> Result<Handle> {
+pub(crate) fn open(pid: u32) -> Result<Handle> {
     process::open_pid(pid, PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ)
-}
-
-pub(crate) fn marked(error: &anyhow::Error, kind: FailureKind) -> bool {
-    error.downcast_ref::<Failure>().is_some_and(|failure| failure.kind == kind)
 }
 
 fn write<'a>(process: &'a Handle, data: &[u8]) -> Result<Remote<'a>> {
     // SAFETY: plain Win32 call; a null result is checked below.
     let ptr = unsafe { VirtualAllocEx(process.0, ptr::null(), data.len(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
     if ptr.is_null() {
-        return Err(guarded("cannot allocate in the process"));
+        return Err(process::guarded_os_error("cannot allocate in the process"));
     }
     let remote = Remote { process, ptr };
     let mut written = 0;
     // SAFETY: the buffer is valid for `data.len()` bytes and the target block was sized for it.
     let copied = unsafe { WriteProcessMemory(process.0, ptr, data.as_ptr().cast(), data.len(), &mut written) } != 0;
     if !copied || written != data.len() {
-        return Err(guarded("cannot write to the process"));
+        return Err(process::guarded_os_error("cannot write to the process"));
     }
     Ok(remote)
 }
@@ -147,18 +124,9 @@ fn spawn(process: &Handle, start: ThreadStart, arg: *mut c_void) -> Result<Handl
     // base plus RVA for the loaded image), and `arg` points into the target.
     let thread = unsafe { CreateRemoteThread(process.0, ptr::null(), 0, Some(start), arg, 0, ptr::null_mut()) };
     if thread.is_null() {
-        return Err(guarded("cannot start a thread in the process"));
+        return Err(process::guarded_os_error("cannot start a thread in the process"));
     }
     Ok(Handle(thread))
-}
-
-/// The last error of a step on a process that opened: a denial there is its protection (an anti-cheat strips the
-/// handle's rights), which elevation does not lift.
-fn guarded(what: &str) -> anyhow::Error {
-    let error = io::Error::last_os_error();
-    let denied = error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
-    let error = anyhow!("{what}: {error}");
-    if denied { error.context(Failure::new(FailureKind::Protected)) } else { error }
 }
 
 fn wait(thread: &Handle) -> Result<()> {
@@ -237,6 +205,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::{load, map};
 
     const KERNEL32: &str = r"C:\Windows\System32\kernel32.dll";
     const KERNEL32_X86: &str = r"C:\Windows\SysWOW64\kernel32.dll";
@@ -300,7 +269,7 @@ mod tests {
         loaded.unwrap();
         assert!(alive, "the export crashed the process");
         let err = refused.unwrap_err();
-        assert!(marked(&err, FailureKind::Architecture { needs_x64: true }), "{err}");
+        assert!(process::marked(&err, FailureKind::Architecture { needs_x64: true }), "{err}");
     }
 
     #[test]
@@ -315,13 +284,13 @@ mod tests {
     fn an_x86_image_is_never_mapped_into_an_x64_process() {
         let me = process::of(std::process::id()).unwrap();
         let err = map(&me, &Image::unchecked_x86(KERNEL32_X86)).unwrap_err();
-        assert!(marked(&err, FailureKind::Architecture { needs_x64: false }), "{err}");
+        assert!(process::marked(&err, FailureKind::Architecture { needs_x64: false }), "{err}");
     }
 
     #[test]
     fn an_x86_image_never_enters_an_x64_process() {
         let me = process::of(std::process::id()).unwrap();
         let err = load(&me, &Image::unchecked_x86(KERNEL32_X86), "lstrlenW", &[]).unwrap_err();
-        assert!(marked(&err, FailureKind::Architecture { needs_x64: false }), "{err}");
+        assert!(process::marked(&err, FailureKind::Architecture { needs_x64: false }), "{err}");
     }
 }

@@ -10,6 +10,9 @@ use crate::proxy::Proxy;
 
 // A process younger than this is still starting up.
 const MINIMUM_AGE: Duration = Duration::from_secs(8);
+// Bound remote timers so extreme values cannot trap a run indefinitely in WaitingForGame.
+const MAX_MINIMUM_AGE_MS: u64 = 600_000;
+const MAX_LAUNCH_WITHIN_MS: u64 = 3_600_000;
 const EVENT_KEY_CHARS: usize = 22;
 
 /// A trainer DLL on the public CDN, exactly as the response names it: both fields are
@@ -60,7 +63,7 @@ impl Activate {
 }
 
 impl Trainer {
-    pub fn load(&self) -> Load {
+    pub(super) fn load(&self) -> Load {
         let config = &self.blueprint.config;
         Load {
             variables: self.variables(),
@@ -70,20 +73,22 @@ impl Trainer {
         }
     }
 
-    /// How a run finds or starts the game; `runner` is the one made from `load`.
-    pub fn plan(&self, runner: Arc<dyn Runner>) -> Plan {
+    /// How a run finds or starts the game; `proxy_game` and `runner` come from the same `load`.
+    pub(super) fn plan(&self, proxy_game: Option<String>, runner: Arc<dyn Runner>) -> Plan {
         let config = &self.blueprint.config;
         let (launch, target) = (&config["launch"], &config["target"]);
         if !launch["bypass"].is_null() {
             log::debug!("launch.bypass is not supported");
         }
         // A proxy's game is the process to look for, never its launcher.
-        let image = target["image"].as_str().map(str::to_owned);
-        let image = image.or_else(|| Proxy::parse(launch).ok().flatten().map(|proxy| proxy.game()));
+        let image = target["image"].as_str().map(str::to_owned).or(proxy_game);
         Plan {
             target: Target {
                 image,
-                minimum_age: target["minimumAge"].as_u64().map_or(MINIMUM_AGE, Duration::from_millis),
+                minimum_age: target["minimumAge"]
+                    .as_u64()
+                    .filter(|&ms| ms <= MAX_MINIMUM_AGE_MS)
+                    .map_or(MINIMUM_AGE, Duration::from_millis),
                 // 1 oldest, 2 newest, anything else the most memory; JS compares the number, `1.0` too.
                 pick: match target["reducer"].as_f64() {
                     Some(1.0) => Pick::Oldest,
@@ -98,7 +103,7 @@ impl Trainer {
                 _ => Launch::Start,
             },
             launch_arguments: launch["cliArgs"].as_str().filter(|args| !args.is_empty()).map(str::to_owned),
-            launch_within: target["timeout"].as_u64().map(Duration::from_millis),
+            launch_within: target["timeout"].as_u64().filter(|&ms| ms <= MAX_LAUNCH_WITHIN_MS).map(Duration::from_millis),
             runner,
         }
     }
@@ -157,7 +162,7 @@ mod tests {
     }
 
     fn plan(extra: &str) -> Plan {
-        trainer(extra).plan(Arc::new(Idle))
+        trainer(extra).into_model(|_| Arc::new(Idle)).plan
     }
 
     #[test]
@@ -193,6 +198,9 @@ mod tests {
             assert_eq!((game.launch_arguments, game.launch_within), (None, None), "{extra}");
             assert_eq!(trainer(extra).load().proxy, Ok(None), "{extra}");
         }
+        let extreme = format!(r#", "config": {{"target": {{"minimumAge": {}, "timeout": {}}}}}"#, u64::MAX, u64::MAX);
+        let game = plan(&extreme);
+        assert_eq!((game.target.minimum_age, game.launch_within), (MINIMUM_AGE, None));
     }
 
     #[test]

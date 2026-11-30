@@ -11,11 +11,7 @@ use super::Session;
 /// None when nothing is stored or the file is unreadable (corrupt, another Windows user).
 pub(super) fn load(path: &Path) -> Option<Session> {
     let sealed = fs::read(path).ok()?;
-    let session = dpapi(&sealed, false).and_then(|plain| serde_json::from_slice(&plain).ok());
-    if session.is_none() {
-        log::warn!("stored session is unreadable");
-    }
-    session
+    dpapi(&sealed, false).and_then(|plain| serde_json::from_slice(&plain).ok())
 }
 
 pub(super) fn save(path: &Path, session: &Session) -> Result<()> {
@@ -57,6 +53,7 @@ mod tests {
             access_token: "secret-access".to_owned(),
             refresh_token: "secret-refresh".to_owned(),
             expires_at: 1234,
+            refresh_at: 1000,
             ..Session::default()
         };
         save(&path, &session).unwrap();
@@ -65,8 +62,8 @@ mod tests {
         let loaded = load(&path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(
-            (loaded.access_token.as_str(), loaded.refresh_token.as_str(), loaded.expires_at),
-            ("secret-access", "secret-refresh", 1234)
+            (loaded.access_token.as_str(), loaded.refresh_token.as_str(), loaded.expires_at, loaded.refresh_at),
+            ("secret-access", "secret-refresh", 1234, 1000)
         );
         assert!(load(&path).is_none());
     }

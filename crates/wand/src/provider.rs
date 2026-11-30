@@ -84,7 +84,7 @@ impl Wand {
         let (link, refreshes) = &mut *guard;
         let refresh = match link.peek() {
             Some(Err(_)) => Some(*refreshes),
-            Some(Ok((session, ..))) if session.is_rejected() => Some(true),
+            Some(Ok((session, ..))) if session.needs_refresh() => Some(true),
             _ => None,
         };
         if let Some(refresh) = refresh {
@@ -116,6 +116,7 @@ impl model::Accounts for Wand {
                 let dir = dir.clone();
                 unblock(move || account::cached(&dir)).await
             };
+            let had_cached = cached.is_some();
             let known = cached.as_ref().is_some_and(|(_, fresh)| *fresh);
             if let Some((account, _)) = cached {
                 send(&tx, SignIn::Account(Account { name: account.username }));
@@ -127,6 +128,9 @@ impl model::Accounts for Wand {
             // A new session from Wand may be another account than the one kept.
             if known && !matches!(source, Source::Wand) {
                 return;
+            }
+            if had_cached && matches!(source, Source::Wand) {
+                send(&tx, SignIn::Cleared);
             }
             match account::fetch(&session, &transport, &dir).await {
                 Ok(account) => send(&tx, SignIn::Account(Account { name: account.username })),
@@ -248,7 +252,9 @@ impl model::Maps for Wand {
                 if let Err(e) = &fetched {
                     log::warn!("map {}: {e:#}", offer.id);
                 }
-                icons = fetched.as_mut().ok().and_then(|copy| copy.icons.take());
+                if let Ok(copy) = &mut fetched {
+                    icons = copy.icons.take();
+                }
                 send(&tx, Snapshot::Fresh(fetched.map(|copy| copy.map).map_err(Failure::from)));
             }
             if let Some(icons) = icons
@@ -311,8 +317,7 @@ impl model::Caches for Wand {
 /// The cheat list with a runner for exactly its plan.
 /// `custom` holds the hotkeys the user changed in Wand for this game.
 fn snapshot(trainer: Trainer, host: &Host, custom: Option<&HashMap<String, store::Slots>>) -> model::Trainer {
-    let runner = host.runner(trainer.load());
-    let mut trainer = trainer.into_model(runner);
+    let mut trainer = trainer.into_model(|load| host.runner(load));
     if let Some(custom) = custom {
         store::customize(&mut trainer.cheats, custom);
     }
@@ -320,10 +325,10 @@ fn snapshot(trainer: Trainer, host: &Host, custom: Option<&HashMap<String, store
 }
 
 fn connect(transport: &Result<Transport, Failure>, data_dir: &Path, refresh: bool) -> Shared<BoxFuture<'static, Link>> {
-    let (transport, vault, dir) = (transport.clone(), data_dir.join("session.bin"), data_dir.to_owned());
+    let (transport, dir) = (transport.clone(), data_dir.to_owned());
     async move {
         let transport = transport?;
-        let (session, source) = session::connect(&transport, vault, refresh).await.map_err(|e| {
+        let (session, source) = session::connect(&transport, dir, refresh).await.map_err(|e| {
             let failure = Failure::from(e);
             // No Wand, no sign-in or no network is the user's setup, not a fault.
             match failure.kind {
@@ -332,16 +337,12 @@ fn connect(transport: &Result<Transport, Failure>, data_dir: &Path, refresh: boo
             }
             failure
         })?;
-        // The kept name may be another account's.
-        if matches!(source, Source::Wand) {
-            unblock(move || account::forget(&dir)).await;
-        }
         let how = match source {
             Source::Restored => "restored",
             Source::Refreshed => "refreshed",
             Source::Wand => "new from Wand",
         };
-        let days = (session.expires_in().as_secs() + 43_200) / 86_400;
+        let days = session.expires_in().as_secs().saturating_add(43_200) / 86_400;
         log::info!("Session: {how}, expires in {days} d");
         Ok((Arc::new(session), transport, source))
     }

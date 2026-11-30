@@ -349,7 +349,7 @@ impl Stage {
                 media::tile(&cache, &url, &registry).and_then(|bytes| match decode(&bytes) {
                     Ok(image) => Fetched::Ready(image),
                     Err(e) => {
-                        log::debug!("tile {url}: {e:#}");
+                        log::debug!("tile {}: {e:#}", media::safe_url(&url));
                         Fetched::Absent
                     }
                 })

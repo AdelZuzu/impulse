@@ -3,7 +3,7 @@
 use std::{
     ffi::{CStr, c_void},
     fs::{self, File},
-    io::Read,
+    io::{self, Read},
     mem,
     os::windows::ffi::OsStrExt,
     path::Path,
@@ -26,21 +26,24 @@ const SECS_1601_TO_1970: u64 = 11_644_473_600;
 pub fn build(location: &Path, file: &str, packaged: bool) -> Option<u32> {
     let path = location.join(file);
     let kind = Path::new(file).extension().map(|kind| kind.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let mut missing_p7x = false;
     let read = match kind.as_str() {
         "exe" | "dll" => pe::header(&path).map(|header| header.timestamp),
-        "p7x" => fs::read(&path).ok().and_then(|signature| signing_time(&signature)),
+        "p7x" => match fs::read(&path) {
+            Ok(signature) => signing_time(&signature),
+            Err(e) => {
+                missing_p7x = e.kind() == io::ErrorKind::NotFound;
+                None
+            }
+        },
         "zip" | "jar" => head(&path).and_then(|head| zip_date(&head)),
         _ => None,
     };
     if read.is_some() || !packaged {
         return read;
     }
-    // A package's file it cannot read gives its last write time; a signature it cannot reach, the manifest's.
-    match (kind == "p7x", fs::metadata(&path).is_ok()) {
-        (true, true) => None,
-        (true, false) => modified(&location.join("AppxManifest.xml")),
-        (false, _) => modified(&path),
-    }
+    // A package's unreadable file gives its last write time; a missing `.p7x` gives the manifest's.
+    if kind == "p7x" && missing_p7x { modified(&location.join("AppxManifest.xml")) } else { modified(&path) }
 }
 
 fn head(path: &Path) -> Option<[u8; 14]> {
@@ -198,6 +201,9 @@ mod tests {
         assert!(build(&dir, "game.exe", true).is_some_and(|time| time > 1_700_000_000));
         fs::write(dir.join("AppxManifest.xml"), b"<Package/>").unwrap();
         assert!(build(&dir, "AppxSignature.p7x", true).is_some(), "no signature: the manifest's time");
+        fs::write(dir.join("AppxSignature.p7x"), b"unreadable signature").unwrap();
+        assert_eq!(build(&dir, "AppxSignature.p7x", true), modified(&dir.join("AppxSignature.p7x")));
+        assert_eq!(build(&dir, "AppxSignature.p7x", false), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

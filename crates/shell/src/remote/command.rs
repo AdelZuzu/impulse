@@ -91,7 +91,9 @@ impl Remote {
                     return Err(key::REMOTE_NOTE_NOTHING_ON);
                 }
                 let collection = Collection::new(&name, DEFAULT_ICON, mods).ok_or(key::REMOTE_NOTE_NAME)?;
-                self.trainers.update(cx, |trainers, cx| trainers.keep_collection(&game, None, collection, cx));
+                if !self.trainers.update(cx, |trainers, cx| trainers.keep_collection(&game, None, collection, cx)) {
+                    return Err(key::REMOTE_NOTE_FULL);
+                }
             }
             Command::Apply { sheet, collection } => {
                 let game = self.collection(sheet, collection, cx)?;

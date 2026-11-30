@@ -153,8 +153,14 @@ impl Remote {
                     while let Some(ask) = asks.next().await {
                         let mut burst = vec![ask];
                         burst.extend(iter::from_fn(|| asks.next().now_or_never().flatten()));
+                        // Filter revoked devices before coalescing so an unpaired Set cannot hide a paired one.
+                        let kept = remote.read_with(cx, |remote, _| {
+                            burst.retain(|ask| !matches!(ask, Ask::Command { device, .. } if !remote.devices.has(*device)));
+                            coalesce(burst)
+                        });
+                        let Ok(kept) = kept else { return };
                         // One update each: the views a command changes go out before the next is checked.
-                        for ask in coalesce(burst) {
+                        for ask in kept {
                             if remote.update(cx, |remote, cx| remote.answer(ask, cx)).is_err() {
                                 return;
                             }

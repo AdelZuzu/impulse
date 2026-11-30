@@ -101,8 +101,8 @@ impl Registry {
         self.tell(Change::Added(id));
     }
 
-    /// Its streams end; the futures already given finish.
-    pub fn remove(&self, id: &SourceId) {
+    /// Its streams end; the futures already given finish. Returns the removed capabilities, if any.
+    pub fn remove(&self, id: &SourceId) -> Option<Capabilities> {
         let removed = {
             let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
             entries.iter().position(|entry| entry.id == *id).map(|at| entries.remove(at))
@@ -110,6 +110,7 @@ impl Registry {
         if removed.is_some() {
             self.tell(Change::Removed(id.clone()));
         }
+        removed.map(|entry| entry.capabilities)
     }
 
     /// Every change from now on.
@@ -158,7 +159,7 @@ impl Registry {
 
     /// The first source's catalog.
     pub fn games(&self) -> BoxStream<'static, Snapshot<Vec<Game>>> {
-        self.first(|c| c.games.as_ref()).map_or_else(|| missing("games"), |(source, ended)| cut(source.games(), ended))
+        self.snapshot(None, |c| c.games.as_ref(), "games", |source| source.games())
     }
 
     /// `version`: a release the user chose from `versions`, in place of the one that fits `build`.
@@ -179,8 +180,7 @@ impl Registry {
     }
 
     pub fn map(&self, offer: &MapOffer, locale: &Locale) -> BoxStream<'static, Snapshot<Map>> {
-        let routed = self.route(offer.id.source(), |c| c.maps.as_ref());
-        routed.map_or_else(|| missing(&offer.id), |(source, ended)| cut(source.map(offer, locale), ended))
+        self.snapshot(Some(offer.id.source()), |c| c.maps.as_ref(), &offer.id, |source| source.map(offer, locale))
     }
 
     pub fn refresh(&self, map: &Ref) {
@@ -194,13 +194,11 @@ impl Registry {
     }
 
     pub fn titles(&self, source: &SourceId, locale: &Locale) -> BoxStream<'static, Snapshot<Vec<Title>>> {
-        let routed = self.route(source, |c| c.titles.as_ref());
-        routed.map_or_else(|| missing(source.as_str()), |(titles, ended)| cut(titles.titles(locale), ended))
+        self.snapshot(Some(source), |c| c.titles.as_ref(), source.as_str(), |titles| titles.titles(locale))
     }
 
     pub fn offers(&self, title: &Ref, locale: &Locale) -> BoxStream<'static, Snapshot<Vec<MapOffer>>> {
-        let routed = self.route(title.source(), |c| c.titles.as_ref());
-        routed.map_or_else(|| missing(title), |(titles, ended)| cut(titles.offers(title, locale), ended))
+        self.snapshot(Some(title.source()), |c| c.titles.as_ref(), title, |titles| titles.offers(title, locale))
     }
 
     /// Blocking: the game's source loads its overlay into `process`; `Unsupported` without one.
@@ -212,7 +210,7 @@ impl Registry {
     /// The bytes behind a URL a source gave, `<source>:...` (blocking).
     pub fn download(&self, url: &str) -> Result<Vec<u8>, Failure> {
         let routed = Ref::parse(url).and_then(|id| self.route(id.source(), |c| c.downloads.as_ref()));
-        routed.map_or_else(|| Err(unserved(url)), |(source, _)| source.download(url))
+        routed.map_or_else(|| Err(unserved(crate::media::safe_url(url))), |(source, _)| source.download(url))
     }
 
     /// Every source's.
@@ -261,6 +259,20 @@ impl Registry {
 
     fn every<T: ?Sized>(&self, pick: impl Fn(&Capabilities) -> Option<&Arc<T>>) -> Vec<Arc<T>> {
         self.entries().iter().filter_map(|entry| pick(&entry.capabilities).cloned()).collect()
+    }
+
+    fn snapshot<S: ?Sized, T: Send + 'static>(
+        &self,
+        source: Option<&SourceId>,
+        pick: impl Fn(&Capabilities) -> Option<&Arc<S>>,
+        why: impl std::fmt::Display,
+        ask: impl FnOnce(&S) -> BoxStream<'static, Snapshot<T>>,
+    ) -> BoxStream<'static, Snapshot<T>> {
+        let picked = match source {
+            Some(id) => self.route(id, pick),
+            None => self.first(pick),
+        };
+        picked.map_or_else(|| missing(why), |(source, ended)| cut(ask(&source), ended))
     }
 }
 

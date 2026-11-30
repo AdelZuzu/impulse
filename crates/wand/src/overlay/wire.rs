@@ -1,5 +1,7 @@
 //! What the overlay DLL and its host say: goverlay's tinyipc frame around the JSON messages of Wand's fork.
 
+use std::sync::Arc;
+
 use model::{Cursor, Rect, Texture};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::Value;
@@ -14,7 +16,7 @@ pub const MAX_FRAME: usize = 64 * 1024;
 
 /// tinyipc's frame: direction, the receiver's client id (the DLL drops a frame for an id it did not register), host
 /// port 0, message id, then the kind and the body as length-prefixed strings.
-pub fn pack(client: i32, body: &str) -> Vec<u8> {
+fn pack(client: i32, body: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER + body.len());
     for n in [TO_CLIENT, client, 0, MESSAGE_ID, KIND.len() as i32] {
         out.extend(n.to_le_bytes());
@@ -34,7 +36,11 @@ pub fn unpack(frame: &[u8]) -> Option<(i32, &str)> {
         return None;
     }
     let length = usize::try_from(int(20 + kind)?).ok()?;
-    let body = frame.get(HEADER..HEADER.checked_add(length)?)?;
+    let end = HEADER.checked_add(length)?;
+    if end != frame.len() {
+        return None;
+    }
+    let body = frame.get(HEADER..end)?;
     Some((client, std::str::from_utf8(body).ok()?))
 }
 
@@ -143,8 +149,12 @@ impl<'a> ToDll<'a> {
         Self::OffscreenWindowCursorUpdate { window_id, cursor }
     }
 
-    pub fn json(&self) -> String {
+    fn json(&self) -> String {
         serde_json::to_string(self).expect("plain data serializes")
+    }
+
+    pub fn encode(&self, client: i32) -> Arc<[u8]> {
+        pack(client, &self.json()).into()
     }
 }
 
@@ -198,6 +208,7 @@ mod tests {
     fn a_frame_whose_lengths_do_not_add_up_or_of_another_kind_is_not_read() {
         let frame = pack(5, "{\"a\":1}");
         assert_eq!(unpack(&frame[..frame.len() - 1]), None);
+        assert_eq!(unpack(&[&frame[..], b"\0"].concat()), None);
         assert_eq!(unpack(&frame[..10]), None);
         let mut binary = frame.clone();
         binary[20..24].copy_from_slice(b"bin\0");

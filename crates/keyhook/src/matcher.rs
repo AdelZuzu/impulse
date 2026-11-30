@@ -61,17 +61,25 @@ impl<T> Matcher<T> {
         self.down[usize::from(vk / 64)] & (1 << (vk % 64)) != 0
     }
 
+    /// Records whether `vk` is currently held without running trigger matching.
+    pub fn track(&mut self, vk: u8, down: bool) {
+        let (word, bit) = (usize::from(vk / 64), 1 << (vk % 64));
+        if down {
+            self.down[word] |= bit;
+        } else {
+            self.down[word] &= !bit;
+        }
+    }
+
     /// A down fires the longest active chords that hold the key and whose keys are all held: a held
     /// Shift does not stop `F1`, yet `CTRL+F1` beats `F1`, unless it is not `active`. A `Key` fires on
     /// the down of its own key with exactly its modifiers held, whatever the chords do. `active` is
     /// asked only of bindings that match. Returns whether to hide the down.
     pub fn key(&mut self, vk: u8, down: bool, active: impl Fn(&T) -> bool, mut fire: impl FnMut(&T)) -> bool {
-        let (word, bit) = (usize::from(vk / 64), 1 << (vk % 64));
+        self.track(vk, down);
         if !down {
-            self.down[word] &= !bit;
             return false;
         }
-        self.down[word] |= bit;
         // The chord's length, none for a `Key`, which the longest rule leaves alone.
         let mut hits: Vec<(usize, Option<usize>)> = Vec::new();
         for (at, (trigger, binding)) in self.bindings.iter().enumerate() {

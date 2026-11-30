@@ -33,11 +33,13 @@ fn kept_values_change_only_what_they_can() {
         cheat("same", Kind::Toggle, Args::default()),
         cheat("far", Kind::Slider, Args { min: Some(1.), max: Some(5.), ..Args::default() }),
         cheat("pick", Kind::Selection, Args { options: vec!["a".into(), "b".into()], ..Args::default() }),
+        cheat("frac", Kind::Selection, Args { options: vec!["a".into(), "b".into()], ..Args::default() }),
         cheat("press", Kind::Button, Args::default()),
     ];
-    let wanted: Values =
-        [("on", 1.), ("same", 1.), ("far", 9.), ("pick", 2.), ("press", 1.), ("gone", 1.)].map(|(id, value)| (id.to_owned(), value)).into();
-    assert_eq!(changes(&cheats, &[0., 1., 1., 0., 0.], &wanted), [(0, 1.), (2, 5.)]);
+    let wanted: Values = [("on", 1.), ("same", 1.), ("far", 9.), ("pick", 2.), ("frac", 1.5), ("press", 1.), ("gone", 1.)]
+        .map(|(id, value)| (id.to_owned(), value))
+        .into();
+    assert_eq!(changes(&cheats, &[0., 1., 1., 0., 0., 0.], &wanted), [(0, 1.), (2, 5.)]);
 }
 
 #[test]
@@ -153,12 +155,20 @@ fn a_held_game_shows_its_newer_copy_once_every_hold_is_released() {
 #[test]
 fn a_failed_refresh_keeps_a_copy_stale_and_fails_without_one() {
     let mut shelf = Shelf::default();
-    let (g, h) = (game("g"), game("h"));
+    let (g, h, s) = (game("g"), game("h"), game("s"));
+    shelf.put(s.clone(), sheet(1));
+    assert!(shelf.is_current(&s, &stamp(1)));
+    shelf.failed(s.clone(), Failure::new(FailureKind::Offline));
+    assert!(!shelf.is_current(&s, &stamp(1)));
+    assert!(shelf.sheet(&s).is_some_and(|sheet| sheet.stale));
+
     shelf.put(g.clone(), sheet(1));
     shelf.hold(g.clone());
     shelf.put(g.clone(), sheet(2));
+    assert!(shelf.is_current(&g, &stamp(2)));
     shelf.failed(g.clone(), Failure::new(FailureKind::Offline));
-    assert!(!shelf.is_current(&g, &stamp(1)));
+    assert!(!shelf.is_current(&g, &stamp(2)));
+    assert!(shelf.sheet(&g).is_some_and(|sheet| sheet.stale));
     shelf.release(&g, &profiles("stale", false));
     assert!(shelf.sheet(&g).is_some_and(|sheet| sheet.stale));
     shelf.pending(h.clone());
@@ -202,7 +212,8 @@ fn a_v1_fold_label_becomes_an_id_and_an_unknown_one_stays() {
     let mut sheet = sheet_of(1, &profile);
     assert_eq!(sheet.folded, ["player", PINNED].map(str::to_owned).into());
     sheet.toggle_fold("player", &mut profile);
-    assert_eq!(profile.folded, [PINNED.to_owned()].into());
+    sheet.restore(&profile);
+    assert_eq!((&sheet.folded, &profile.folded), (&[PINNED.to_owned()].into(), &[PINNED.to_owned()].into()));
     assert_eq!(profile.folded_labels, ["GONE".to_owned()].into());
 }
 
@@ -213,4 +224,36 @@ fn sections_put_the_pins_first_then_categories_in_order() {
     sheet.cheats = vec![of("a", "world"), of("b", "player"), of("c", "world")];
     sheet.pinned = [1].into();
     assert_eq!(sheet.sections(), [(PINNED, vec![1]), ("world", vec![0, 2])]);
+}
+
+#[test]
+fn holds_is_false_when_a_collection_only_names_missing_cheats() {
+    let sheet = sheet(1);
+    assert!(!sheet.holds(&Values::from([("gone".to_owned(), 1.)])));
+    assert!(!sheet.holds(&Values::new()));
+}
+
+#[test]
+fn pin_and_fold_edits_sync_shared_trainer_sheets_without_erasing_other_pins() {
+    let two_cheat_sheet = |build| {
+        let target = Target { image: None, minimum_age: Duration::ZERO, pick: Pick::Biggest, arguments: None };
+        let plan = Plan { target, launch: Launch::User, launch_arguments: None, launch_within: None, runner: Arc::new(Idle) };
+        let cheats = vec![
+            Cheat { category: "player".into(), ..cheat("a", Kind::Toggle, Args::default()) },
+            Cheat { category: "world".into(), ..cheat("b", Kind::Toggle, Args::default()) },
+        ];
+        let trainer = Trainer { cheats, pinned: Vec::new(), location: false, teleport: false, notes: None, version: None, plan };
+        Sheet::new(trainer, self::trainer(), stamp(build), &TrainerProfile::default())
+    };
+    let mut shelf = Shelf::default();
+    let (g1, g2) = (game("g1"), game("g2"));
+    shelf.put(g1.clone(), two_cheat_sheet(1));
+    shelf.put(g2.clone(), two_cheat_sheet(2));
+    let mut profile = TrainerProfile::default();
+    shelf.sheet(&g1).unwrap().toggle_pin(0, &mut profile);
+    shelf.sheet(&g2).unwrap().toggle_pin(1, &mut profile);
+    shelf.restore(&self::trainer(), &profile);
+    assert_eq!(profile.pinned.as_ref().unwrap(), &["a".to_owned(), "b".to_owned()].into());
+    assert!(shelf.sheet(&g1).unwrap().pinned.contains(&0) && shelf.sheet(&g1).unwrap().pinned.contains(&1));
+    assert!(shelf.sheet(&g2).unwrap().pinned.contains(&0) && shelf.sheet(&g2).unwrap().pinned.contains(&1));
 }

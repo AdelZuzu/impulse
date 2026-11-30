@@ -31,12 +31,12 @@ pub fn table(fields: &[(u16, Field)]) -> Vec<u8> {
     pad(&mut buf, 8);
     let start = buf.len();
     buf.extend_from_slice(&[0; 4]);
-    let mut offsets = vec![0u16; slots];
     let mut pending = Vec::new();
     for (slot, field) in fields {
         pad(&mut buf, field.size());
         let at = buf.len();
-        offsets[*slot as usize] = (at - start) as u16;
+        let entry = vtable + 4 + 2 * *slot as usize;
+        buf[entry..entry + 2].copy_from_slice(&((at - start) as u16).to_le_bytes());
         match field {
             Field::Str(text) => pending.push((at, text.as_bytes(), true)),
             Field::Bytes(bytes) => pending.push((at, *bytes, false)),
@@ -64,10 +64,6 @@ pub fn table(fields: &[(u16, Field)]) -> Vec<u8> {
     buf[start..start + 4].copy_from_slice(&((start - vtable) as i32).to_le_bytes());
     buf[vtable..vtable + 2].copy_from_slice(&(vtable_len as u16).to_le_bytes());
     buf[vtable + 2..vtable + 4].copy_from_slice(&(inline as u16).to_le_bytes());
-    for (n, offset) in offsets.iter().enumerate() {
-        let at = vtable + 4 + 2 * n;
-        buf[at..at + 2].copy_from_slice(&offset.to_le_bytes());
-    }
     buf
 }
 
@@ -190,9 +186,19 @@ mod tests {
     #[test]
     fn garbage_reads_as_defaults() {
         for raw in [&[][..], &[0xff; 3], &[0xff; 64], &[4, 0, 0, 0, 0xf0, 0xff, 0xff, 0x7f]] {
-            if let Some(table) = Table::root(raw) {
-                assert!(table.text(0).is_empty() && table.u64(2) == 0 && table.bytes(1).is_empty());
-            }
+            assert!(Table::root(raw).is_none());
         }
+        // Valid root and vtable (length 10, slots 0..3) whose field offsets all point past the buffer.
+        let bad_fields = [
+            16, 0, 0, 0, // root offset = 16
+            10, 0, 4, 0, // vtable_len = 10, inline = 4
+            0xff, 0x7f, // slot 0 out of bounds
+            0xff, 0x7f, // slot 1 out of bounds
+            0xff, 0x7f, // slot 2 out of bounds
+            0, 0, // padding to offset 16
+            12, 0, 0, 0, // table back-offset: 16 - 12 = 4 (vtable)
+        ];
+        let table = Table::root(&bad_fields).unwrap();
+        assert!(table.text(0).is_empty() && table.bytes(1).is_empty() && table.u64(2) == 0);
     }
 }

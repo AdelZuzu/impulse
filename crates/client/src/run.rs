@@ -46,10 +46,13 @@ pub async fn start(install: Installation, plan: Plan, mut stage: impl FnMut(Stag
         None => {
             let mut started = false;
             if plan.launch != Launch::User {
-                _ready = prepared.before_start(&install.origin, &rule.location).await?;
+                let ready = prepared.before_start(&install.origin, &rule.location).await?;
                 stage(Stage::Launching);
                 let (origin, location, app, arguments) = (install.origin, rule.location.clone(), install.app, plan.launch_arguments);
-                started = unblock(move || launchers::start(&origin, &location, app.as_deref(), arguments.as_deref())).await?;
+                // The launch call holds the stand-in until it returns, even when the run is dropped meanwhile.
+                let launched =
+                    unblock(move || launchers::start(&origin, &location, app.as_deref(), arguments.as_deref()).map(|on| (ready, on)));
+                (_ready, started) = launched.await?;
             }
             stage(Stage::WaitingForGame);
             let within = if started { plan.launch_within.unwrap_or(LAUNCHED_WITHIN) } else { STARTED_BY_USER_WITHIN };
@@ -157,9 +160,15 @@ mod tests {
     #[test]
     fn a_game_still_starting_up_is_waited_for_not_started_again() {
         let probe = Arc::new(Probe::default());
-        // Longer than the tests have run: a start would ready the install first. No launcher starts that store.
+        // Age beyond what this test process has already accumulated so settled() must wait for it.
+        let me = agent::of(std::process::id()).unwrap();
+        let now_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let now_ticks = (now_unix.as_nanos() / 100) as u64 + 116_444_736_000_000_000;
+        let age = Duration::from_nanos(now_ticks.saturating_sub(me.created).saturating_mul(100));
         let origin = Origin::Launcher(model::StoreId::parse("itch:0").unwrap());
-        let attached = start_of(of_me(&probe, origin, Launch::Start, Duration::from_secs(3)));
+        let started = std::time::Instant::now();
+        let attached = start_of(of_me(&probe, origin, Launch::Start, age + Duration::from_millis(700)));
+        assert!(started.elapsed() >= Duration::from_millis(600), "settled must wait for minimum_age");
         assert_eq!(attached.kind, FailureKind::Refused);
         assert_eq!((probe.readied.load(Ordering::SeqCst), probe.attached.load(Ordering::SeqCst)), (0, 1));
     }
