@@ -119,6 +119,11 @@ pub fn mount(stand_in: &Path, install: &Path, proxy: &Proxy, check: impl Fn(&Pat
         "{} leads out of the game's folder",
         launcher.display()
     );
+    // A start that died after moving the launcher aside left no launcher at all: its backup is the launcher.
+    if !launcher.exists() && backup.exists() {
+        remove(&beside(&launcher, LEFT)).ok();
+        fs::rename(&backup, &launcher).with_context(|| format!("cannot put {} back", launcher.display()))?;
+    }
     let ours = fs::read(stand_in).with_context(|| format!("cannot read {}", stand_in.display()))?;
     let theirs = fs::read(&launcher).with_context(|| format!("cannot read {}", launcher.display()))?;
     let stood_in = theirs == ours || check(&launcher).is_ok();
@@ -131,7 +136,15 @@ pub fn mount(stand_in: &Path, install: &Path, proxy: &Proxy, check: impl Fn(&Pat
     // From here a failure puts the launcher back.
     let mounted = Mounted { launcher, _lease: lease };
     if theirs != ours {
-        fs::write(&mounted.launcher, &ours).with_context(|| format!("cannot write {}", mounted.launcher.display()))?;
+        // The launcher path is free once the original is aside: written elsewhere first, the stand-in lands
+        // by a rename, so a crash never leaves a half-written one to refuse next time.
+        let staged = beside(&mounted.launcher, LEFT);
+        fs::write(&staged, &ours).with_context(|| format!("cannot write {}", mounted.launcher.display()))?;
+        let result = fs::rename(&staged, &mounted.launcher).with_context(|| format!("cannot write {}", mounted.launcher.display()));
+        if result.is_err() {
+            remove(&staged).ok();
+        }
+        result?;
     }
     check(&mounted.launcher)?;
     let config = serde_json::to_vec(&proxy.config).context("cannot write the proxy's config")?;
@@ -256,6 +269,22 @@ mod tests {
         assert_eq!(fs::read(beside(&launcher, BACKUP)).unwrap(), ORIGINAL);
         let config: Value = serde_json::from_slice(&fs::read(beside(&launcher, CONFIG)).unwrap()).unwrap();
         assert_eq!(config, json!({"exe": "Game\\Binaries\\Win64\\AceCombat8.exe", "flags": 0}));
+        drop(mounted);
+        assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
+        assert_eq!(files(&game), ["start_protected_game.exe"]);
+        fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_start_that_died_with_the_launcher_aside_recovers_its_backup() {
+        let (stand_in, game) = install("crashed");
+        let launcher = game.join("start_protected_game.exe");
+        // What a crash between moving the launcher aside and placing the stand-in leaves.
+        fs::rename(&launcher, beside(&launcher, BACKUP)).unwrap();
+        fs::write(beside(&launcher, LEFT), b"half a stand-in").unwrap();
+        let mounted = mount(&stand_in, &game, &ace_combat(), signed).unwrap();
+        assert_eq!(fs::read(&launcher).unwrap(), STAND_IN);
+        assert!(!beside(&launcher, LEFT).exists());
         drop(mounted);
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
         assert_eq!(files(&game), ["start_protected_game.exe"]);
