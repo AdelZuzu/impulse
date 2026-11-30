@@ -3,7 +3,7 @@ import { type PanelScript, VERSION, type View } from '@/api';
 import { opened, receive } from './store';
 
 /** What the app names for the languages that are not Latin or Cyrillic. */
-const SCRIPTS: Record<string, PanelScript> = { 'zh-CN': 'cjk_sc', ja: 'ja' };
+const SCRIPTS: Record<string, PanelScript> = { 'zh-CN': 'cjk_sc', 'zh-TW': 'cjk_tc', ja: 'ja' };
 
 /** `pnpm dev`, then `/?demo` (`/?demo=fr`): views as the app would send them, without the app. */
 export function play(): void {

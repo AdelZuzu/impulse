@@ -226,13 +226,24 @@ async fn position_is_what_the_trainer_pushes_for_this_request() {
     // The answer to the first request does not count for the second, even partially.
     let (position, _) =
         tokio::join!(session.position(), fake.take_value(&[("wm_coord_x", 9.), ("wm_coord_y", 8.), ("wm_coord_get", 1.)], 1));
-    assert!(position.unwrap_err().to_string().contains("wm_coord_z"));
-    // Non-finite axes are rejected rather than returned.
+    let [x, y, z] = position.unwrap();
+    assert!((x, y) == (9., 8.) && z.is_nan(), "z is not the first answer's");
+    // An infinite axis is rejected rather than returned.
     let (position, _) = tokio::join!(
         session.position(),
-        fake.take_value(&[("wm_coord_x", f64::NAN), ("wm_coord_y", 2.), ("wm_coord_z", 3.), ("wm_coord_get", 1.)], 1)
+        fake.take_value(&[("wm_coord_x", f64::INFINITY), ("wm_coord_y", 2.), ("wm_coord_z", 3.), ("wm_coord_get", 1.)], 1)
     );
-    assert!(position.unwrap_err().to_string().contains("invalid wm_coord_x"));
+    assert!(position.unwrap_err().to_string().contains("invalid position"));
+}
+
+#[tokio::test]
+async fn an_axis_the_trainer_never_sends_is_nan() {
+    let (session, mut fake, _events) = started().await;
+    let flat = [("wm_coord_x", 4.), ("wm_coord_y", 5.), ("wm_coord_get", 1.)];
+    let (position, _) = tokio::join!(session.position(), fake.take_value(&flat, 1));
+    let [x, y, z] = position.unwrap();
+    assert_eq!((x, y), (4., 5.));
+    assert!(z.is_nan());
 }
 
 #[tokio::test]

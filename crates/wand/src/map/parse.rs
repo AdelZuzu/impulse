@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
+use super::archives;
 use crate::{
     catalog::{ART_CDN, art_path},
     or_default,
@@ -53,11 +54,14 @@ struct TileSource {
     #[serde(rename = "type")]
     kind: Option<String>,
     url_template: Option<String>,
+    /// A PMTiles archive's.
+    url: Option<String>,
     scheme: Option<String>,
     tile_size: Option<u32>,
     min_zoom: Option<u8>,
     max_zoom: Option<u8>,
-    fallback: Option<Box<TileSource>>,
+    /// Read only when used: a broken one must not lose a map its archive can show.
+    fallback: Option<Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -99,7 +103,6 @@ struct Deltas {
 struct AxisNames {
     x: Option<String>,
     y: Option<String>,
-    z: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -169,7 +172,6 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
     let Response { metadata, geojson, regions, labels } = serde_json::from_str(raw).context("unexpected map format")?;
     let tiles = tiles(metadata.tile_source)?;
     let frame = metadata.player_location_deltas.and_then(|located| located.deltas).and_then(frame);
-    let axes = frame.as_ref().map_or([0, 1, 2], |frame| frame.axes);
 
     let mut ordered = metadata.categories;
     // Without an order a category goes last, in the given order.
@@ -221,13 +223,8 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
             group,
             image,
             video: p.video_path.filter(|video| https(video)),
-            position: p.game_coords.map(|game| {
-                let mut position = [0.; 3];
-                for (axis, value) in axes.into_iter().zip([game.x, game.y, game.z]) {
-                    position[axis] = value;
-                }
-                position
-            }),
+            // In the game's own order, as the trainer's position is.
+            position: p.game_coords.map(|game| [game.x, game.y, game.z]),
             level: match p.vertical_level.as_deref() {
                 Some("above") => Some(Level::Above),
                 Some("below") => Some(Level::Below),
@@ -289,26 +286,35 @@ fn features<'a, P: Deserialize<'a>>(collection: Collection<'a>) -> impl Iterator
     collection.features.into_iter().filter_map(|feature| serde_json::from_str(feature.get()).ok())
 }
 
+/// An archive's xyz fallback first: its tiles cost one request each, no directory.
 fn tiles(source: Option<TileSource>) -> Result<model::Tiles> {
-    let source = match source {
-        Some(source) if source.kind.as_deref() == Some("pmtiles") => source.fallback.map(|fallback| *fallback),
-        other => other,
-    };
-    match source {
-        Some(TileSource { kind: Some(kind), url_template: Some(template), scheme, tile_size, min_zoom, max_zoom, .. })
-            if kind == "xyz" && https(&template) =>
-        {
-            let max_zoom = max_zoom.unwrap_or_default().min(model::Tiles::MAX_ZOOM);
-            Ok(model::Tiles {
-                template,
-                flipped: scheme.as_deref() == Some("tms"),
-                size: tile_size.filter(|&size| size > 0).unwrap_or(256),
-                min_zoom: min_zoom.unwrap_or_default().min(max_zoom),
-                max_zoom,
-                bounds: None,
-            })
+    let tiles = source.and_then(|source| {
+        if source.kind.as_deref() != Some("pmtiles") {
+            return xyz(source);
         }
-        _ => Err(anyhow!("unsupported tile source").context(Failure::new(FailureKind::Unsupported))),
+        let fallback = source.fallback.and_then(|fallback| serde_json::from_str(fallback.get()).ok()).and_then(xyz);
+        fallback.or_else(|| {
+            let template = archives::template(source.url.as_deref()?)?;
+            Some(levels(template, false, source.tile_size, source.min_zoom, source.max_zoom))
+        })
+    });
+    tiles.ok_or_else(|| anyhow!("unsupported tile source").context(Failure::new(FailureKind::Unsupported)))
+}
+
+fn xyz(source: TileSource) -> Option<model::Tiles> {
+    let template = source.url_template.filter(|template| source.kind.as_deref() == Some("xyz") && https(template))?;
+    Some(levels(template, source.scheme.as_deref() == Some("tms"), source.tile_size, source.min_zoom, source.max_zoom))
+}
+
+fn levels(template: String, flipped: bool, size: Option<u32>, min_zoom: Option<u8>, max_zoom: Option<u8>) -> model::Tiles {
+    let max_zoom = max_zoom.unwrap_or_default().min(model::Tiles::MAX_ZOOM);
+    model::Tiles {
+        template,
+        flipped,
+        size: size.filter(|&size| size > 0).unwrap_or(256),
+        min_zoom: min_zoom.unwrap_or_default().min(max_zoom),
+        max_zoom,
+        bounds: None,
     }
 }
 
@@ -385,13 +391,13 @@ fn point(coordinates: &[f64]) -> Option<Point> {
 fn frame(deltas: Deltas) -> Option<Frame> {
     let names = deltas.game_coords_map?;
     let axis = |name: Option<String>| ["x", "y", "z"].iter().position(|known| Some(*known) == name.as_deref());
-    let axes = [axis(names.x)?, axis(names.y)?, axis(names.z)?];
-    let mut sorted = axes;
-    sorted.sort_unstable();
+    let (along_x, along_y) = (axis(names.x)?, axis(names.y)?);
+    // Up is the axis the plane leaves, whatever `z` names: a map may name one of the plane's there (Castor Woods).
+    let axes = [along_x, along_y, 3usize.checked_sub(along_x + along_y)?];
     let (x, y) = (deltas.scale_x? * CIRCUMFERENCE, deltas.scale_y? * CIRCUMFERENCE);
     let scale = (1. / x, -1. / y);
     let origin = Point { x: 0.5 - deltas.offset_x? / x, y: 0.5 + deltas.offset_y? / y };
-    let sound = sorted == [0, 1, 2] && scale.0.is_normal() && scale.1.is_normal() && origin.x.is_finite() && origin.y.is_finite();
+    let sound = along_x != along_y && scale.0.is_normal() && scale.1.is_normal() && origin.x.is_finite() && origin.y.is_finite();
     sound.then_some(Frame { axes, origin, scale })
 }
 

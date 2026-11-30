@@ -16,6 +16,14 @@
     "fallbacks": ["Microsoft YaHei UI"]
   },
   {
+    "tag": "zh-TW",
+    "name": "繁體中文",
+    "script": "cjk",
+    "match": ["zh-Hant", "zh-TW", "zh-HK", "zh-MO"],
+    "fonts": ["Microsoft JhengHei UI"],
+    "fallbacks": ["Chakra Petch", "Microsoft YaHei UI"]
+  },
+  {
     "tag": "ja",
     "name": "日本語",
     "script": "cjk",
@@ -93,6 +101,14 @@
     "script": "cyrillic",
     "match": ["uk"],
     "fonts": ["Exo 2"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "th",
+    "name": "ไทย",
+    "script": "latin",
+    "match": ["th"],
+    "fonts": ["Chakra Petch"],
     "fallbacks": ["Microsoft YaHei UI"]
   }
 ]

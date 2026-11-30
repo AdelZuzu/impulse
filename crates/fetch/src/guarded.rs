@@ -18,7 +18,7 @@ use ureq::{
 };
 use url::Url;
 
-use crate::Response;
+use crate::{Response, USER_AGENT};
 
 /// Marker for a URL, redirect hop or host outside what the caller allowed. A caller detects it with
 /// `error.downcast_ref::<fetch::Refused>().is_some()` (or `error.chain().any(|e| e.is::<fetch::Refused>())`).
@@ -60,7 +60,7 @@ static AGENT: LazyLock<Agent> = LazyLock::new(|| {
         // A proxy would make the resolver check the proxy's address instead of the origin's.
         .proxy(None)
         .max_redirects(0)
-        .user_agent(concat!("Impulse/", env!("CARGO_PKG_VERSION")))
+        .user_agent(USER_AGENT)
         .build();
     Agent::with_parts(config, DefaultConnector::default(), PublicOnly::default())
 });

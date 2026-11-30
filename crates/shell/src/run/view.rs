@@ -18,7 +18,7 @@ use tweak_ui::{
     widgets::{Press, Size, Variant, icon, keycap, panel, pressable, text},
 };
 
-use super::{Runs, State, Unconfirmed};
+use super::{Ask, Runs, State};
 use crate::{
     trainer::Trainers,
     ui::{
@@ -40,9 +40,9 @@ fn label(stage: Stage, cx: &App) -> SharedString {
     )
 }
 
-/// LAUNCH + ATTACH (through the `Unconfirmed` question), the run's stage, or STOP; `covered`: it lies over art, so STOP
+/// LAUNCH + ATTACH (through `Ask`), the run's stage, or STOP; `covered`: it lies over art, so STOP
 /// takes the page's color under its outline.
-pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: &Game, covered: bool, cx: &App) -> impl IntoElement {
+pub fn run_button(runs: &Entity<Runs>, ask: &Entity<Ask>, game: &Game, covered: bool, cx: &App) -> impl IntoElement {
     let tk = tokens(cx);
     let run = runs.read(cx);
     let state = run.state(&game.id);
@@ -57,7 +57,7 @@ pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: 
     let stop_text = t(cx, key::RUN_STOP);
     let launch_text = t(cx, key::RUN_LAUNCH);
     let enter_text = t(cx, key::RUN_ENTER);
-    let (stop, start, id, support) = (runs.clone(), unconfirmed.clone(), game.id.clone(), game.support);
+    let (stop, start, id, support) = (runs.clone(), ask.clone(), game.id.clone(), game.support);
     h_flex()
         .gap(tk.u(2.))
         .when_some(starting, |bar, stage| bar.child(text(Text::Label, label(stage, cx), cx).text_color(tk.color.accent.ink)))
@@ -77,7 +77,7 @@ pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: 
                     .pl(tk.u(4.))
                     .pr(tk.u(2.5))
                     .gap(tk.u(3.))
-                    .on_press(move |_, window, cx| start.update(cx, |unconfirmed, cx| unconfirmed.launch(id.clone(), support, window, cx)))
+                    .on_press(move |_, window, cx| start.update(cx, |ask, cx| ask.launch(id.clone(), support, window, cx)))
                     .child(icon(Icon::Play.path(), 13., tk.color.accent.fg))
                     .child(launch_text)
                     .child(

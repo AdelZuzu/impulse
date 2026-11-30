@@ -42,6 +42,13 @@ const EXTRA_ROWS: [(Slot, Target, &str, Message, Message); Slot::ALL.len()] = [
         key::OVERLAY_ZOOM_OUT_HOTKEY,
         key::OVERLAY_ZOOM_OUT_HOTKEY_HINT,
     ),
+    (
+        Slot::PinHere,
+        Target::Key { name: "pin-here", required: false },
+        "pin-here-hotkey",
+        key::OVERLAY_PIN_HERE_HOTKEY,
+        key::OVERLAY_PIN_HERE_HOTKEY_HINT,
+    ),
 ];
 
 pub struct OverlaySettings {
@@ -163,7 +170,7 @@ impl Render for OverlaySettings {
             .collect();
         let prefs = self.settings.read(cx).prefs();
         // On until DON'T SHOW AGAIN was pressed in the question itself.
-        let (asked, in_game) = (!prefs.skip_exclusive_warning, prefs.overlay_in_game);
+        let (asked, in_game) = (!prefs.skip_exclusive_warning, prefs.overlay_in_game());
         let tk = tokens(cx);
         let settings = self.settings.clone();
         let mode = segmented(
@@ -172,7 +179,7 @@ impl Render for OverlaySettings {
             [t(cx, key::OVERLAY_MODE_OVER), t(cx, key::OVERLAY_MODE_IN_GAME)],
             usize::from(in_game),
             move |at, _, cx| {
-                settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.overlay_in_game = at == 1, cx));
+                settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.set_overlay_in_game(at == 1), cx));
             },
         );
         let overlay_label = t(cx, key::OVERLAY_HOTKEY);

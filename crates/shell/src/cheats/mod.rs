@@ -150,9 +150,17 @@ impl CheatList {
                     printed.put(*index, *value, window, cx);
                 }
             }
-            // A device may have deleted a collection: an open menu's index would mean another.
-            TrainerEvent::Changed(_) if matches!(self.menu, Some(Menu::Collection(_))) => self.menu = None,
-            TrainerEvent::Changed(_) => {}
+            TrainerEvent::Changed(game) => {
+                // A device may have deleted a collection: an open menu's index would mean another.
+                if matches!(self.menu, Some(Menu::Collection(_))) {
+                    self.menu = None;
+                }
+                if let Some(printed) = self.printed.as_ref().filter(|printed| printed.game == *game)
+                    && let Some(values) = trainers.read(cx).sheet(game).map(|sheet| sheet.values.clone())
+                {
+                    printed.refill(&values, window, cx);
+                }
+            }
         }
     }
 

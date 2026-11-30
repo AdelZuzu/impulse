@@ -136,6 +136,7 @@ fn locale(cx: &App) -> View {
 fn script(language: Language) -> PanelScript {
     match language.tag {
         "ja" => PanelScript::Ja,
+        "zh-TW" => PanelScript::CjkTc,
         _ if language.is_cjk() => PanelScript::CjkSc,
         _ => PanelScript::Default,
     }
@@ -228,6 +229,7 @@ mod tests {
         let script = |tag| script(Language::find(tag).unwrap());
         assert_eq!(script("ja"), PanelScript::Ja);
         assert_eq!(script("zh-CN"), PanelScript::CjkSc);
+        assert_eq!(script("zh-TW"), PanelScript::CjkTc);
         assert_eq!(script("ru"), PanelScript::Default);
         assert_eq!(script("en"), PanelScript::Default);
     }

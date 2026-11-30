@@ -1,11 +1,15 @@
-//! Left of the map: the search, progress, quick filters, the user's pins, regions, the categories and their groups;
+//! Left of the map: the search, progress, quick filters, the user's pins, the hidden ones, regions, the categories and
+//! their groups;
 //! while something is typed, the places it finds. A view of its own: what moves on the map does not rebuild it.
 
+mod head;
+mod hidden;
 mod marks;
+mod teleport;
 
 use std::{collections::HashSet, rc::Rc, sync::Arc};
 
-use client::map::state::Saved;
+use client::map::state::{Tally, View};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Focusable, IntoElement, MouseButton, Render, RenderImage, Role as Aria,
     SharedString, Stateful, Subscription, Toggled, Window,
@@ -22,11 +26,8 @@ use i18n::Arg;
 use model::Map;
 use rustc_hash::FxHashSet;
 use tweak_ui::{
-    Radius, Role, Text, tokens,
-    widgets::{
-        Edge, ListBox, Press, Size, Variant, bar, button, clipped, control, icon, list_option, list_row, progress as progress_bar, text,
-        toggle,
-    },
+    Radius, Text, tokens,
+    widgets::{Edge, ListBox, Press, bar, clipped, control, icon, list_option, list_row, text},
 };
 
 use super::{
@@ -55,11 +56,13 @@ pub struct Sidebar {
     maps: Entity<Maps>,
     board: Entity<Board>,
     search: Entity<InputState>,
+    lift: Entity<InputState>,
     // The search's placeholder follows the language.
     _relabel: Subscription,
     folded: HashSet<usize>,
     regions_open: bool,
     marks_open: bool,
+    hidden_open: bool,
     // What the search finds, names first; dropped when what shows changes.
     matches: Option<Rc<[usize]>>,
     images: Images,
@@ -78,7 +81,11 @@ impl Sidebar {
             }
         })
         .detach();
-        cx.observe(&board, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&board, window, |sidebar, _, window, cx| {
+            sidebar.follow_lift(window, cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe_global::<Look>(|sidebar, _| sidebar.stale.extend(sidebar.images.clear())).detach();
         cx.subscribe(&board, |sidebar, _, event: &BoardEvent, _| match event {
             BoardEvent::Installed { first, .. } => {
@@ -92,14 +99,17 @@ impl Sidebar {
             _ => {}
         })
         .detach();
+        let lift = teleport::lift_field(board.read(cx).lift(), window, cx);
         Self {
             maps,
             board,
             search,
+            lift,
             _relabel: relabel,
             folded: HashSet::new(),
             regions_open: false,
             marks_open: true,
+            hidden_open: false,
             matches: None,
             images: Images::default(),
             stale: Vec::new(),
@@ -111,7 +121,7 @@ impl Sidebar {
     }
 
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
-        self.search.focus_handle(cx).is_focused(window)
+        [&self.search, &self.lift].iter().any(|field| field.focus_handle(cx).is_focused(window))
     }
 
     pub fn hide(&mut self, window: &mut Window) {
@@ -124,14 +134,18 @@ impl Sidebar {
 
     fn filters(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
-        let mut rows = vec![progress(map, board, cx).into_any_element()];
+        let mut rows = vec![head::progress(board, cx).into_any_element()];
         if map.unfinished {
             let notice = h_flex().gap(tk.u(2.)).mx(tk.u(3.5)).mb(tk.u(2.)).child(icon(Icon::Warn.path(), 12., tk.color.warning.ink));
             let note = text(Text::Hint, t(cx, key::MAP_UNFINISHED), cx).flex_1().min_w_0().text_color(tk.color.text_3);
             rows.push(notice.child(note).into_any_element());
         }
-        rows.push(quick_filters(map, board, cx).into_any_element());
+        rows.push(head::quick_filters(map, board, cx).into_any_element());
+        if teleport::lift_shown(board) {
+            rows.push(self.lift_row(cx).into_any_element());
+        }
         rows.extend(self.marks_section(board, cx));
+        rows.extend(self.hidden_section(map, board, cx));
         rows.extend(self.regions(map, board, cx));
         for index in 0..map.categories.len() {
             rows.extend(self.category(map, board, index, window, cx));
@@ -169,10 +183,9 @@ impl Sidebar {
         if open {
             for (index, (name, color)) in names.into_iter().enumerate() {
                 let parts: Vec<String> = map.regions.iter().filter(|region| region.name == name).map(|region| region.id.clone()).collect();
-                let shown = parts.iter().any(|part| !board.saved.hidden_regions.contains(part));
+                let shown = parts.iter().any(|part| !board.saved.view().hidden_regions.contains(part));
                 let row = item(("map-region", index), check(color, shown, cx), name, shown, cx).pl(tk.u(8.));
-                let toggle =
-                    cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |saved| &mut saved.hidden_regions, &parts, shown, cx));
+                let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_regions, &parts, shown, cx));
                 rows.push(row.on_press(toggle).into_any_element());
             }
         }
@@ -183,16 +196,16 @@ impl Sidebar {
         let tk = tokens(cx);
         let category = &map.categories[index];
         let ids: Vec<String> = category.groups.iter().map(|group| group.id.clone()).collect();
-        let shown = ids.iter().any(|id| !board.saved.hidden.contains(id));
-        let (found, total): (usize, usize) = (board.found_counts[index].iter().sum(), board.counts[index].iter().sum());
+        let shown = ids.iter().any(|id| !board.saved.view().hidden_groups.contains(id));
+        let counted: Tally = board.tally[index].iter().sum();
         let open = !self.folded.contains(&index);
-        let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |saved| &mut saved.hidden, &ids, shown, cx));
+        let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_groups, &ids, shown, cx));
         let mark = section_check(("map-category-check", index), category.name.clone(), category.color, shown, cx).on_press(toggle);
         let header = section(
             ("map-category", index),
             open,
             category.name.clone(),
-            tally(found, total),
+            tally(counted),
             Some(mark),
             cx.listener(move |sidebar, _, _, cx| {
                 if !sidebar.folded.remove(&index) {
@@ -224,11 +237,11 @@ impl Sidebar {
         let tk = tokens(cx);
         let category = &map.categories[at.0];
         let group = &category.groups[at.1];
-        let shown = !board.saved.hidden.contains(&group.id);
+        let shown = !board.saved.view().hidden_groups.contains(&group.id);
         let color = if shown { legible(category.color, cx) } else { tk.color.text_4 };
         let glyph = self.images.glyph(board.icon(at, cx), at, color, ICON, window, cx);
         let (toggle_id, only_id) = (group.id.clone(), group.id.clone());
-        let counted = tally(board.found_counts[at.0][at.1], board.counts[at.0][at.1]);
+        let counted = tally(board.tally[at.0][at.1]);
         let row = list_row(("map-group", at.1), false, cx)
             .h(px(32.))
             .px(tk.u(1.5))
@@ -242,9 +255,9 @@ impl Sidebar {
             .on_press(cx.listener(move |sidebar, _, _, cx| {
                 sidebar.board.update(cx, |board, cx| {
                     board.filter(
-                        |saved| {
-                            if !saved.hidden.remove(&toggle_id) {
-                                saved.hidden.insert(toggle_id.clone());
+                        |view| {
+                            if !view.hidden_groups.remove(&toggle_id) {
+                                view.hidden_groups.insert(toggle_id.clone());
                             }
                         },
                         cx,
@@ -259,7 +272,7 @@ impl Sidebar {
                         let Load::Ready(map) = &board.map else { return };
                         let others = map.categories.iter().flat_map(|category| &category.groups).filter(|group| group.id != only_id);
                         let hidden = others.map(|group| group.id.clone()).collect();
-                        board.filter(|saved| saved.hidden = hidden, cx);
+                        board.filter(|view| view.hidden_groups = hidden, cx);
                     })
                 }),
             )
@@ -297,7 +310,7 @@ impl Sidebar {
                             .child(clipped(("map-found-name", index), Text::Name, pin.name.clone()).text_color(tk.color.text_2))
                             .child(clipped(("map-found-kind", index), Text::Meta, kind(map, pin)).text_color(tk.color.text_4)),
                     )
-                    .when(board.saved.found.contains(&pin.id), |row| row.child(icon(Icon::Check.path(), 12., tk.color.accent.ink)))
+                    .when(board.saved.found(&pin.id), |row| row.child(icon(Icon::Check.path(), 12., tk.color.accent.ink)))
                     .on_activate(cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.select(index, true, cx))))
             })
             .collect();
@@ -341,78 +354,7 @@ impl Render for Sidebar {
     }
 }
 
-fn progress(map: &Map, board: &Board, cx: &App) -> Div {
-    let tk = tokens(cx);
-    let (found, total) = (board.found_counts.iter().flatten().sum::<usize>(), map.pins.len());
-    let share = if total == 0 { 0. } else { found as f32 / total as f32 };
-    v_flex()
-        .gap(tk.u(1.5))
-        .px(tk.u(3.5))
-        .pt(tk.u(3.))
-        .pb(tk.u(2.5))
-        .child(h_flex().justify_between().child(text(Text::Meta, t(cx, key::MAP_FOUND_COUNT), cx).text_color(tk.color.text_3)).child(
-            text(Text::Code, format!("{found} / {total}"), cx).text_color(if found > 0 { tk.color.accent.ink } else { tk.color.text_3 }),
-        ))
-        .child(progress_bar("map-progress", t(cx, key::MAP_FOUND_COUNT), share).h(px(3.)))
-}
-
-fn quick_filters(map: &Map, board: &Board, cx: &Context<Sidebar>) -> impl IntoElement {
-    let tk = tokens(cx);
-    let saved = &board.saved;
-    let all_hidden = map.categories.iter().flat_map(|category| &category.groups).all(|group| saved.hidden.contains(&group.id));
-    let change = |change: fn(&mut client::map::state::Saved)| {
-        cx.listener(move |sidebar: &mut Sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.filter(change, cx)))
-    };
-    let toggle_all = cx.listener(move |sidebar, _, _, cx| {
-        sidebar.board.update(cx, |board, cx| {
-            let Load::Ready(map) = &board.map else { return };
-            let ids = map.categories.iter().flat_map(|category| &category.groups).map(|group| group.id.clone());
-            let hidden = if all_hidden { Default::default() } else { ids.collect() };
-            board.filter(|saved| saved.hidden = hidden, cx);
-        })
-    });
-    h_flex()
-        .gap(tk.u(1.5))
-        .px(tk.u(3.5))
-        .pb(tk.u(3.))
-        .child(
-            button(
-                "map-all",
-                t(cx, if all_hidden { key::MAP_SHOW_ALL } else { key::MAP_HIDE_ALL }),
-                Variant::Outline,
-                Role::Neutral,
-                Size::Sm,
-                cx,
-            )
-            .flex_1()
-            .min_w_0()
-            .px(tk.u(1.))
-            .on_press(toggle_all),
-        )
-        .child(
-            toggle("map-teleportable", t(cx, key::MAP_FILTER_TELEPORT), saved.teleport_only && map.teleport, Size::Sm, cx)
-                .flex_1()
-                .min_w_0()
-                .px(tk.u(1.))
-                .on_press_unless(!map.teleport, change(|saved| saved.teleport_only ^= true)),
-        )
-        .child(
-            toggle("map-unfound", t(cx, key::MAP_UNFOUND), saved.unfound_only, Size::Sm, cx)
-                .flex_1()
-                .min_w_0()
-                .px(tk.u(1.))
-                .on_press(change(|saved| saved.unfound_only ^= true)),
-        )
-        .child(
-            button("map-refresh", t(cx, key::MAP_REFRESH), Variant::Outline, Role::Neutral, Size::Sm, cx)
-                .flex_1()
-                .min_w_0()
-                .px(tk.u(1.))
-                .on_press(cx.listener(|sidebar, _, _, cx| sidebar.maps.update(cx, |maps, cx| maps.refresh(cx)))),
-        )
-}
-
-fn tally(found: usize, total: usize) -> String {
+fn tally(Tally { found, total }: Tally) -> String {
     if found > 0 { format!("{found}/{total}") } else { total.to_string() }
 }
 
@@ -485,9 +427,9 @@ fn item(id: impl Into<ElementId>, mark: Div, name: &str, shown: bool, cx: &App) 
 }
 
 /// A check's click: `ids` hide while any shows, else they all show.
-fn flip(board: &Entity<Board>, set: fn(&mut Saved) -> &mut FxHashSet<String>, ids: &[String], shown: bool, cx: &mut App) {
-    let apply = |saved: &mut Saved| {
-        let set = set(saved);
+fn flip(board: &Entity<Board>, set: fn(&mut View) -> &mut FxHashSet<String>, ids: &[String], shown: bool, cx: &mut App) {
+    let apply = |view: &mut View| {
+        let set = set(view);
         if shown {
             set.extend(ids.iter().cloned());
         } else {

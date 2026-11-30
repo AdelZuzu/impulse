@@ -4,7 +4,7 @@ export const VERSION = 2;
 
 export type View = { "type": "hello", version: number, accent: string, } | { "type": "locale", tag: string, layers: Array<string>, script: PanelScript, } | { "type": "library", games: Array<Game>, } | { "type": "trainer", sheet: number, game: number | null, trainer: Sheet, } | { "type": "values", sheet: number, values: Array<number>, } | { "type": "run", state: RunState, game: number | null, since: number | null, why: string | null, } | { "type": "note", text: string, };
 
-export type PanelScript = "default" | "cjk_sc" | "ja";
+export type PanelScript = "default" | "cjk_sc" | "cjk_tc" | "ja";
 
 export type Game = { game: number, name: string, favorite: boolean, open: boolean, live: boolean, 
 /**

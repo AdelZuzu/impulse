@@ -214,6 +214,7 @@ fn kind(kind: FailureKind) -> Key {
         FailureKind::LaunchFailed => key::FAILURE_LAUNCH_FAILED,
         FailureKind::NotStarted => key::FAILURE_NOT_STARTED,
         FailureKind::NotRunning => key::FAILURE_NOT_RUNNING,
+        FailureKind::ExternalLaunch => key::FAILURE_EXTERNAL_LAUNCH,
         FailureKind::GameExited => key::FAILURE_GAME_EXITED,
         FailureKind::Refused => key::FAILURE_REFUSED,
         FailureKind::Elevation => key::FAILURE_ELEVATION,
@@ -252,8 +253,18 @@ mod tests {
     }
 
     #[test]
+    fn japanese_formats_session_counts_with_the_same_wording() {
+        let texts = texts("ja");
+        assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 1u32.into())]).as_ref(), "1 セッション");
+        assert_eq!(texts.formatted(key::TRAINER_SESSIONS, &[("count", 3u32.into())]).as_ref(), "3 セッション");
+        assert_eq!(texts.digits("3,645 1.5"), "3,645 1.5");
+    }
+
+    #[test]
     fn a_number_takes_the_language_marks() {
         assert_eq!(texts("en").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("zh-CN").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("zh-TW").digits("3,645 1.5"), "3,645 1.5");
         assert_eq!(texts("fr").digits("3,645 1.5"), "3\u{a0}645 1,5");
         assert_eq!(texts("de").digits("3,645 1.5"), "3.645 1,5");
         assert_eq!(texts("es").digits("3,645 1.5"), "3.645 1,5");

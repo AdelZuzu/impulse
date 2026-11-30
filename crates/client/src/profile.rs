@@ -46,6 +46,12 @@ pub struct GameProfile {
     /// Seconds live: in all runs, and in the last one.
     pub played: u64,
     pub last: u64,
+    /// The overlay drawn inside this game (IN-GAME) or not (OVER THE GAME); `None`: the app's choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overlay_in_game: Option<bool>,
+    /// Game units added to the height of a map's teleports (TELEPORT HEIGHT); `None` is 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teleport_lift: Option<f64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -183,5 +189,15 @@ mod tests {
         assert_eq!(capped.collections[0].name, "renamed");
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_game_keeps_its_own_overlay_mode_and_writes_none_without_one() {
+        let earlier: GameProfile = serde_json::from_str(r#"{"favorite":true}"#).unwrap();
+        assert_eq!(earlier.overlay_in_game, None);
+        assert!(!serde_json::to_string(&earlier).unwrap().contains("overlay"));
+        let over = GameProfile { overlay_in_game: Some(false), ..earlier };
+        let back: GameProfile = serde_json::from_str(&serde_json::to_string(&over).unwrap()).unwrap();
+        assert_eq!(back.overlay_in_game, Some(false));
     }
 }

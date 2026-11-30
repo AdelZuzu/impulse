@@ -1,11 +1,12 @@
-//! The open game's hero: its art and title, the run's button and the game's actions.
+//! The open game's hero: its art and title (`banner`), and the bar of the run's button and the game's actions, which
+//! stays over the pane while the page scrolls (`pinned`).
 
 use client::library::{Game, Support};
 use gpui_kit::{
-    App, Context, Div, Entity, Hsla, IntoElement, ObjectFit, Render, SharedString, Stateful, Window, base::Align, component::h_flex, div,
-    img, linear_color_stop, linear_gradient, prelude::*, px,
+    App, Context, Div, Entity, Hsla, IntoElement, ObjectFit, Render, ScrollHandle, SharedString, Stateful, Window, base::Align,
+    component::h_flex, div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
-use i18n::Arg;
+use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{Dropdown, MenuEvent, Press, Size, Variant, WithTip, icon, pressable, text, tip},
@@ -14,7 +15,7 @@ use tweak_ui::{
 use crate::{
     library::{GamePicker, Library, pick_source, source_options, version_rows},
     overlay::{Layer, overlay_hotkey},
-    run::{Runs, Unconfirmed, run_button},
+    run::{Ask, Runs, run_button},
     settings::Settings,
     trainer::{Trainers, title},
     ui::{
@@ -24,11 +25,12 @@ use crate::{
     },
 };
 
+/// The bar over the banner: the run's button and the game's actions.
 pub struct Hero {
     library: Entity<Library>,
     trainers: Entity<Trainers>,
     runs: Entity<Runs>,
-    unconfirmed: Entity<Unconfirmed>,
+    ask: Entity<Ask>,
     layer: Entity<Layer>,
     picker: Entity<GamePicker>,
     settings: Entity<Settings>,
@@ -42,7 +44,7 @@ impl Hero {
         library: Entity<Library>,
         trainers: Entity<Trainers>,
         runs: Entity<Runs>,
-        unconfirmed: Entity<Unconfirmed>,
+        ask: Entity<Ask>,
         layer: Entity<Layer>,
         picker: Entity<GamePicker>,
         settings: Entity<Settings>,
@@ -52,7 +54,7 @@ impl Hero {
         cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
         cx.observe(&runs, |_, _, cx| cx.notify()).detach();
         cx.observe(&layer, |_, _, cx| cx.notify()).detach();
-        Self { library, trainers, runs, unconfirmed, layer, picker, settings, menu: false }
+        Self { library, trainers, runs, ask, layer, picker, settings, menu: false }
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -125,7 +127,7 @@ impl Hero {
         let layer = self.layer.clone();
         let overlay_label = t(cx, key::PAGE_OVERLAY);
         let folder_label = t(cx, key::PAGE_FOLDER);
-        bar.child(run_button(&self.runs, &self.unconfirmed, game, covered, cx))
+        bar.child(run_button(&self.runs, &self.ask, game, covered, cx))
             // Over the running game; the mode and the hotkey are in Settings.
             .when(running, |bar| {
                 bar.child(
@@ -151,108 +153,157 @@ impl Hero {
                         .tip(tip(label)),
                 )
             })
-            // A run holds its install.
-            .when(!self.runs.read(cx).holds(&game.id), |bar| {
-                let (options, current, version) = source_options(game, cx);
-                let source_label = t(cx, key::PAGE_SOURCE);
-                let more = action_icon("source", source_label.clone(), Icon::More, 15., tk.color.text_3, covered, cx);
-                let hero = cx.weak_entity();
-                let on_event = move |event, window: &mut Window, cx: &mut App| {
-                    hero.update(cx, |hero, cx| {
-                        match event {
-                            MenuEvent::Pick(at) => {
-                                hero.menu = false;
-                                if let Some(game) = hero.library.read(cx).opened().cloned() {
-                                    pick_source(&hero.library, &hero.picker, &game, at, window, cx);
-                                }
-                            }
-                            MenuEvent::PickIn(_, at) => {
-                                hero.menu = false;
-                                hero.trainers.update(cx, |trainers, cx| trainers.choose_release(at, cx));
-                            }
-                            MenuEvent::Open(open) => {
-                                hero.menu = open;
-                                if open {
-                                    hero.trainers.update(cx, |trainers, cx| trainers.load_releases(cx));
-                                }
-                            }
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                };
-                let menu = Dropdown::new(move |_| more, source_label.clone(), options, current, on_event)
-                    .align(Align::End)
-                    .width(px(200.))
-                    .open(self.menu);
-                let trainers = self.trainers.read(cx);
-                let menu = match version {
-                    Some(at) => {
-                        let shown = trainers.sheet(&game.id).and_then(|sheet| sheet.version.as_deref());
-                        let (rows, current) = version_rows(trainers.releases(game), shown, cx);
-                        menu.branch(at, rows, current)
+            .child(self.more(game, covered, cx))
+    }
+
+    /// `⋯`: the game's sources with their Version row, unless a run holds its install, and the game's overlay mode.
+    fn more(&self, game: &Game, covered: bool, cx: &Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
+        let trainers = self.trainers.read(cx);
+        let held = self.runs.read(cx).holds(&game.id);
+        let modes: Vec<SharedString> = OVERLAY_MODES.iter().map(|(_, caption)| t(cx, *caption)).collect();
+        let mode = OVERLAY_MODES.iter().position(|(choice, _)| *choice == trainers.game_profile(&game.id).overlay_in_game);
+        // A run holds the install: the modes alone; else the sources, the Version row, and the modes as a row of their own.
+        let (mut options, current, version) =
+            if held { (modes.clone(), mode.unwrap_or(usize::MAX), None) } else { source_options(game, cx) };
+        let overlay = options.len();
+        if !held {
+            options.push(t(cx, key::PAGE_OVERLAY));
+        }
+        let label = t(cx, key::PAGE_SOURCE);
+        let more = action_icon("source", label.clone(), Icon::More, 15., tk.color.text_3, covered, cx);
+        // The rows drawn are this game's, as they were then: a run may have started or another game opened since.
+        let id = game.id.clone();
+        let hero = cx.weak_entity();
+        let on_event = move |event, window: &mut Window, cx: &mut App| {
+            hero.update(cx, |hero, cx| {
+                match event {
+                    MenuEvent::Pick(at) if held => {
+                        hero.menu = false;
+                        hero.trainers.update(cx, |trainers, cx| trainers.set_overlay_in_game(&id, OVERLAY_MODES[at].0, cx));
                     }
-                    None => menu,
-                };
-                bar.child(menu.tip(tip(source_label)))
+                    MenuEvent::Pick(at) => {
+                        hero.menu = false;
+                        if !hero.runs.read(cx).holds(&id)
+                            && let Some(game) = hero.library.read(cx).game(&id).cloned()
+                        {
+                            pick_source(&hero.library, &hero.picker, &game, at, window, cx);
+                        }
+                    }
+                    MenuEvent::PickIn(row, at) if row == overlay => {
+                        hero.menu = false;
+                        hero.trainers.update(cx, |trainers, cx| trainers.set_overlay_in_game(&id, OVERLAY_MODES[at].0, cx));
+                    }
+                    MenuEvent::PickIn(_, at) => {
+                        hero.menu = false;
+                        hero.trainers.update(cx, |trainers, cx| trainers.choose_release(at, cx));
+                    }
+                    MenuEvent::Open(open) => {
+                        hero.menu = open;
+                        if open && !held {
+                            hero.trainers.update(cx, |trainers, cx| trainers.load_releases(cx));
+                        }
+                    }
+                }
+                cx.notify();
             })
+            .ok();
+        };
+        let menu =
+            Dropdown::new(move |_| more, label.clone(), options, current, on_event).align(Align::End).width(px(220.)).open(self.menu);
+        let menu = match version {
+            Some(at) => {
+                let shown = trainers.sheet(&game.id).and_then(|sheet| sheet.version.as_deref());
+                let (rows, current) = version_rows(trainers.releases(game), shown, cx);
+                menu.branch(at, rows, current)
+            }
+            None => menu,
+        };
+        let menu = if held { menu } else { menu.branch(overlay, modes, mode) };
+        menu.tip(tip(label))
     }
 }
+
+/// The game's own overlay mode: the OVERLAY tab's, IN-GAME, OVER THE GAME.
+const OVERLAY_MODES: [(Option<bool>, Key); 3] =
+    [(None, key::PAGE_OVERLAY_DEFAULT), (Some(true), key::PAGE_OVERLAY_IN_GAME), (Some(false), key::PAGE_OVERLAY_OVER)];
 
 impl Render for Hero {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(game) = self.library.read(cx).opened().cloned() else { return div() };
-        let tk = tokens(cx);
-        let base = tk.stage.base;
-        let banner = !self.settings.read(cx).prefs().no_banner;
-        let has_trainer = game.support != Support::NoTrainer;
-        let cover = || div().absolute().top_0().left_0().size_full();
-        let art = move |url: String| img(url).size_full().object_fit(ObjectFit::Cover).grayscale(!has_trainer);
-        div()
-            .relative()
-            .min_h(px(230.))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .justify_between()
-            .gap(tk.u(5.))
-            .px(tk.u(6.))
-            .pt(tk.u(4.))
-            .pb(tk.u(5.5))
-            .overflow_hidden()
-            .border_b_1()
-            .border_color(tk.color.stroke_1)
-            .when(banner, |hero| {
-                hero.when_some(game.hero.clone(), |hero, url| {
-                    // Not every Steam app has hero art; the title thumbnail always exists.
-                    let spare = game.thumbnail.clone();
-                    hero.child(cover().child(art(url).with_fallback(move || match spare.clone() {
-                        Some(url) => art(url).into_any_element(),
-                        None => div().into_any_element(),
-                    })))
-                })
-                .child(cover().bg(linear_gradient(
-                    90.,
-                    linear_color_stop(Hsla { a: 0.94, ..base }, 0.),
-                    linear_color_stop(Hsla { a: 0.15, ..base }, 0.8),
-                )))
-                .child(cover().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(Hsla { a: 0., ..base }, 0.4),
-                    linear_color_stop(base, 1.),
-                )))
-            })
-            // No art: the stage shows through the accent's glow.
-            .when(!banner, |hero| {
-                hero.child(cover().bg(linear_gradient(
-                    120.,
-                    linear_color_stop(Hsla { a: 0., ..base }, 0.35),
-                    linear_color_stop(tk.color.accent.soft, 1.),
-                )))
-            })
-            .child(self.actions(&game, cx))
-            .child(title(self.trainers.read(cx), &game, Text::Display, cx).relative())
+        self.actions(&game, cx)
     }
+}
+
+/// The open game's art (with the `no_banner` pref on, the stage under an accent glow instead) and title, with room at
+/// the top for the bar the page pins over it.
+pub fn banner(game: &Game, trainers: &Trainers, art_shown: bool, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let base = tk.stage.base;
+    let has_trainer = game.support != Support::NoTrainer;
+    let cover = || div().absolute().top_0().left_0().size_full();
+    let art = move |url: String| img(url).size_full().object_fit(ObjectFit::Cover).grayscale(!has_trainer);
+    div()
+        .relative()
+        .min_h(px(230.))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .justify_between()
+        .gap(tk.u(5.))
+        .px(tk.u(6.))
+        .pt(tk.u(4.))
+        .pb(tk.u(5.5))
+        .overflow_hidden()
+        .border_b_1()
+        .border_color(tk.color.stroke_1)
+        .when(art_shown, |hero| {
+            hero.when_some(game.hero.clone(), |hero, url| {
+                // Not every Steam app has hero art; the title thumbnail always exists.
+                let spare = game.thumbnail.clone();
+                hero.child(cover().child(art(url).with_fallback(move || match spare.clone() {
+                    Some(url) => art(url).into_any_element(),
+                    None => div().into_any_element(),
+                })))
+            })
+            .child(cover().bg(linear_gradient(
+                90.,
+                linear_color_stop(Hsla { a: 0.94, ..base }, 0.),
+                linear_color_stop(Hsla { a: 0.15, ..base }, 0.8),
+            )))
+            .child(cover().bg(linear_gradient(
+                180.,
+                linear_color_stop(Hsla { a: 0., ..base }, 0.4),
+                linear_color_stop(base, 1.),
+            )))
+        })
+        // No art: the stage shows through the accent's glow.
+        .when(!art_shown, |hero| {
+            hero.child(cover().bg(linear_gradient(
+                120.,
+                linear_color_stop(Hsla { a: 0., ..base }, 0.35),
+                linear_color_stop(tk.color.accent.soft, 1.),
+            )))
+        })
+        .child(div().h(px(tk.character.controls[Size::Lg as usize].height)))
+        .child(title(trainers, game, Text::Display, cx).relative())
+}
+
+/// `hero`'s bar over the pane `scroll` scrolls, where the banner leaves it room; once the banner has gone from under it,
+/// a strip of its own that the pane scrolls beneath (`banner` is the pane's first child).
+pub fn pinned(hero: &Entity<Hero>, scroll: &ScrollHandle, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let strip = tk.u(4.) * 2. + px(tk.character.controls[Size::Lg as usize].height);
+    let alone = scroll.bounds_for_item(0).is_some_and(|banner| banner.size.height + scroll.offset().y < strip);
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .px(tk.u(6.))
+        .py(tk.u(4.))
+        .when(alone, |bar| bar.bg(tk.stage.base).border_b_1().border_color(tk.color.stroke_1).block_mouse_except_scroll())
+        .child(hero.clone())
 }
 
 fn action_icon(id: &'static str, name: SharedString, glyph: Icon, size: f32, color: Hsla, covered: bool, cx: &App) -> Stateful<Div> {

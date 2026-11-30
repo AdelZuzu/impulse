@@ -1,7 +1,7 @@
 //! The selected pin's card: its picture or clip, what it is, where, and the pins near it.
 
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Role as Aria, Window,
+    AnyElement, App, ClipboardItem, Context, Div, Role as Aria, SharedString, Stateful, Window,
     component::{h_flex, v_flex},
     div, img,
     prelude::*,
@@ -14,7 +14,7 @@ use tweak_ui::{
     widgets::{ListBox, Press, Size, Variant, button, clipped, control, icon, icon_button, list_option, markdown, text, well},
 };
 
-use super::{Card, PICTURE};
+use super::{Card, PICTURE, found_button};
 use crate::{
     Load,
     map::{
@@ -22,7 +22,7 @@ use crate::{
         board::Board,
         group, kind,
         markers::{MarkerPalette, ink, legible},
-        picture::{fill, picture},
+        picture::{fill, picture, stand_in},
     },
     ui::{
         assets::Icon,
@@ -40,7 +40,7 @@ pub(super) fn nearest(board: &Board) -> Vec<usize> {
     let (Load::Ready(map), Some(index)) = (&board.map, board.selected) else { return Vec::new() };
     let at = map.pins[index].at;
     let mut near: Vec<(f64, usize)> = Vec::with_capacity(NEARBY + 1);
-    for (other, pin) in map.pins.iter().enumerate().filter(|&(other, _)| other != index) {
+    for (other, pin) in map.pins.iter().enumerate().filter(|&(other, pin)| other != index && !board.saved.hidden(&pin.id)) {
         let distance = (pin.at.x - at.x).powi(2) + (pin.at.y - at.y).powi(2);
         if near.len() < NEARBY || distance < near[NEARBY - 1].0 {
             near.insert(near.partition_point(|&(closer, _)| closer <= distance), (distance, other));
@@ -51,15 +51,43 @@ pub(super) fn nearest(board: &Board) -> Vec<usize> {
 }
 
 impl Card {
+    /// A game position, copied on a click; the map's pins and the user's pins of the player's position show it.
+    pub(super) fn coordinates(&self, [x, y, z]: [f64; 3], cx: &Context<Self>) -> Stateful<Div> {
+        let tk = tokens(cx);
+        let coords = format!("{} {x:.0}  {} {y:.0}  {} {z:.0}", t(cx, key::MAP_AXIS_X), t(cx, key::MAP_AXIS_Y), t(cx, key::MAP_AXIS_Z));
+        let copy = coords.clone();
+        let hover_stroke = tk.color.stroke_3;
+        let row = well(cx)
+            .id("coordinates")
+            .flex()
+            .items_center()
+            .px(tk.u(2.))
+            .py(tk.u(1.))
+            .gap(tk.u(2.))
+            .cursor_pointer()
+            .hover(move |style| style.border_color(hover_stroke))
+            .child(text(Text::Code, coords, cx).flex_1().text_color(tk.color.text_3))
+            .child(text(Text::Tag, t(cx, if self.copied { key::MAP_COPIED } else { key::MAP_COPY }), cx).text_color(if self.copied {
+                tk.color.accent.ink
+            } else {
+                tk.color.text_3
+            }));
+        control(row, Aria::Button, t(cx, key::MAP_COPY), cx).on_press(cx.listener(move |card, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+            card.copied = true;
+            card._flash = flash(cx, |card| card.copied = false);
+            cx.notify();
+        }))
+    }
+
     pub(super) fn pin_card(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let index = board.selected?;
         let tk = tokens(cx);
         let palette = MarkerPalette::of(cx);
         let pin = &map.pins[index];
         let category = &map.categories[pin.group.0];
-        let found = board.saved.found.contains(&pin.id);
+        let found = board.saved.found(&pin.id);
         let teleport = pin.position.filter(|_| board.can_teleport(map));
-        let accent = tk.color.accent.ink;
         let badge = h_flex()
             .size(px(BADGE))
             .flex_none()
@@ -73,8 +101,10 @@ impl Card {
         let clip = self.clip.as_ref().filter(|_| !self.lightbox).map(|clip| clip.view.clone().into_any_element());
         let preview = pin.image.as_ref().map(|image| fill(img(image.preview.clone()), ("pin-media", index)));
         let shown = (pin.image.is_some() || pin.video.is_some()).then(|| {
+            let under = stand_in(pin.group, map, board, &mut self.images, window, cx);
             let box_ = div().id("pin-picture").relative().h(px(PICTURE)).flex_none().cursor_pointer().bg(tk.color.sunken).child(picture(
-                index,
+                ("pin-pictures", index),
+                under,
                 preview.into_iter().chain(clip),
                 (CARD_WIDTH - 2., PICTURE),
             ));
@@ -103,39 +133,9 @@ impl Card {
             Some(_) => head.mt(px(-BADGE / 2.)),
             None => head.pt(tk.u(3.5)).pr(tk.u(9.)),
         };
-        let hover_stroke = tk.color.stroke_3;
-        let coordinates = pin.position.map(|[x, y, z]| {
-            let coords = format!("{} {x:.0}  {} {y:.0}  {} {z:.0}", t(cx, key::MAP_AXIS_X), t(cx, key::MAP_AXIS_Y), t(cx, key::MAP_AXIS_Z));
-            let copy = coords.clone();
-            let row = well(cx)
-                .id("pin-coordinates")
-                .flex()
-                .items_center()
-                .mx(tk.u(3.5))
-                .px(tk.u(2.))
-                .py(tk.u(1.))
-                .gap(tk.u(2.))
-                .cursor_pointer()
-                .hover(move |style| style.border_color(hover_stroke))
-                .child(text(Text::Code, coords, cx).flex_1().text_color(tk.color.text_3))
-                .child(text(Text::Tag, t(cx, if self.copied { key::MAP_COPIED } else { key::MAP_COPY }), cx).text_color(if self.copied {
-                    accent
-                } else {
-                    tk.color.text_3
-                }));
-            control(row, Aria::Button, t(cx, key::MAP_COPY), cx).on_press(cx.listener(move |card, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                card.copied = true;
-                card._flash = flash(cx, |card| card.copied = false);
-                cx.notify();
-            }))
-        });
-        let (mark_variant, mark_role) = if found { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
-        let mark =
-            button("pin-found", t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND }), mark_variant, mark_role, Size::Sm, cx)
-                .flex_1()
-                .when(found, |button| button.child(icon(Icon::Check.path(), 11., accent)))
-                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_found(index, cx))));
+        let coordinates = pin.position.map(|position| self.coordinates(position, cx).mx(tk.u(3.5)));
+        let mark = found_button("pin-found", found, cx)
+            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_found(index, cx))));
         let go = teleport.map(|to| {
             let (variant, role) = if self.confirm { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
             button("pin-teleport", t(cx, if self.confirm { key::MAP_CONFIRM } else { key::MAP_TELEPORT }), variant, role, Size::Sm, cx)
@@ -160,31 +160,26 @@ impl Card {
                 text
             }
         };
-        let hover_text = tk.color.text_3;
-        let hide = control(
-            h_flex()
-                .id("pin-hide-group")
-                .px(tk.u(3.5))
-                .pb(tk.u(3.))
-                .gap(tk.u(1.5))
-                .cursor_pointer()
-                .text_color(tk.color.text_4)
-                .hover(move |style| style.text_color(hover_text))
-                .child(text(Text::Tag, hide_text.clone(), cx)),
-            Aria::Button,
-            hide_text,
-            cx,
-        )
-        .on_press(cx.listener(move |card, _, _, cx| {
+        let hide_group = link("pin-hide-group", hide_text, cx).on_press(cx.listener(move |card, _, _, cx| {
             card.board.update(cx, |board, cx| {
                 board.filter(
-                    |saved| {
-                        saved.hidden.insert(hide_id.clone());
+                    |view| {
+                        view.hidden_groups.insert(hide_id.clone());
                     },
                     cx,
                 )
             })
         }));
+        // MOVE copies the pin into the user's, which stands in for it; HIDE: its place is gone.
+        let hidden = board.saved.hidden(&pin.id);
+        let copy = (!hidden).then(|| {
+            link("pin-move", t(cx, key::MAP_PIN_MOVE), cx)
+                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.clone_pin(index, cx))))
+        });
+        let hide = link("pin-hide", t(cx, if hidden { key::MAP_PIN_UNHIDE } else { key::MAP_PIN_HIDE }), cx)
+            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_hidden(index, cx))));
+        let foot =
+            v_flex().px(tk.u(3.5)).pb(tk.u(3.)).gap(tk.u(2.)).child(h_flex().gap(tk.u(4.)).children(copy).child(hide)).child(hide_group);
         let card = self
             .panel("pin-card", cx)
             .children(shown)
@@ -207,7 +202,7 @@ impl Card {
             })
             .child(h_flex().gap(tk.u(2.)).px(tk.u(3.5)).child(mark).children(go))
             .children(self.nearby(map, board, window, cx))
-            .child(hide)
+            .child(foot)
             .child(div().absolute().top(tk.u(1.5)).right(tk.u(1.5)).child(close));
         Some(card.into_any_element())
     }
@@ -242,10 +237,23 @@ impl Card {
     }
 }
 
+/// A quiet action at the card's foot.
+fn link(id: &'static str, label: SharedString, cx: &App) -> Stateful<Div> {
+    let tk = tokens(cx);
+    let hover = tk.color.text_3;
+    let row = h_flex().id(id).cursor_pointer().text_color(tk.color.text_4).hover(move |style| style.text_color(hover)).child(text(
+        Text::Tag,
+        label.clone(),
+        cx,
+    ));
+    control(row, Aria::Button, label, cx)
+}
+
 #[cfg(test)]
 mod tests {
     use std::{path::PathBuf, rc::Rc};
 
+    use client::storage::Paths;
     use model::{Map, Pin, Point, Text, TileSet, Tiles};
 
     use super::*;
@@ -276,7 +284,7 @@ mod tests {
             teleport: false,
             unfinished: false,
         };
-        let mut board = Board::new(PathBuf::new(), PathBuf::new());
+        let mut board = Board::new(Paths::new(PathBuf::new()), PathBuf::new());
         board.map = Load::Ready(Rc::new(map));
         assert!(nearest(&board).is_empty());
         board.selected = Some(0);

@@ -3,6 +3,59 @@
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
 The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version.
 
+## [0.7.0] - 2026-11-28
+
+### Features
+
+- PIN HERE (Settings, OVERLAY; Ctrl+Shift+P) puts one of your pins where you stand, with a screenshot of the game on it. The in-game overlay hides for the shot. It works while the game's map is open or the HUD's minimap shows it.
+- Your pins take pictures and videos: ADD MEDIA on a pin's card, or paste a picture or files into its fields. They are copies kept with your map data, so clearing the caches leaves them.
+- A pin of yours shows its X Y Z on its card: type a position, height included. Hold Alt and drag it to move it on the map; its height stays.
+- HIDE THIS PIN takes a map's pin off the map and out of its group's count; HIDDEN PINS in the sidebar brings it back. MOVE copies a map's pin into your pins, with its picture and clip, and hides the original, for a pin a game update moved: put the copy where the place really is. Its FOUND counts for the original.
+- HEIGHTS NEARBY (map layers) shows how far above or below you the pins near you are, when the trainer tells your height. GROUP CLOSE PINS can group them ON THE MINIMAP TOO.
+- Your pins and found marks are kept per map in a new format. A map's first open in 0.7.0 takes over the older file and leaves it as it was.
+- Thai (Settings, APP, LANGUAGE).
+- The 0.6.1 and 0.7.0 map texts in every language.
+
+### Fixes
+
+- On a map whose game's up axis is not z, TELEPORT to a pin lands on the pin, and the Castor Woods map shows where you are.
+- Downloads on a slow connection (an update, a trainer) no longer fail after two minutes with "timeout: global": only one that stops for 30 s is given up. (#40)
+
+## [0.6.1] - 2026-11-26
+
+### Features
+
+- A new install draws the overlay IN-GAME (Settings, OVERLAY, MODE), inside the game's picture where the game allows it, else over the game. An install that already has settings keeps its mode.
+- A pin's picture shows its mark on its category's color until it loads, or when it cannot.
+- TELEPORT HEIGHT in the map's sidebar raises the game's teleports to the map's pins and points by the value you set, in the game's units: for a game that drops you through the ground after a teleport (Gothic Remake). 0 is the height the map gives.
+- The pin button under the map's follow button puts one of your pins where you stand, when the trainer tells your height. Its card shows the coordinates to copy, as a map pin's does, and TELEPORT on it brings you back to that exact spot, without TELEPORT HEIGHT.
+
+### Fixes
+
+- The HUD's minimap no longer blinks when the overlay closes: it comes up as the overlay goes, with its map, instead of after it, empty.
+- A map pin's picture or clip shows the pin's icon in its category's color while it loads, or when it cannot load, instead of a black box. The lightbox shows the small picture at once while the full size loads.
+
+## [0.6.0] - 2026-11-25
+
+### Features
+
+- Each game has its own overlay mode in its ⋯ menu: AS IN SETTINGS, IN-GAME or OVER THE GAME. It changes at once, even while the game runs. For a game where the in-game overlay shows nothing (007 First Light), choose OVER THE GAME.
+- A slider mod's value is a field beside its slider: type a value, then press Enter or click away. It takes any value as precise as the slider's step (any whole number when the step is whole) and stays within its limits; the phone panel's field does the same. (#34)
+- The run's button and the game's actions stay at the top of the page while it scrolls, so STOP is always in reach. (#33; thanks @GhostInq)
+- Traditional Chinese (Settings, APP, LANGUAGE). (#31; thanks @toby0622)
+
+### Fixes
+
+- A number mod's field shows every decimal of its value (0.25, not 0.3), so clicking in and out of it no longer changes the value.
+- The map follows the player and offers teleport wherever Wand's does: the game's maps decide it, not only the trainer's own flags.
+- A trainer that reports the player's position without a height is placed on the map with height 0, as in Wand, instead of not at all.
+- Maps stored in a single archive file (Phantom Blade Zero) show instead of "unsupported tile source".
+- Map tiles load while you zoom, twice as many at once, and a blurry version of the view comes first, so zooming out or panning far no longer shows empty patches.
+- Games whose own store's release has no trainer (most often GOG) are found again, as in 0.4.0, and can use another store's trainer. Only a game whose version file is gone stays out.
+- The search finds a game under the name of another edition on the same install (World War Z: Aftermath under World War Z).
+- A trainer that works only with a game you start yourself (007 First Light) says so at once when the game is not running, with START GAME to start it through its store, instead of waiting for it. Press LAUNCH + ATTACH once the game runs.
+- The in-game overlay waits for the game's own window before it goes in. In an Unreal game started from Impulse (Deep Rock Galactic), it no longer took a hidden window of the game's loading screen, which left its cursor stuck as a pointer.
+
 ## [0.5.0] - 2026-11-25
 
 ### Features

@@ -1,6 +1,6 @@
 //! The player's position, through the variables Wand's maps use.
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use futures::future;
 use model::{Failure, FailureKind};
 
@@ -10,7 +10,8 @@ const AXES: [&str; 3] = ["wm_coord_x", "wm_coord_y", "wm_coord_z"];
 pub(super) const TRACKED_KEYS: [&str; 5] = ["wm_coord_x", "wm_coord_y", "wm_coord_z", "wm_coord_get", "wm_coord_set"];
 
 impl Session {
-    /// In the game's own coordinates.
+    /// In the game's own coordinates; an axis the trainer never sent is NaN: some send no height, and which axis is
+    /// up is the map's to say.
     pub async fn position(&self) -> Result<[f64; 3]> {
         let _turn = self.coords.lock().await;
         {
@@ -22,12 +23,9 @@ impl Session {
         }
         self.signal("wm_coord_get").await?;
         let values = self.shared.values.lock().unwrap();
-        let mut position = [0.; 3];
-        for (axis, name) in position.iter_mut().zip(AXES) {
-            let value = *values.get(name).with_context(|| format!("the trainer sent no {name}"))?;
-            ensure!(value.is_finite(), "the trainer sent an invalid {name}");
-            *axis = value;
-        }
+        let position = AXES.map(|name| values.get(name).copied().unwrap_or(f64::NAN));
+        ensure!(position.iter().any(|axis| !axis.is_nan()), "the trainer sent no position");
+        ensure!(position.iter().all(|axis| !axis.is_infinite()), "the trainer sent an invalid position");
         Ok(position)
     }
 

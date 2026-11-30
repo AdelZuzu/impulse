@@ -2,7 +2,7 @@
 
 use client::{
     library::GameId,
-    trainer::{Sheet, Span},
+    trainer::{Sheet, Span, settle},
 };
 use gpui_kit::{
     AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, Stateful, TextAlign, Window,
@@ -33,7 +33,8 @@ use crate::ui::{
 };
 
 const TICKS: f32 = 90.;
-const READOUT: f32 = 38.;
+/// A slider's value field beside its ticks.
+const SLIDER_FIELD: f32 = 60.;
 const FIELD: f32 = 72.;
 const SELECT: f32 = 112.;
 
@@ -44,7 +45,7 @@ pub(super) fn column(printed: &Printed, tk: &Tokens) -> f32 {
     let gap = f32::from(tk.u(2.));
     let width = |&(kind, typed): &(Kind, bool)| match kind {
         Kind::Toggle => 70.,
-        Kind::Slider => TICKS + f32::from(tk.u(1.25)) + READOUT,
+        Kind::Slider => TICKS + f32::from(tk.u(1.25)) + SLIDER_FIELD,
         Kind::Number if typed => FIELD + gap + 60.,
         Kind::Number => 2. * side + FIELD + 2. * gap,
         Kind::Button => 100.,
@@ -79,7 +80,7 @@ impl CheatList {
         }
     }
 
-    /// A number without a button takes its typed value on Enter or blur.
+    /// A field without a button takes its typed value on Enter or blur.
     pub(super) fn follow_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(printed) = self.printed.as_mut() else { return };
         let game = &printed.game;
@@ -97,15 +98,16 @@ impl CheatList {
             .collect();
     }
 
-    /// The typed value within the cheat's limits; `Set` then shows it, else the field shows the value again.
+    /// The typed value as the control sets it; `Set` then shows it, else the field shows the value again.
     fn typed(&mut self, game: &GameId, index: usize, input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         let running = self.is_running(cx);
         let Some((cheat, now)) = self.current(game, index, cx) else { return };
         if cheat.args.button {
             return;
         }
-        match field_value(input, cheat, cx) {
-            Some(value) if running && value != now => self.set_value(index, value, cx),
+        match field_value(input, cheat, now, cx) {
+            // Compared as printed: a text that prints as the value sends nothing.
+            Some(value) if running && number(value) != number(now) => self.set_value(index, value, cx),
             _ => input.update(cx, |input, cx| input.set_value(number(now), window, cx)),
         }
     }
@@ -140,18 +142,13 @@ impl CheatList {
             Kind::Slider => h_flex()
                 .gap(tk.u(1.25))
                 .child(self.ticks(&printed.game, sheet, index, running, live, cx))
-                .child(
-                    text(Text::Field, number(value), cx)
-                        .w(px(READOUT))
-                        .flex()
-                        .justify_end()
-                        .text_color(value_color)
-                        .when(!running, |el| el.opacity(0.5)),
-                )
+                .when_some(printed.inputs.get(&index), |control, input| {
+                    control.child(field(input, name, SLIDER_FIELD, running, Some(value_color), cx))
+                })
                 .into_any_element(),
             Kind::Number if cheat.args.button => h_flex()
                 .gap(tk.u(2.))
-                .when_some(printed.inputs.get(&index), |control, input| control.child(field(input, name, running, None, cx)))
+                .when_some(printed.inputs.get(&index), |control, input| control.child(field(input, name, FIELD, running, None, cx)))
                 .child(self.press(&printed.game, index, key::CHEATS_SET, key::CHEATS_SET_DONE, running, cx))
                 .into_any_element(),
             Kind::Number => {
@@ -174,7 +171,7 @@ impl CheatList {
                     .gap(tk.u(2.))
                     .child(nudge("decrease", key::DECREASE, Icon::Minus, -step))
                     .when_some(printed.inputs.get(&index), |control, input| {
-                        control.child(field(input, name, running, Some(value_color), cx))
+                        control.child(field(input, name, FIELD, running, Some(value_color), cx))
                     })
                     .child(nudge("increase", key::INCREASE, Icon::Plus, step))
                     .into_any_element()
@@ -230,9 +227,9 @@ impl CheatList {
             cx.listener(move |list, _, _, cx| {
                 // A cheat with a text field takes its value from it; a button cheat sends its own and
                 // keeps no state. A control drawn for another game does nothing.
-                let Some((cheat, _)) = list.current(&game, index, cx) else { return };
+                let Some((cheat, now)) = list.current(&game, index, cx) else { return };
                 let input = list.printed.as_ref().filter(|printed| printed.game == game).and_then(|printed| printed.inputs.get(&index));
-                let typed = input.and_then(|input| field_value(input, cheat, cx));
+                let typed = input.and_then(|input| field_value(input, cheat, now, cx));
                 let button = cheat.kind == Kind::Button;
                 if let Some(value) = typed {
                     list.set_value(index, value, cx);
@@ -308,15 +305,21 @@ impl CheatList {
     }
 }
 
-fn field_value(input: &Entity<InputState>, cheat: &Cheat, cx: &App) -> Option<f64> {
-    input.read(cx).value().trim().parse().ok().map(|value| cheat.args.clamp(value))
+/// The value the field's text means: an untouched one is the value itself, even off the step.
+fn field_value(input: &Entity<InputState>, cheat: &Cheat, now: f64, cx: &App) -> Option<f64> {
+    let text = input.read(cx).value();
+    let text = text.trim();
+    if text == number(now) {
+        return Some(now);
+    }
+    text.parse().ok().and_then(|value| settle(cheat, value))
 }
 
-fn field(input: &Entity<InputState>, name: SharedString, running: bool, color: Option<Hsla>, cx: &App) -> impl IntoElement {
+fn field(input: &Entity<InputState>, name: SharedString, width: f32, running: bool, color: Option<Hsla>, cx: &App) -> impl IntoElement {
     let tk = tokens(cx);
     let h = tk.character.controls[Size::Sm as usize].height;
     text_field(input, name)
-        .w(px(FIELD))
+        .w(px(width))
         .h(px(h))
         .disabled(!running)
         .when_some(color, |field, color| field.text_color(color))

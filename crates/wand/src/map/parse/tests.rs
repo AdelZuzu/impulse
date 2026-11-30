@@ -86,14 +86,26 @@ fn no_deltas_no_frame_and_no_teleport() {
 }
 
 #[test]
-fn swapped_axes_reach_the_frame_and_the_pin_position() {
+fn swapped_axes_reach_the_frame_and_the_pin_keeps_the_games_order() {
     let map = parse(&response(xyz(), deltas(json!({"x": "y", "y": "x", "z": "z"})))).unwrap().0;
     assert_eq!(map.frame.unwrap().axes, [1, 0, 2]);
-    assert_eq!(map.pins[0].position, Some([2., 1., 3.]));
+    assert_eq!(map.pins[0].position, Some([1., 2., 3.]));
 }
 
 #[test]
-fn reads_tms_and_the_pmtiles_fallback() {
+fn up_is_the_axis_the_plane_leaves_whatever_z_names() {
+    // Castor Woods: `z` names the plane's y axis again; its reference point lands with y up.
+    let located = json!({"deltas": {"scaleX": 0.00011179562954028567, "scaleY": 0.00011208634994290028,
+        "offsetX": 236.06631381320608, "offsetY": 241.17866687476067, "gameCoordsMap": {"x": "z", "y": "x", "z": "x"}}});
+    let frame = parse(&response(xyz(), located)).unwrap().0.frame.unwrap();
+    assert_eq!(frame.axes, [2, 0, 1]);
+    let at = frame.to_map([865.3792724609375, 16.39686393737793, -620.7015380859375]);
+    let want = point(&[-68.9212846367867, 44.70478244273227]).unwrap();
+    assert!((at.x - want.x).abs() < 1e-6 && (at.y - want.y).abs() < 1e-6, "{at:?} {want:?}");
+}
+
+#[test]
+fn reads_tms_the_pmtiles_fallback_and_an_archive_of_the_maps_cdn() {
     let tiles = |source| parse(&response(source, Value::Null)).unwrap().0.tile_sets.remove(0).tiles;
     let tms = json!({"type": "xyz", "urlTemplate": "https://cdn.example/{z}/{x}/{y}.webp", "scheme": "tms", "tileSize": 512, "minZoom": 1, "maxZoom": 6});
     let want = model::Tiles {
@@ -109,6 +121,11 @@ fn reads_tms_and_the_pmtiles_fallback() {
     let want =
         model::Tiles { template: "https://cdn/{z}/{y}/{x}.webp".into(), flipped: false, size: 256, min_zoom: 1, max_zoom: 8, bounds: None };
     assert_eq!(tiles(pmtiles), want);
+    let uuid = "00000000-0000-4000-8000-000000000001";
+    let url = format!("https://maps-cdn.wemod.com/maps/{uuid}/map.pmtiles");
+    let archive = json!({"type": "pmtiles", "url": url, "minZoom": 0, "maxZoom": 7, "fallback": {"type": "xyz", "urlTemplate": 123}});
+    let template = format!("wand:pmtiles/{uuid}/{{z}}/{{x}}/{{y}}");
+    assert_eq!(tiles(archive), model::Tiles { template, flipped: false, size: 256, min_zoom: 0, max_zoom: 7, bounds: None });
     let deep = json!({"type": "xyz", "urlTemplate": "https://cdn.example/u", "tileSize": 0, "minZoom": 40, "maxZoom": 60});
     let deep = tiles(deep);
     assert_eq!((deep.size, deep.min_zoom, deep.max_zoom), (256, model::Tiles::MAX_ZOOM, model::Tiles::MAX_ZOOM));

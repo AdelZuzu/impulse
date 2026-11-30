@@ -19,6 +19,7 @@ use super::{
     docks::{self, Docks, Spec},
     glance::Glance,
     in_game::InGame,
+    shot,
     warning::{Closed, Warning, chip},
 };
 use crate::{
@@ -26,7 +27,7 @@ use crate::{
     hotkeys::{Hotkeys, hotkeys_scope},
     library::{GamePicker, Library, LibraryEvent, vacant},
     map::{MapView, Maps, Minimap},
-    run::{Runs, Unconfirmed, UnconfirmedClosed, run_button, session_panel},
+    run::{Ask, AskClosed, Runs, run_button, session_panel},
     settings::Settings,
     trainer::{Trainers, title},
     ui::{assets::Icon, key, text::t},
@@ -129,7 +130,7 @@ pub struct Hud {
     library: Entity<Library>,
     trainers: Entity<Trainers>,
     runs: Entity<Runs>,
-    unconfirmed: Entity<Unconfirmed>,
+    ask: Entity<Ask>,
     hotkeys: Entity<Hotkeys>,
     maps: Entity<Maps>,
     map: Entity<MapView>,
@@ -138,6 +139,8 @@ pub struct Hud {
     minimap: Entity<Minimap>,
     // The HUD window over the game while Impulse is behind it.
     _glance: Entity<Glance>,
+    // PIN HERE's shots hide its layers.
+    in_game: Entity<InGame>,
     warning: Entity<Warning>,
     over: bool,
     focus: FocusHandle,
@@ -152,7 +155,7 @@ impl Hud {
         library: Entity<Library>,
         trainers: Entity<Trainers>,
         runs: Entity<Runs>,
-        unconfirmed: Entity<Unconfirmed>,
+        ask: Entity<Ask>,
         hotkeys: Entity<Hotkeys>,
         maps: Entity<Maps>,
         map: Entity<MapView>,
@@ -166,7 +169,7 @@ impl Hud {
     ) -> Self {
         let docks = cx.new(|_| Docks::load(paths, &DOCKS));
         let live_map = maps.read(cx).live_map().clone();
-        let glance = cx.new(|cx| Glance::new(&layer, in_game, docks.clone(), live_map.clone(), settings, cx));
+        let glance = cx.new(|cx| Glance::new(&layer, in_game.clone(), docks.clone(), live_map.clone(), settings, cx));
         let minimap = cx.new(|cx| Minimap::new(live_map.clone(), cx));
         let warning = cx.new(|_| Warning::new(settings.clone()));
         // The focus must not stay in a gone dialog, or Escape would reach nothing.
@@ -176,7 +179,7 @@ impl Hud {
             }
         })
         .detach();
-        cx.subscribe_in(&unconfirmed, window, |hud, _, _: &UnconfirmedClosed, window, cx| {
+        cx.subscribe_in(&ask, window, |hud, _, _: &AskClosed, window, cx| {
             if hud.over {
                 hud.take_focus(window, cx);
             }
@@ -199,6 +202,7 @@ impl Hud {
             Slot::Minimap => hud.minimap_key(cx),
             Slot::ZoomIn => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(ZOOM_STEP, cx)),
             Slot::ZoomOut => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(-ZOOM_STEP, cx)),
+            Slot::PinHere => hud.pin_here(cx),
         })
         .detach();
         cx.observe_in(&docks, window, |hud, _, window, cx| {
@@ -242,7 +246,7 @@ impl Hud {
             library,
             trainers,
             runs,
-            unconfirmed,
+            ask,
             hotkeys,
             maps,
             map,
@@ -250,6 +254,7 @@ impl Hud {
             docks,
             minimap,
             _glance: glance,
+            in_game,
             warning,
             over: false,
             focus: cx.focus_handle(),
@@ -290,6 +295,13 @@ impl Hud {
     fn dock_minimap(&self, cx: &mut Context<Self>) {
         let wanted = self.docks.read(cx).is_shown(&MINIMAP_DOCK);
         self.maps.update(cx, |maps, cx| maps.set_minimap(wanted, cx));
+    }
+
+    /// The map places the pin; the shot is the overlay's, given to it, so the map never names the overlay.
+    fn pin_here(&mut self, cx: &mut Context<Self>) {
+        let Some(pid) = self.runs.read(cx).pid() else { return };
+        let in_game = self.in_game.clone();
+        self.maps.update(cx, |maps, cx| maps.pin_here(|cx| shot::shot(pid, &in_game, cx), cx));
     }
 
     /// Only a live game with a map has a minimap to toggle.
@@ -449,7 +461,7 @@ impl Render for Hud {
                 h_flex()
                     .flex_1()
                     .justify_end()
-                    .when_some(game, |right, game| right.child(run_button(&self.runs, &self.unconfirmed, game, true, cx))),
+                    .when_some(game, |right, game| right.child(run_button(&self.runs, &self.ask, game, true, cx))),
             );
         div()
             .id("hud")

@@ -10,7 +10,7 @@ use client::{
 };
 use gpui_kit::{
     App, BorderStyle, Bounds, ContentMask, Context, Corners, DispatchPhase, Hitbox, Hsla, MouseMoveEvent, MouseUpEvent, PathBuilder,
-    Pixels, RenderImage, SharedString, TextAlign, TextRun, TransformationMatrix, Window, point, px, quad, radians, rgb, size,
+    Pixels, RenderImage, TransformationMatrix, Window, point, px, quad, radians, rgb, size,
 };
 use image::{DynamicImage, Frame, RgbaImage};
 use model::{Glyph, Map, Point, Tiles};
@@ -18,15 +18,14 @@ use model::{Glyph, Map, Point, Tiles};
 use super::{
     PaintLook, Stage, Walk,
     camera::{Camera, Pixel, extent},
+    label::{LabelStyle, text},
+    marks::{drawn_at, mark_order},
     pins::{self, GROUP_RADIUS},
-    tiles::Key,
+    tiles::{BACKDROP, Key, STAND_INS},
 };
 use crate::{
     Load,
-    map::{
-        board::plane,
-        markers::{GroupIcon, Look, Marker, MarkerPalette, PICTURE, SIZE, TIP, ink},
-    },
+    map::markers::{GroupIcon, Look, Marker, MarkerPalette, PICTURE, SIZE, TIP, ink},
     ui::{
         art::{self, Router},
         assets::Icon,
@@ -52,7 +51,7 @@ struct Shot<'a> {
     map: Rc<Map>,
     saved: Rc<Saved>,
     selected: Option<usize>,
-    mark: Option<usize>,
+    mark: Option<Rc<str>>,
     look: &'a PaintLook,
 }
 
@@ -71,10 +70,14 @@ impl Stage {
             let Load::Ready(map) = &board.map else { return };
             let player =
                 board.player.zip(map.frame.as_ref()).map(|(position, frame)| Walk { at: frame.to_map(position), bearing: board.bearing });
-            (player, Shot { map: map.clone(), saved: board.saved.clone(), selected: board.selected, mark: board.mark, look: paint_look })
+            (
+                player,
+                Shot { map: map.clone(), saved: board.saved.clone(), selected: board.selected, mark: board.mark.clone(), look: paint_look },
+            )
         };
         let (map, saved, selected) = (shot.map.clone(), &shot.saved, shot.selected);
-        let (set, pyramid) = saved.tile_set_of(&map);
+        let prefs = saved.view();
+        let (set, pyramid) = prefs.tile_set_of(&map);
         let pyramid = &pyramid.tiles;
         // Another tile set: its own tiles and levels.
         if set != self.set {
@@ -102,6 +105,16 @@ impl Stage {
             camera.keep_in(within, area);
         }
         let Some(camera) = self.camera else { return };
+        // Tiles load where a zoom ends and a followed player's last fix is: the views passed would only take loads.
+        let mut end = self.glide.map_or(camera, |glide| glide.end(camera, area, &spans));
+        if self.follow
+            && let Some(player) = player
+        {
+            end.center = player.at;
+        }
+        if let Some(within) = pyramid.bounds {
+            end.keep_in(within, area);
+        }
 
         // On the window, not the element: a drag goes on outside the map. The minimap only zooms.
         let view = cx.entity();
@@ -127,7 +140,7 @@ impl Stage {
             Bounds::new(center - point(px(side / 2.), px(side / 2.)), size(px(side), px(side)))
         };
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            self.paint_tiles(pyramid, &camera, window, cx);
+            self.paint_tiles(pyramid, &camera, &end, window, cx);
 
             let zoom = (camera.span / self.tile).log2() as f32;
             let shows = |(low, high): (f32, f32)| (low..=high).contains(&zoom);
@@ -136,7 +149,7 @@ impl Stage {
                 .iter()
                 .zip(&self.shown.regions)
                 .enumerate()
-                .filter(|(_, (region, _))| saved.regions && shows(region.zoom) && !saved.hidden_regions.contains(&region.id));
+                .filter(|(_, (region, _))| prefs.regions && shows(region.zoom) && !prefs.hidden_regions.contains(&region.id));
             for (index, (region, extents)) in regions {
                 // A miter (lyon's limit is 4) reaches up to twice the stroke's width past a corner.
                 let (hovered, pad) = (self.shown.hovered_region == Some(index), f64::from(region.thickness) * 2.);
@@ -196,14 +209,15 @@ impl Stage {
                 let tip = camera.to_view(map.pins[pin].at, area);
                 self.paint_marker(&shot, pin, tip, window, cx);
             }
-            for index in mark_order(saved, shot.mark) {
-                let look = self.mark_look(index, shot.mark);
-                let marker = Marker { group: None, fill: saved.marks[index].color, look, found: false, level: None, picture: false };
-                self.paint_look(marker, None, camera.to_view(plane(saved.marks[index].at), area), paint_look.palette, window, cx);
-            }
+            let (open, moving) = (shot.mark.as_deref(), self.moving(&camera));
+            self.paint_marks(saved, open, moving.as_ref(), &camera, paint_look.palette, window, cx);
+            let pins =
+                markers.iter().filter(|marker| marker.count == 1).filter_map(|marker| Some((marker.at, map.pins[marker.pin].position?)));
+            let marks = mark_order(saved, open).filter_map(|mark| Some((drawn_at(mark, moving.as_ref()), mark.position?)));
+            self.paint_rises(&map, pins.chain(marks), &camera, paint_look, window, cx);
 
             // Over the pins, as place names are on a map.
-            for (label, line) in map.labels.iter().zip(&self.shown.labels).filter(|(label, _)| saved.labels && shows(label.zoom)) {
+            for (label, line) in map.labels.iter().zip(&self.shown.labels).filter(|(label, _)| prefs.labels && shows(label.zoom)) {
                 let at = place(camera.to_view(label.at, area));
                 text(
                     line.clone(),
@@ -246,9 +260,11 @@ impl Stage {
         }
         let board = self.board.read(cx);
         let span = 2f64.powf(step as f64 / 2.);
-        let deepest = board.saved.tile_set_of(map).1.tiles.max_zoom;
+        let deepest = board.saved.view().tile_set_of(map).1.tiles.max_zoom;
         let close = span >= self.tile * 2f64.powi(deepest.into()) * 0.9;
-        let markers = Rc::new(pins::markers(&map.pins, |index| board.shows(map, index), span, close || !board.saved.clusters));
+        let view = board.saved.view();
+        let clusters = view.clusters && (self.live.is_none() || view.mini_clusters);
+        let markers = Rc::new(pins::markers(&map.pins, |index| board.shows(map, index), span, close || !clusters));
         self.shown.markers = Some((step, markers.clone()));
         markers
     }
@@ -261,7 +277,7 @@ impl Stage {
             GroupIcon::Picture(picture) => (None, Some(picture)),
             GroupIcon::Default => (None, None),
         };
-        let (look, found) = (self.look(index, shot.selected), shot.saved.found.contains(&pin.id));
+        let (look, found) = (self.look(index, shot.selected), shot.saved.found(&pin.id));
         let marker = Marker { group: Some(pin.group), fill: category.color, look, found, level: pin.level, picture: picture.is_some() };
         self.paint_look(marker, glyph, tip, shot.look.palette, window, cx);
         let Some(picture) = picture else { return };
@@ -276,7 +292,15 @@ impl Stage {
     }
 
     /// A marker at its look's size with its tip on `tip`.
-    fn paint_look(&mut self, marker: Marker, glyph: Option<&Glyph>, tip: Pixel, palette: MarkerPalette, window: &mut Window, cx: &App) {
+    pub(super) fn paint_look(
+        &mut self,
+        marker: Marker,
+        glyph: Option<&Glyph>,
+        tip: Pixel,
+        palette: MarkerPalette,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let scale = marker.look.scale();
         let Some(image) = self.images.marker(marker, glyph, window.scale_factor(), palette, cx) else { return };
         self.paint_snapped(image, (tip.0 - TIP.0 * scale, tip.1 - TIP.1 * scale), false, window);
@@ -292,29 +316,20 @@ impl Stage {
         let _ = window.paint_image(rect, rect, Corners::default(), image, 0, gray);
     }
 
-    pub(super) fn mark_look(&self, index: usize, mark: Option<usize>) -> Look {
-        match Some(index) {
-            index if index == mark => Look::Selected,
-            index if index == self.shown.hovered_mark => Look::Hovered,
-            _ => Look::Plain,
-        }
-    }
-
-    fn paint_tiles(&mut self, pyramid: &Tiles, camera: &Camera, window: &mut Window, cx: &mut Context<Self>) {
-        let (area, origin, now) = (self.size(), self.bounds.origin, Instant::now());
+    /// Draws `camera`'s tiles and loads `end`'s, the view it is on its way to.
+    fn paint_tiles(&mut self, pyramid: &Tiles, camera: &Camera, end: &Camera, window: &mut Window, cx: &mut Context<Self>) {
+        let (area, origin) = (self.size(), self.bounds.origin);
         let level = camera.level(self.tile, &(pyramid.min_zoom..=pyramid.max_zoom));
         let (columns, rows) = camera.tiles(level, area);
         let rect = |[left, top, right, bottom]: [f64; 4]| {
             let corner = |x: f64, y: f64| origin + point(px(x as f32), px(y as f32));
             Bounds::from_corners(corner(left, top), corner(right, bottom))
         };
-        let middle = ((columns.start() + columns.end()) / 2, (rows.start() + rows.end()) / 2);
-        let mut wanted = Vec::new();
         for row in rows {
             for column in columns.clone().filter(|column| pyramid.covers(level, *column, row)) {
                 let place = rect(camera.tile(level, column, row, area));
                 // A stand-in paints only its share of the tile: an ancestor's part scaled up, a descendant whole.
-                let exact = self.tiles.draw((level, column, row), |(from, column, row), image| {
+                self.tiles.draw((level, column, row), |(from, column, row), image| {
                     let whole = rect(camera.tile(from, column, row, area));
                     let part = place.intersect(&whole);
                     // Out to the padded image's edge, so `part` maps onto the real texels.
@@ -322,22 +337,41 @@ impl Stage {
                     let whole = whole.dilate(whole.size.width / texels as f32);
                     let _ = window.paint_image(part, whole, Corners::default(), image, 0, false);
                 });
-                if !exact && let Some(load) = self.tiles.wanted((level, column, row), pyramid.min_zoom, now) {
-                    // The middle of the view loads first.
-                    wanted.push((column.abs_diff(middle.0).pow(2) + row.abs_diff(middle.1).pow(2), load));
+            }
+        }
+        self.load_view(pyramid, end, cx);
+    }
+
+    /// Asks for what `camera` shows: its backdrop first, then its own tiles from the middle out. With every load
+    /// taken it only keeps what is loaded.
+    fn load_view(&mut self, pyramid: &Tiles, camera: &Camera, cx: &mut Context<Self>) {
+        let (area, now, free) = (self.size(), Instant::now(), !self.tiles.busy());
+        let level = camera.level(self.tile, &(pyramid.min_zoom..=pyramid.max_zoom));
+        let backdrop = level.saturating_sub(BACKDROP).max(pyramid.min_zoom);
+        // No higher than the view's own stand-ins reach: a backdrop's ancestor above them would never show.
+        let lowest = level.saturating_sub(STAND_INS).max(pyramid.min_zoom);
+        let mut wanted = std::mem::take(&mut self.wanted);
+        for level in std::iter::once(backdrop).chain((level > backdrop).then_some(level)) {
+            let (columns, rows) = camera.tiles(level, area);
+            let middle = ((columns.start() + columns.end()) / 2, (rows.start() + rows.end()) / 2);
+            for row in rows {
+                for column in columns.clone().filter(|column| pyramid.covers(level, *column, row)) {
+                    if let Some(load) = self.tiles.need((level, column, row), lowest, now)
+                        && free
+                    {
+                        let distance = column.abs_diff(middle.0).pow(2) + row.abs_diff(middle.1).pow(2);
+                        wanted.push((level != backdrop, distance, load));
+                    }
                 }
             }
         }
-        // Levels a zoom passes would take the load slots; the ancestors stand in until it ends.
-        if self.glide.is_some() {
-            return;
-        }
-        wanted.sort_by_key(|(distance, _)| *distance);
-        for (_, key) in wanted {
+        wanted.sort_unstable_by_key(|(view, distance, _)| (*view, *distance));
+        for (.., key) in wanted.drain(..) {
             if self.tiles.claim(key, now) {
                 self.load_tile(pyramid, key, cx);
             }
         }
+        self.wanted = wanted;
     }
 
     fn load_tile(&self, pyramid: &Tiles, key: Key, cx: &mut Context<Self>) {
@@ -366,11 +400,6 @@ impl Stage {
         })
         .detach();
     }
-}
-
-/// The user's own pins as drawn, bottom to top: the oldest first, the open one last.
-pub(super) fn mark_order(saved: &Saved, mark: Option<usize>) -> impl DoubleEndedIterator<Item = usize> + '_ {
-    (0..saved.marks.len()).filter(move |&index| saved.marks_shown && mark != Some(index)).chain(mark)
 }
 
 /// A tile in the atlas's BGRA with its edge texels repeated around it: the atlas has no gaps and filters across an
@@ -416,31 +445,6 @@ fn path(corners: &[gpui_kit::Point<Pixels>], mut builder: PathBuilder) -> Option
     rest.iter().for_each(|corner| builder.line_to(*corner));
     builder.close();
     builder.build().ok()
-}
-
-struct LabelStyle {
-    height: Pixels,
-    color: Hsla,
-    shadow: bool,
-}
-
-/// One line centered on `at`, unless it is off the view; a shadow keeps it readable on any tile.
-fn text(text: SharedString, at: gpui_kit::Point<Pixels>, style: LabelStyle, look: &PaintLook, window: &mut Window, cx: &mut App) {
-    let line_height = style.height * 1.3;
-    // GPUI keeps shapes between frames, and a shape does not hold its color: the shadow's costs a lookup.
-    let shape = |color: Hsla, window: &mut Window| {
-        let run = TextRun { len: text.len(), font: look.font.clone(), color, background_color: None, underline: None, strikethrough: None };
-        window.text_system().shape_line(text.clone(), style.height, &[run], None)
-    };
-    let line = shape(style.color, window);
-    let origin = point(at.x - line.width / 2., at.y - line_height / 2.);
-    if !window.content_mask().bounds.intersects(&Bounds::new(origin, size(line.width + px(1.), line_height + px(1.)))) {
-        return;
-    }
-    if style.shadow {
-        let _ = shape(look.shadow, window).paint(origin + point(px(1.), px(1.)), line_height, TextAlign::Left, None, window, cx);
-    }
-    let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
 }
 
 #[cfg(test)]
