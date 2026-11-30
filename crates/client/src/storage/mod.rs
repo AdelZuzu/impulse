@@ -51,6 +51,7 @@ entries! {
     plugins: "plugins",
     plugin_lock: "plugins.lock",
     plugin_cache: "plugin-cache",
+    locales: "locales",
     update: "update.json",
     window: "window.json",
 }

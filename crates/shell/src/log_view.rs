@@ -37,7 +37,7 @@ use super::{
         text::{Texts, t, tf},
     },
 };
-use i18n::{Arg, Key, Language};
+use i18n::{Arg, Key};
 use journal::{Level, Record};
 
 actions!(log_view, [CopyRows, SelectAllRows, CloseLog]);
@@ -73,8 +73,8 @@ pub struct LogView {
     follow: bool,
     // Runs while the copy button shows its confirmation.
     copied: Option<Task<()>>,
-    // The COPY n caption of the last count and language.
-    copy_label: Option<(usize, Language, SharedString)>,
+    // The COPY n caption of the last count and texts revision.
+    copy_label: Option<(usize, u64, SharedString)>,
     filter: Entity<InputState>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
@@ -259,12 +259,12 @@ impl LogView {
         if count == 0 {
             return t(cx, key::LOG_COPY_ALL);
         }
-        let language = cx.global::<Texts>().language();
+        let revision = cx.global::<Texts>().revision();
         match &self.copy_label {
-            Some((n, lang, text)) if *n == count && *lang == language => text.clone(),
+            Some((n, rev, text)) if *n == count && *rev == revision => text.clone(),
             _ => {
                 let text = tf(cx, key::LOG_COPY, &[("count", Arg::Num(count as f64))]);
-                self.copy_label = Some((count, language, text.clone()));
+                self.copy_label = Some((count, revision, text.clone()));
                 text
             }
         }

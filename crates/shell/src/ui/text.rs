@@ -4,7 +4,10 @@ use std::{
     cell::RefCell,
     env,
     hash::{Hash, Hasher},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use gpui_kit::{App, Global, SharedString};
@@ -20,6 +23,8 @@ pub struct Texts {
     catalog: Catalog,
     // What sources are asked in: the language's tag.
     locale: Locale,
+    // Bumped on every commit so caches keyed on `revision` drop stale overrides after a reload.
+    revision: u64,
     // Messages without arguments by domain, each made once per language.
     made: RefCell<FxHashMap<String, FxHashMap<Arc<str>, SharedString>>>,
     // Messages with arguments by a hash of key and arguments, checked against the copy kept, so a redraw formats nothing.
@@ -44,20 +49,23 @@ const FORMATTED: usize = 1024;
 
 impl Global for Texts {}
 
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+
 impl Texts {
     /// The app's catalogs answer its own domain and each source with none of its own (`None`); every other source's
-    /// under its id.
-    pub fn new(language: Language, sources: &[(SourceId, Option<Files>)]) -> Self {
+    /// under its id. `overrides` are pre-read Fluent sources layered before the language's shipped file.
+    pub fn new(language: Language, overrides: &[&str], sources: &[(SourceId, Option<Files>)]) -> Self {
         // `IMPULSE_LOCALE=pseudo` in a debug build shows cuts and English left in the code.
         let pseudo = cfg!(debug_assertions) && env::var_os("IMPULSE_LOCALE").is_some_and(|value| value == "pseudo");
         let core = [APP].into_iter().chain(sources.iter().filter(|(_, files)| files.is_none()).map(|(id, _)| id.as_str()));
         let domains = sources.iter().filter_map(|(id, files)| files.as_ref().map(|files| (id.as_str(), &files[..])));
-        let (locale, made, formatted) = (Locale::new(language.tag), RefCell::default(), RefCell::default());
-        Self { catalog: Catalog::new(language, pseudo, core, &[], domains), locale, made, formatted }
+        let (locale, revision, made, formatted) =
+            (Locale::new(language.tag), NEXT_REVISION.fetch_add(1, Ordering::Relaxed), RefCell::default(), RefCell::default());
+        Self { catalog: Catalog::new(language, pseudo, core, overrides, domains), locale, revision, made, formatted }
     }
 
-    pub fn language(&self) -> Language {
-        self.catalog.language()
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     fn made(&self, domain: &str, key: &str) -> SharedString {
@@ -211,10 +219,17 @@ fn kind(kind: FailureKind) -> Key {
 mod tests {
     use i18n::{Arg, Language};
 
-    use super::{Texts, key};
+    use super::{APP, Texts, key};
 
     fn texts(tag: &str) -> Texts {
-        Texts::new(Language::find(tag).unwrap(), &[])
+        Texts::new(Language::find(tag).unwrap(), &[], &[])
+    }
+
+    #[test]
+    fn disk_overrides_win_over_shipped_and_fall_back_on_missing() {
+        let texts = Texts::new(Language::find("en").unwrap(), &["close = Custom Close\n"], &[]);
+        assert_eq!(texts.made(APP, key::CLOSE.0).as_ref(), "Custom Close");
+        assert_eq!(texts.made(APP, key::OFF.0).as_ref(), "Off");
     }
 
     #[test]

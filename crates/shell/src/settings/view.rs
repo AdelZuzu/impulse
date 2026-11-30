@@ -1,7 +1,5 @@
 //! The SETTINGS dialog: its tabs, APPEARANCE (`appearance.rs`) and APP here; the others are views of their own slices.
 
-use std::iter;
-
 use gpui_kit::{
     AnyView, App, Context, Div, Entity, EventEmitter, IntoElement, Render, SharedString, Window,
     component::{h_flex, input::InputState, scroll::ScrollableElement},
@@ -9,10 +7,10 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use i18n::{Key, LANGUAGES, Language};
+use i18n::Key;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{DialogHandle, Dropdown, MenuEvent, WithTip, badge, clipped, hint, icon, name, switch, tabs, tip},
+    widgets::{DialogHandle, WithTip, badge, clipped, hint, icon, name, switch, tabs, tip},
 };
 
 use super::{Folders, Prefs, Settings, Shown, fonts::Face, look_fields::LookFields};
@@ -20,7 +18,6 @@ use crate::ui::{
     assets::Icon,
     dialog::{show, titled},
     key,
-    select::select_face,
     text::t,
 };
 use client::looks::Refused;
@@ -168,27 +165,10 @@ impl SettingsView {
 
     fn app(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let folders = self.folder_rows(cx);
+        let language = self.language_row(cx);
         let prefs = self.settings.read(cx).prefs();
         let (close_to_tray, hidden, ask_unconfirmed) = (!prefs.quit_on_close, prefs.hide_from_capture, !prefs.skip_unconfirmed_warning);
         let in_game = prefs.overlay_in_game;
-        let names: Vec<SharedString> =
-            languages().map(|ours| ours.map_or_else(|| t(cx, key::LANGUAGE_SYSTEM), |ours| ours.name.into())).collect();
-        let current = languages().position(|ours| ours == prefs.chosen()).unwrap_or_default();
-        let (settings, view) = (self.settings.clone(), cx.weak_entity());
-        let on_event = move |event, _: &mut Window, cx: &mut App| {
-            if let MenuEvent::Pick(at) = event {
-                let tag = languages().nth(at).flatten().map(|ours| ours.tag.to_owned());
-                settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.language = tag, cx));
-            }
-            view.update(cx, |view, cx| {
-                view.menu = matches!(event, MenuEvent::Open(true)).then_some(Menu::Language);
-                cx.notify();
-            })
-            .ok();
-        };
-        let language =
-            Dropdown::new(|label| select_face("language", label, cx).w(px(160.)), t(cx, key::LANGUAGE), names, current, on_event)
-                .open(self.menu == Some(Menu::Language));
         let toggle = |id: &'static str, name: Key, about: Key, note: Option<Key>, on: bool, set: fn(&mut Prefs, bool)| {
             noted(t(cx, name), t(cx, about), note.map(|note| t(cx, note)), cx).child(
                 switch(id, t(cx, name), on, cx).on_press(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| set(prefs, !on), cx))),
@@ -205,7 +185,7 @@ impl SettingsView {
             .px(tk.u(4.5))
             .py(tk.u(1.5))
             .children(folders)
-            .child(row(t(cx, key::LANGUAGE), t(cx, key::LANGUAGE_HINT), cx).mt(tk.u(3.)).border_t_1().child(language))
+            .child(language)
             .child(toggle("close-to-tray", key::CLOSE_TO_TRAY, key::CLOSE_TO_TRAY_HINT, None, close_to_tray, |p, on| p.quit_on_close = !on))
             // On until ALWAYS PLAY was pressed in the question itself.
             .child(toggle("unconfirmed-ask", key::RUN_UNCONFIRMED_ASK, key::RUN_UNCONFIRMED_ASK_HINT, None, ask_unconfirmed, |p, on| {
@@ -232,11 +212,6 @@ impl Render for SettingsView {
             }),
         )
     }
-}
-
-/// The language menu: the system's (`None`), then each language we ship.
-fn languages() -> impl Iterator<Item = Option<Language>> {
-    iter::once(None).chain(LANGUAGES.iter().copied().map(Some))
 }
 
 /// A setting's name over what it does (none: no line).

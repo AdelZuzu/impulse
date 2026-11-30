@@ -145,3 +145,24 @@ fn the_shipped_files_are_whole_against_english() {
         assert!(coverage.problems.is_empty(), "{}: {:?}", language.tag, coverage.problems);
     }
 }
+
+#[test]
+fn a_template_is_the_file_then_what_it_lacks_as_comments_and_counts_the_same() {
+    let english = "# Optional selector: $count\nitems = { $count } items\nbye = Bye\n    .tip = Leave\n\n-brand = Impulse\nhello = Hi\n";
+    let ours = "hello = Salut\nbye = Au revoir\n";
+    let made = template(english, ours);
+    assert!(made.starts_with(ours) && !made.contains("# hello"), "{made}");
+    for lacking in ["# # Optional selector: $count", "# items = { $count } items", "# -brand = Impulse"] {
+        assert!(made.contains(lacking), "{lacking} in {made}");
+    }
+    assert!(!made.contains("Leave"), "a message it has comes whole or not at all: {made}");
+    assert_eq!(coverage(english, &made), coverage(english, ours));
+    assert_eq!(template(english, english), english, "nothing lacks: the file as it is");
+}
+
+#[test]
+fn every_shipped_language_has_a_percent_and_english_is_whole() {
+    assert_eq!(percent("en"), Some(100));
+    assert!(LANGUAGES.iter().all(|language| percent(language.tag).is_some_and(|percent| percent <= 100)));
+    assert_eq!(percent("xx"), None);
+}

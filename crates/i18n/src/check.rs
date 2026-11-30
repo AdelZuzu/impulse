@@ -212,6 +212,57 @@ fn unresolved(id: &str, message: &Message, given: &BTreeMap<String, Vec<Message>
     outside.map(|outside| format!("names {outside}, outside the panel"))
 }
 
+/// A language's `ftl`, then what it lacks of `english` as comments: a translator takes the leading `# ` off a message
+/// and translates it. What is there already, even broken, stays as it is.
+pub fn template(english: &str, ftl: &str) -> String {
+    let (given, _) = read(ftl);
+    let mut out = ftl.to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    let mut started = false;
+    for (_, lines) in entries(english).into_iter().filter(|(id, _)| !given.contains_key(*id)) {
+        if !std::mem::replace(&mut started, true) {
+            out.push_str("\n# Not translated yet: take the leading \"# \" off a message and translate it.\n\n");
+        }
+        for line in lines {
+            out.push_str("# ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// A file's entries as written, `(id, lines)`, the comment right above one going with it; cut as `panel_projection` cuts.
+fn entries(ftl: &str) -> Vec<(&str, Vec<&str>)> {
+    let mut found: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut notes: Vec<&str> = Vec::new();
+    let mut open = false;
+    for line in ftl.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            open = false;
+            match line.is_empty() {
+                true => notes.clear(),
+                false => notes.push(line),
+            }
+        } else if starts_entry(line) {
+            let id = line.split('=').next().unwrap_or_default().trim();
+            found.push((id, notes.drain(..).chain([line]).collect()));
+            open = true;
+        } else if let (true, Some((_, lines))) = (open, found.last_mut()) {
+            lines.push(line);
+        }
+    }
+    found
+}
+
+/// An entry starts in the first column; a select's `}` there closes the one above.
+fn starts_entry(line: &str) -> bool {
+    line.starts_with(|c: char| !c.is_whitespace() && c != '}')
+}
+
 /// A Fluent file's `panel-*` messages and `-panel-*` terms, as written: an entry starts in the first column, a select's
 /// `}` closes the one above. The panel's build makes the same cut (`web/panel/locales.ts`).
 pub fn panel_projection(ftl: &str) -> String {

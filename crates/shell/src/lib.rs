@@ -39,9 +39,10 @@ pub use ui::assets::Assets;
 
 pub fn init(data_dir: &Path, registry: Arc<Registry>, cx: &mut App) {
     crash::install();
-    ui::fonts::init(cx);
+    let paths = Paths::new(data_dir.to_owned());
+    ui::fonts::init(fonts, cx);
     tweak_ui::widgets::bind_keys(cx);
-    let cache = Media::Pictures.dir(&Paths::new(data_dir.to_owned()));
+    let cache = Media::Pictures.dir(&paths);
     cx.set_http_client(Arc::new(ui::art::CdnClient { cache, registry: registry.clone() }));
     ui::art::Router::set(registry, cx);
     log_view::bind_keys(cx);

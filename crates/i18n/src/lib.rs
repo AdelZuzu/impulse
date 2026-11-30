@@ -6,12 +6,25 @@ mod check;
 mod languages;
 mod pseudo;
 
+use std::sync::LazyLock;
+
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use rust_embed::RustEmbed;
 use unic_langid::LanguageIdentifier;
 
-pub use check::{Count, Coverage, PANEL, WAND, coverage, panel_projection};
+pub use check::{Count, Coverage, PANEL, WAND, coverage, panel_projection, template};
 pub use languages::{LANGUAGES, Language};
+
+/// Whole percent of English's messages that a shipped language has valid, worked out for all of them at the first
+/// call: parsing each file is too much for a frame.
+pub fn percent(tag: &str) -> Option<u32> {
+    static PERCENTS: LazyLock<Vec<(&str, u32)>> = LazyLock::new(|| {
+        let english = bundled("en").unwrap_or_default();
+        let percent = |tag: &str| coverage(&english, &bundled(tag).unwrap_or_default()).percent();
+        LANGUAGES.iter().map(|language| (language.tag, percent(language.tag))).collect()
+    });
+    PERCENTS.iter().find(|(shipped, _)| *shipped == tag).map(|&(_, percent)| percent)
+}
 
 /// `locales/`: `languages.json` and a `<tag>.ftl` per language.
 #[derive(RustEmbed)]

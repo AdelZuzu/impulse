@@ -5,6 +5,7 @@ mod appearance;
 mod folder_rows;
 mod folders;
 mod fonts;
+mod language;
 mod look;
 mod look_fields;
 mod view;
@@ -15,7 +16,8 @@ use std::{
     sync::Arc,
 };
 
-use gpui_kit::{App, Context, Entity};
+use blocking::unblock;
+use gpui_kit::{App, Context, Entity, Task};
 use i18n::Language;
 use serde::{Deserialize, Serialize};
 use sound::Cue;
@@ -152,23 +154,26 @@ pub struct Settings {
     look: Look,
     /// The sources' catalogs, for each language's `Texts`.
     registry: Arc<Registry>,
+    locales_dir: PathBuf,
+    /// The user's file for the language shown.
+    overrides: Option<String>,
+    request_id: u64,
+    _load: Task<()>,
 }
 
 impl Settings {
     pub fn new(paths: &Paths, registry: Arc<Registry>, sources: &Entity<Sources>, cx: &mut Context<Self>) -> Self {
-        // A source's catalogs come and go with it; the language stays.
-        cx.subscribe(sources, |settings, _, _: &SourcesChanged, cx| {
-            cx.set_global(Texts::new(settings.prefs.language(), &settings.registry.texts()));
-            cx.refresh_windows();
-        })
-        .detach();
+        // A source's catalogs come and go with it; the language and its overrides stay.
+        cx.subscribe(sources, |settings, _, _: &SourcesChanged, cx| settings.commit(cx)).detach();
         let mut prefs = Stored::<Prefs>::load(paths.settings());
         let (look, moved) = Look::open(paths, &prefs.accent, cx);
         if moved && !prefs.accent.is_empty() {
             prefs.edit(|prefs| prefs.accent.clear());
         }
-        let settings = Self { prefs, look, registry };
-        settings.apply(cx);
+        let mut settings =
+            Self { prefs, look, registry, locales_dir: paths.locales(), overrides: None, request_id: 0, _load: Task::ready(()) };
+        settings.commit(cx);
+        settings.reload(cx);
         settings
     }
 
@@ -176,11 +181,75 @@ impl Settings {
         &self.prefs
     }
 
+    pub fn has_override(&self) -> bool {
+        self.overrides.is_some()
+    }
+
     /// Changes the prefs and saves them.
     pub fn edit(&mut self, change: impl FnOnce(&mut Prefs), cx: &mut Context<Self>) {
+        let before = self.prefs.language();
         self.prefs.edit(change);
-        self.apply(cx);
+        if self.prefs.language() != before {
+            self.overrides = None;
+            self.reload(cx);
+        }
         cx.notify();
+    }
+
+    /// Reloads the active language's disk overrides off the UI thread.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.request_id += 1;
+        let id = self.request_id;
+        let dir = self.locales_dir.clone();
+        let language = self.prefs.language();
+        self._load = cx.spawn(async move |settings, cx| {
+            let overrides = unblock(move || load_language(&dir, language)).await;
+            settings
+                .update(cx, |settings, cx| {
+                    if settings.request_id != id || settings.prefs.language() != language {
+                        return;
+                    }
+                    settings.overrides = overrides;
+                    settings.commit(cx);
+                })
+                .ok();
+        });
+    }
+
+    /// Creates the locales folder off the UI thread and opens it in Explorer.
+    pub fn open_locales(&self, cx: &mut App) {
+        let dir = self.locales_dir.clone();
+        cx.spawn(async move |cx| {
+            if let Err(error) = unblock({
+                let dir = dir.clone();
+                move || std::fs::create_dir_all(&dir)
+            })
+            .await
+            {
+                log::warn!("locales folder create: {error:#}");
+                return;
+            }
+            cx.update(|cx| cx.open_with_system(&dir));
+        })
+        .detach();
+    }
+
+    /// Writes the active language's file, what it lacks as comments, into the locales folder off the UI thread without
+    /// overwriting an existing file.
+    pub fn export_language(&self, cx: &mut App) {
+        let (dir, tag) = (self.locales_dir.clone(), self.prefs.language().tag);
+        cx.spawn(async move |_cx| {
+            let write = move || {
+                let (english, ours) = (i18n::bundled("en").unwrap_or_default(), i18n::bundled(tag).unwrap_or_default());
+                client::locales::export(&dir, tag, &i18n::template(&english, &ours))
+            };
+            match unblock(write).await {
+                Ok(true) => log::info!("exported {tag}.ftl to locales folder"),
+                Ok(false) => log::info!("locales/{tag}.ftl already exists, kept"),
+                Err(error) => log::warn!("export {tag}.ftl failed: {error:#}"),
+            }
+        })
+        .detach();
     }
 
     /// A knob changed: drawn at once, written once it settles.
@@ -249,19 +318,32 @@ impl Settings {
         cx.notify();
     }
 
-    fn apply(&self, cx: &mut App) {
+    /// The one UI-thread commit for language, overrides and source catalogs.
+    fn commit(&mut self, cx: &mut Context<Self>) {
         let language = self.prefs.language();
-        if cx.try_global::<Texts>().is_none_or(|texts| texts.language() != language) {
-            cx.set_global(Texts::new(language, &self.registry.texts()));
-            gpui_kit::component::set_locale(language.tag);
-            let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
-            set_words(cx, words);
-            tweak_ui::look::set_defaults(cx, fonts(language));
-            cx.set_global(Drawn);
-            // Cached views draw again only when refreshed.
-            cx.refresh_windows();
+        cx.set_global(Texts::new(language, self.overrides.as_deref().as_slice(), &self.registry.texts()));
+        gpui_kit::component::set_locale(language.tag);
+        let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
+        set_words(cx, words);
+        tweak_ui::look::set_defaults(cx, fonts(language));
+        cx.set_global(Drawn);
+        // Cached views draw again only when refreshed.
+        cx.refresh_windows();
+        cx.notify();
+    }
+}
+
+fn load_language(dir: &Path, language: Language) -> Option<String> {
+    let source = client::locales::read(dir, language.tag);
+    if let Some(source) = &source {
+        let english = i18n::bundled("en").unwrap_or_default();
+        for problem in i18n::coverage(&english, source).problems.iter().take(5) {
+            log::warn!("{}.ftl: {problem}", language.tag);
         }
     }
+    // The language list shows each percent: made here, off the UI thread, not at its first draw.
+    i18n::percent(language.tag);
+    source
 }
 
 /// The language's fallbacks, and its font where the presets' fonts lack its script: a font the user chose still wins.
@@ -311,5 +393,18 @@ mod tests {
     fn the_array_an_older_build_saved_as_sounds_is_ignored() {
         let prefs: Prefs = serde_json::from_str(r#"{"sounds":["toggle"]}"#).unwrap();
         assert!(prefs.cues.plays(Cue::Button));
+    }
+
+    #[test]
+    fn load_language_picks_only_the_active_shipped_override() {
+        let dir = std::env::temp_dir().join(format!("impulse-settings-locale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("fr.ftl"), "off = Arrêt\n").unwrap();
+
+        assert_eq!(load_language(&dir, Language::find("fr").unwrap()).as_deref(), Some("off = Arrêt\n"));
+        assert!(load_language(&dir, Language::find("de").unwrap()).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

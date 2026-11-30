@@ -1,4 +1,5 @@
 //! The bundled families the presets name; Exo 2 stands in for the Cyrillic that Chakra Petch lacks.
+//! Also loads user `.ttf`/`.otf` fonts from `locales/fonts/` once at startup.
 
 use std::borrow::Cow;
 
@@ -10,7 +11,7 @@ macro_rules! font {
     };
 }
 
-pub fn init(cx: &mut App) {
+pub fn init(fonts: Vec<(String, Vec<u8>)>, cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
             font!("ChakraPetch-Regular"),
@@ -26,4 +27,9 @@ pub fn init(cx: &mut App) {
             font!("Exo2-Bold"),
         ])
         .expect("bundled fonts load");
+    for (name, bytes) in fonts {
+        if let Err(error) = cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
+            log::warn!("font {name} did not load: {error:#}");
+        }
+    }
 }
