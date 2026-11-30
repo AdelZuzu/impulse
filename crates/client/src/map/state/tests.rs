@@ -52,7 +52,8 @@ fn a_saved_region_title_hides_every_region_of_that_name() {
     // An older build's file: titles under `hidden_regions`.
     let mut view: View = serde_json::from_str(r#"{"hidden_regions": ["Camp", "Gone", "Keep"], "hidden_region_ids": ["Camp"]}"#).unwrap();
     view.resolve(&regions);
-    assert_eq!((view.hidden_regions, view.hidden_labels), (hidden(&["a", "b", "c", "Camp"]), hidden(&["Gone"])));
+    // 0.7 saved "Camp" as the id of a region without one: now the regions of that name.
+    assert_eq!((view.hidden_regions, view.hidden_labels), (hidden(&["a", "b", "c"]), hidden(&["Gone"])));
 }
 
 #[test]
@@ -186,5 +187,20 @@ fn a_copy_hides_its_original_and_a_move_keeps_the_height() {
     assert!(back.hidden("chest") && back.hidden("gone") && back.pin(&copy).unwrap().stands_for() == Some("chest"));
     back.delete_pin(&copy);
     assert_eq!(back.tally(&map), [[Tally { found: 0, total: 1 }]], "with its copy gone, the original stays hidden");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_long_ids_folder_from_0_7_moves_to_its_bounded_name() {
+    let (dir, paths) = data("long");
+    let long = id(&"A".repeat(61));
+    let full = paths.unbounded_map_dir(&long).expect("61 capitals escape past the bound");
+    let mut saved = Saved::load(&paths, &long, &map());
+    saved.toggle_found("p1");
+    saved.flush();
+    // Where 0.7 kept it.
+    fs::rename(paths.map_files(&long).dir(), &full).unwrap();
+    let back = Saved::load(&paths, &long, &map());
+    assert!(paths.map_files(&long).dir().is_dir() && !full.exists() && back.found("p1"));
     fs::remove_dir_all(dir).unwrap();
 }

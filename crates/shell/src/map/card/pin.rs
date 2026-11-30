@@ -114,13 +114,13 @@ impl Card {
             }))
         });
         let close = div().rounded(tk.radius(Radius::Sm)).bg(tk.color.scrim).child(
-            icon_button("pin-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx).on_press(cx.listener(
-                |card, _, _, cx| {
+            icon_button("pin-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx).keeps_focus().on_press(
+                cx.listener(|card, _, _, cx| {
                     card.board.update(cx, |board, cx| {
                         board.deselect(cx);
                     });
-                },
-            )),
+                }),
+            ),
         );
         let title = v_flex()
             .flex_1()
@@ -138,7 +138,9 @@ impl Card {
             .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_found(index, cx))));
         let go = teleport.map(|to| {
             let (variant, role) = if self.confirm { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+            // The focus stays where it was: the sidebar's height field, or the stage, whose keys work on.
             button("pin-teleport", t(cx, if self.confirm { key::MAP_CONFIRM } else { key::MAP_TELEPORT }), variant, role, Size::Sm, cx)
+                .keeps_focus()
                 .flex_1()
                 .on_press(cx.listener(move |card, _, _, cx| {
                     if card.confirm {
@@ -174,9 +176,11 @@ impl Card {
         let hidden = board.saved.hidden(&pin.id);
         let copy = (!hidden).then(|| {
             link("pin-move", t(cx, key::MAP_PIN_MOVE), cx)
+                .keeps_focus()
                 .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.clone_pin(index, cx))))
         });
         let hide = link("pin-hide", t(cx, if hidden { key::MAP_PIN_UNHIDE } else { key::MAP_PIN_HIDE }), cx)
+            .keeps_focus()
             .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_hidden(index, cx))));
         let foot =
             v_flex().px(tk.u(3.5)).pb(tk.u(3.)).gap(tk.u(2.)).child(h_flex().gap(tk.u(4.)).children(copy).child(hide)).child(hide_group);

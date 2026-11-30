@@ -194,16 +194,22 @@ impl View {
         map.tile_set(self.tile_set.as_deref())
     }
 
-    /// A title an older build saved hides the regions of that name; one no region has yet waits for another copy.
+    /// A title an older build saved hides the regions of that name; one no region has yet waits for another copy. So does
+    /// a hidden id no region has but a title (0.7 named a region without an id by its title), which then leaves.
     pub fn resolve(&mut self, regions: &[Region]) {
         let hidden = &mut self.hidden_regions;
+        let named = |title: &str| regions.iter().filter(|region| region.name == title).map(|region| region.id.clone()).collect::<Vec<_>>();
+        let titles: Vec<String> =
+            hidden.iter().filter(|id| !regions.iter().any(|region| region.id == **id) && !named(id).is_empty()).cloned().collect();
+        for title in titles {
+            hidden.remove(&title);
+            hidden.extend(named(&title));
+        }
         self.hidden_labels.retain(|label| {
-            let mut named = false;
-            for region in regions.iter().filter(|region| region.name == *label) {
-                hidden.insert(region.id.clone());
-                named = true;
-            }
-            !named
+            let ids = named(label);
+            let found = !ids.is_empty();
+            hidden.extend(ids);
+            !found
         });
     }
 
@@ -223,6 +229,12 @@ impl Saved {
     /// the file older builds kept (blocking, tiny).
     pub fn load(paths: &Paths, id: &Ref, map: &Map) -> Self {
         let files = paths.map_files(id);
+        if !files.dir().is_dir()
+            && let Some(full) = paths.unbounded_map_dir(id).filter(|dir| dir.is_dir())
+            && let Err(e) = std::fs::rename(&full, files.dir())
+        {
+            log::warn!("map state folder not moved to its shorter name: {e}");
+        }
         if !files.dir().is_dir() {
             let failed = match legacy::read(&paths.map_state(), id) {
                 Ok(None) => None,

@@ -26,6 +26,18 @@ pub mod by_ref {
 /// A file or folder name for `text`, one-to-one and safe on NTFS, which ignores case: `a-z`, `0-9` and `-`
 /// stay, every other byte is `_xx`, and so is a device name's last byte (`con`, `com1`). Long names stay within NTFS bounds.
 pub fn name(text: &str) -> String {
+    let mut out = unbounded(text);
+    if out.len() > MAX_PLAIN_NAME {
+        let digest = Sha256::digest(text.as_bytes());
+        let hash: String = digest[..8].iter().map(|byte| format!("{byte:02x}")).collect();
+        out.truncate(MAX_PLAIN_NAME);
+        let _ = write!(out, "~{hash}");
+    }
+    out
+}
+
+/// `name` without its bound, as 0.7 named a long id.
+pub(crate) fn unbounded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         escape(&mut out, byte, !(byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'));
@@ -34,12 +46,6 @@ pub fn name(text: &str) -> String {
         || (out.len() == 4 && (out.starts_with("com") || out.starts_with("lpt")) && out.as_bytes()[3].is_ascii_digit());
     if device && let Some(last) = out.pop() {
         escape(&mut out, last as u8, true);
-    }
-    if out.len() > MAX_PLAIN_NAME {
-        let digest = Sha256::digest(text.as_bytes());
-        let hash: String = digest[..8].iter().map(|byte| format!("{byte:02x}")).collect();
-        out.truncate(MAX_PLAIN_NAME);
-        let _ = write!(out, "~{hash}");
     }
     out
 }

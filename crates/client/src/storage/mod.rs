@@ -70,6 +70,12 @@ impl Paths {
     pub fn map_files(&self, map: &Ref) -> MapFiles {
         MapFiles(self.map_data().join(name(map.source().as_str())).join(name(map.id())))
     }
+
+    /// The folder 0.7 gave `map` when its id is past `name`'s bound: named in full.
+    pub(crate) fn unbounded_map_dir(&self, map: &Ref) -> Option<PathBuf> {
+        let dir = self.map_data().join(keys::unbounded(map.source().as_str())).join(keys::unbounded(map.id()));
+        (dir != self.map_files(map).0).then_some(dir)
+    }
 }
 
 /// A map's folder: `view.json`, `progress.json`, `presets/<id>.json`.

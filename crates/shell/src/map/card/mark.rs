@@ -160,6 +160,7 @@ impl Card {
         let teleport = board.can_teleport_to_mark(map, mark).then(|| {
             let id = id.clone();
             button("mark-teleport", t(cx, key::MAP_TELEPORT), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                .keeps_focus()
                 .flex_1()
                 .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_mark(&id, cx))))
         });
@@ -169,14 +170,16 @@ impl Card {
             found_button("mark-found", found, cx)
                 .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
         });
+        // These take the card away: the focus stays on the stage, whose keys work on.
         let delete = button("mark-delete", t(cx, key::MAP_DELETE), Variant::Outline, Role::Danger, Size::Sm, cx)
+            .keeps_focus()
             .flex_1()
             .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(&id, cx))));
-        let close = icon_button("mark-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx).on_press(
-            cx.listener(|card, _, _, cx| {
+        let close = icon_button("mark-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx)
+            .keeps_focus()
+            .on_press(cx.listener(|card, _, _, cx| {
                 card.board.update(cx, |board, cx| board.deselect(cx));
-            }),
-        );
+            }));
         let head = h_flex()
             .gap(tk.u(2.5))
             .child(div().size(px(14.)).flex_none().bg(rgb(color)))

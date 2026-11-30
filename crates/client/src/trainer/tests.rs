@@ -100,6 +100,8 @@ fn a_typed_value_settles_as_its_control_sets_it() {
     assert_eq!([1.15, -1.15].map(|value| settle(&signed, value)), [Some(1.2), Some(-1.2)]);
     let coarse = cheat("r", Kind::Slider, Args { min: Some(0.), max: Some(1000.), step: Some(20.), ..Args::default() });
     assert_eq!([150., 150.4, -5.].map(|value| settle(&coarse, value)), [Some(150.), Some(150.), Some(0.)]);
+    let off_grid = cheat("g", Kind::Slider, Args { min: Some(0.), max: Some(2.34), step: Some(0.5), ..Args::default() });
+    assert_eq!([2.34, 3., 2.33].map(|value| settle(&off_grid, value)), [Some(2.34), Some(2.34), Some(2.3)], "the max stays exact");
     assert_eq!(settle(&cheat("e", Kind::Toggle, Args::default()), f64::NAN), None);
 }
 

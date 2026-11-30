@@ -270,10 +270,12 @@ pub fn settle(cheat: &Cheat, value: f64) -> Option<f64> {
         _ if !value.is_finite() => None,
         Kind::Toggle => Some(if value == 0. { 0. } else { 1. }),
         Kind::Number => Some(args.clamp(value)),
-        // Any value as precise as the step, not only its multiples: an integer step takes any integer.
+        // Any value as precise as the step, not only its multiples: an integer step takes any integer. A bound off the
+        // step's grid stays exact, as the window's track reaches it.
         Kind::Slider => {
             let span = Span::of(args);
-            Some(round_to(value, args, span.step).clamp(span.min, span.max))
+            let inside = value > span.min && value < span.max;
+            Some(if inside { round_to(value, args, span.step).clamp(span.min, span.max) } else { value.clamp(span.min, span.max) })
         }
         Kind::Selection => Some(value.round()).filter(|at| (0. ..args.options.len() as f64).contains(at)),
         Kind::Button | Kind::Unknown => None,
