@@ -4,7 +4,7 @@ use std::{collections::HashSet, path::Path};
 
 use model::{Installation, Origin, Ref};
 
-use super::Game;
+use super::{Game, Support};
 
 /// What an entry of a game's source menu does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,6 +17,8 @@ pub enum Entry {
     Trainer,
     /// Back to its own record's trainer.
     OwnTrainer,
+    /// A list of the trainer's releases beside it, never picked itself.
+    Version,
 }
 
 /// What an entry of the menu says; the shell words it.
@@ -31,10 +33,11 @@ pub enum Label {
     Remove,
     Trainer,
     OwnTrainer,
+    Version,
 }
 
 /// The menu: the launcher's install first, then the picked executable, then what to do with one, then the trainer's
-/// choice; and the entry in use.
+/// choice and its release; and the entry in use.
 pub fn entries(game: &Game) -> (Vec<(Entry, Label)>, usize) {
     let mut sources: Vec<(bool, &Installation)> = [(false, game.install.as_ref()), (true, game.other.as_ref())]
         .into_iter()
@@ -60,6 +63,9 @@ pub fn entries(game: &Game) -> (Vec<(Entry, Label)>, usize) {
     entries.push((Entry::Trainer, Label::Trainer));
     if game.trainer_from.is_some() {
         entries.push((Entry::OwnTrainer, Label::OwnTrainer));
+    }
+    if game.support != Support::NoTrainer {
+        entries.push((Entry::Version, Label::Version));
     }
     (entries, current)
 }
@@ -164,5 +170,13 @@ mod tests {
         let mut linked = game(install(Origin::Launcher(StoreId::parse("gog:1").unwrap())), None);
         linked.trainer_from = Some(crate::library::Release::of(&record()));
         assert_eq!(entries(&linked).0.last(), Some(&(Entry::OwnTrainer, Label::OwnTrainer)));
+    }
+
+    #[test]
+    fn a_game_with_a_trainer_ends_the_menu_with_its_releases() {
+        let mut ready = game(install(Origin::Launcher(StoreId::parse("gog:1").unwrap())), None);
+        assert!(entries(&ready).0.iter().all(|(entry, _)| *entry != Entry::Version));
+        ready.support = Support::Ready;
+        assert_eq!(entries(&ready).0.last(), Some(&(Entry::Version, Label::Version)));
     }
 }

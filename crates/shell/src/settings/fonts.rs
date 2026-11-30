@@ -89,6 +89,7 @@ impl SettingsView {
                     cx.notify();
                 }
                 MenuEvent::Pick(at) => view.pick_font(face, at, window, cx),
+                MenuEvent::PickIn(..) => {}
             })
             .ok();
         };

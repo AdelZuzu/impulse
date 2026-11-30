@@ -65,6 +65,11 @@ pub const LIBRARY_SOURCE_CHANGE: Key = Key("library-source-change");
 pub const LIBRARY_SOURCE_REMOVE: Key = Key("library-source-remove");
 pub const LIBRARY_SOURCE_TRAINER: Key = Key("library-source-trainer");
 pub const LIBRARY_SOURCE_OWN_TRAINER: Key = Key("library-source-own-trainer");
+pub const LIBRARY_SOURCE_VERSION: Key = Key("library-source-version");
+pub const LIBRARY_VERSION_ROW: Key = Key("library-version-row");
+pub const LIBRARY_VERSION_LATEST: Key = Key("library-version-latest");
+pub const LIBRARY_VERSION_LOADING: Key = Key("library-version-loading");
+pub const LIBRARY_VERSION_NONE: Key = Key("library-version-none");
 
 pub const PICKER_TITLE: Key = Key("picker-title");
 pub const PICKER_OWNED: Key = Key("picker-owned");

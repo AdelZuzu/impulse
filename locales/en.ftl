@@ -105,6 +105,11 @@ library-source-change = Change .exe
 library-source-remove = Remove .exe
 library-source-trainer = Change trainer...
 library-source-own-trainer = Its own trainer
+library-source-version = Version
+library-version-row = { $date } · { $count } mods
+library-version-latest = { $date } · { $count } mods · latest
+library-version-loading = Loading...
+library-version-none = No versions listed
 
 ## Picker
 

@@ -12,7 +12,7 @@ use tweak_ui::{
 };
 
 use crate::{
-    library::{GamePicker, Library, pick_source, source_options},
+    library::{GamePicker, Library, pick_source, source_options, version_rows},
     overlay::{Layer, overlay_hotkey},
     run::{Runs, Unconfirmed, run_button},
     settings::Settings,
@@ -83,6 +83,7 @@ impl Hero {
                         }
                     }
                     MenuEvent::Open(open) => hero.menu = open,
+                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })
@@ -152,7 +153,7 @@ impl Hero {
             })
             // A run holds its install.
             .when(!self.runs.read(cx).holds(&game.id), |bar| {
-                let (options, current) = source_options(game, cx);
+                let (options, current, version) = source_options(game, cx);
                 let source_label = t(cx, key::PAGE_SOURCE);
                 let more = action_icon("source", source_label.clone(), Icon::More, 15., tk.color.text_3, covered, cx);
                 let hero = cx.weak_entity();
@@ -165,19 +166,35 @@ impl Hero {
                                     pick_source(&hero.library, &hero.picker, &game, at, window, cx);
                                 }
                             }
-                            MenuEvent::Open(open) => hero.menu = open,
+                            MenuEvent::PickIn(_, at) => {
+                                hero.menu = false;
+                                hero.trainers.update(cx, |trainers, cx| trainers.choose_release(at, cx));
+                            }
+                            MenuEvent::Open(open) => {
+                                hero.menu = open;
+                                if open {
+                                    hero.trainers.update(cx, |trainers, cx| trainers.load_releases(cx));
+                                }
+                            }
                         }
                         cx.notify();
                     })
                     .ok();
                 };
-                bar.child(
-                    Dropdown::new(move |_| more, source_label.clone(), options, current, on_event)
-                        .align(Align::End)
-                        .width(px(200.))
-                        .open(self.menu)
-                        .tip(tip(source_label)),
-                )
+                let menu = Dropdown::new(move |_| more, source_label.clone(), options, current, on_event)
+                    .align(Align::End)
+                    .width(px(200.))
+                    .open(self.menu);
+                let trainers = self.trainers.read(cx);
+                let menu = match version {
+                    Some(at) => {
+                        let shown = trainers.sheet(&game.id).and_then(|sheet| sheet.version.as_deref());
+                        let (rows, current) = version_rows(trainers.releases(game), shown, cx);
+                        menu.branch(at, rows, current)
+                    }
+                    None => menu,
+                };
+                bar.child(menu.tip(tip(source_label)))
             })
     }
 }

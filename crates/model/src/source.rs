@@ -2,9 +2,13 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use futures::{future::BoxFuture, stream::BoxStream};
+use futures::{
+    FutureExt as _,
+    future::{self, BoxFuture},
+    stream::BoxStream,
+};
 
-use crate::{Failure, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer};
+use crate::{Failure, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
 
 pub trait Source: Send + Sync {
     /// The source of every `Ref` it mints, and the domain of its texts.
@@ -37,8 +41,14 @@ pub trait Games: Source {
 }
 
 pub trait Trainers: Source {
-    /// `build`: the installed one; `None` when unknown or not installed.
-    fn trainer(&self, offer: &Offer, build: Option<u32>, locale: &Locale) -> BoxStream<'static, Snapshot<Trainer>>;
+    /// `build`: the installed one; `None` when unknown or not installed. `version`: a release the user chose from
+    /// `versions` (a `TrainerVersion::id`), in place of the one that fits `build`.
+    fn trainer(&self, offer: &Offer, build: Option<u32>, locale: &Locale, version: Option<&str>) -> BoxStream<'static, Snapshot<Trainer>>;
+
+    /// The trainer's releases, newest first; none for a source that keeps no history.
+    fn versions(&self, _offer: &Offer, _locale: &Locale) -> BoxFuture<'static, Result<Vec<TrainerVersion>, Failure>> {
+        future::ready(Ok(Vec::new())).boxed()
+    }
 }
 
 pub trait Maps: Source {

@@ -38,6 +38,8 @@ pub struct Sheet {
     pub teleport: bool,
     /// Markdown to read before playing.
     pub notes: Option<String>,
+    /// Which release it is (`TrainerVersion::id`), when its source keeps a history.
+    pub version: Option<String>,
     pub plan: Plan,
 }
 
@@ -52,7 +54,7 @@ pub enum Step {
 
 impl Sheet {
     pub fn new(trainer: Trainer, id: Ref, stamp: Stamp, profile: &TrainerProfile) -> Self {
-        let Trainer { cheats, pinned, location, teleport, notes, plan } = trainer;
+        let Trainer { cheats, pinned, location, teleport, notes, version, plan } = trainer;
         let slots = |cheat: &Cheat| (0..cheat.kind.slots()).map(|slot| cheat.hotkeys.get(slot).copied().flatten()).collect();
         let mut sheet = Self {
             trainer: id,
@@ -66,6 +68,7 @@ impl Sheet {
             location,
             teleport,
             notes,
+            version,
             plan,
         };
         sheet.restore(profile);

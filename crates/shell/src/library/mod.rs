@@ -20,7 +20,7 @@ use model::{Ref, Snapshot};
 use crate::{Load, settings::Settings};
 pub use picker::GamePicker;
 pub use sidebar::{Marks, Sidebar, WIDTH as SIDEBAR_WIDTH, vacant};
-pub use source_menu::{pick_source, source_options};
+pub use source_menu::{pick_source, source_options, version_rows};
 
 pub enum LibraryEvent {
     Listed,

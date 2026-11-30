@@ -203,6 +203,7 @@ impl CheatList {
                                 MenuEvent::Open(open) => {
                                     list.menu = open.then_some(Menu::Cheat(index));
                                 }
+                                MenuEvent::PickIn(..) => {}
                             }
                             cx.notify();
                         })

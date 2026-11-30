@@ -197,3 +197,10 @@ fn a_capability_of_another_source_is_refused() {
     let (a, b) = (Fake::new("a"), Fake::new("b"));
     Registry::default().add(Capabilities { maps: Some(a), caches: Some(b), ..Capabilities::default() });
 }
+
+#[test]
+fn the_releases_of_a_trainer_nobody_serves_fail_as_unsupported() {
+    let offer = Offer { id: Ref::parse("c:x").unwrap(), cheats: 1, builds: Vec::new(), revision: None };
+    let failure = block_on(registry().0.versions(&offer, &Locale::new("en"))).unwrap_err();
+    assert_eq!((failure.kind, failure.detail.as_str()), (FailureKind::Unsupported, "no source for c:x"));
+}

@@ -12,7 +12,21 @@ pub struct Trainer {
     pub teleport: bool,
     /// What to read before playing, markdown.
     pub notes: Option<String>,
+    /// Which release of its trainer this is, when the source keeps a history (`TrainerVersion::id`).
+    pub version: Option<String>,
     pub plan: Plan,
+}
+
+/// One release of a game's trainer, as the source's history lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrainerVersion {
+    /// What `Trainers::trainer` is asked for; the source's own, never shown.
+    pub id: String,
+    /// The release's date, as the source gives it (ISO 8601); `None` for one not released.
+    pub released: Option<String>,
+    pub cheats: u32,
+    /// The game builds it supports.
+    pub builds: Vec<u32>,
 }
 
 #[derive(Clone)]

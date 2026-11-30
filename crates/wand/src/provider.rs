@@ -175,15 +175,22 @@ impl model::Overlays for Wand {
 
 impl model::Trainers for Wand {
     /// The API is asked only when the disk copy is missing or was fetched for another trainer, build or locale.
-    fn trainer(&self, offer: &Offer, build: Option<u32>, locale: &Locale) -> BoxStream<'static, Snapshot<model::Trainer>> {
-        let stamp = Stamp { updated_at: offer.revision.clone(), version: build, locale: locale::served(locale).to_owned() };
+    fn trainer(
+        &self,
+        offer: &Offer,
+        build: Option<u32>,
+        locale: &Locale,
+        version: Option<&str>,
+    ) -> BoxStream<'static, Snapshot<model::Trainer>> {
+        let stamp = Stamp::new(offer.revision.clone(), build, version, locale::served(locale).to_owned());
+        let version = version.map(str::to_owned);
         // A trainer's id is its game's.
         let (dir, id, session, host) = (self.data_dir.clone(), offer.id.id().to_owned(), self.session(), self.host.clone());
         let hotkeys = self.hotkeys.clone();
         channel(|tx| async move {
             let copy = {
-                let (dir, id) = (dir.clone(), id.clone());
-                unblock(move || trainer::cached(&dir, &id)).await
+                let (dir, id, version) = (dir.clone(), id.clone(), version.clone());
+                unblock(move || trainer::cached(&dir, &id, version.as_deref())).await
             };
             let custom = hotkeys.await;
             let custom = custom.get(&*id);
@@ -195,7 +202,7 @@ impl model::Trainers for Wand {
             }
             let fetched = async {
                 let (session, transport, _) = session.await?;
-                trainer::fetch(&session, &transport, &dir, &id, stamp).await
+                trainer::fetch(&session, &transport, &dir, &id, version.as_deref(), stamp).await
             }
             .await;
             if let Err(e) = &fetched {
@@ -203,6 +210,19 @@ impl model::Trainers for Wand {
             }
             send(&tx, Snapshot::Fresh(fetched.map(snapshot).map_err(Failure::from)));
         })
+    }
+
+    /// Asked of the API each time: the list is short, and the menu that shows it opens rarely.
+    fn versions(&self, offer: &Offer, _locale: &Locale) -> BoxFuture<'static, Result<Vec<model::TrainerVersion>, Failure>> {
+        let (id, session) = (offer.id.id().to_owned(), self.session());
+        async move {
+            let (session, transport, _) = session.await?;
+            trainer::history(&session, &transport, &id).await.map_err(|e| {
+                log::warn!("trainer {id} history: {e:#}");
+                Failure::from(e)
+            })
+        }
+        .boxed()
     }
 }
 

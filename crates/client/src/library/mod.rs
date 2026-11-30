@@ -49,6 +49,8 @@ pub struct Stamp {
     pub revision: Option<String>,
     /// The installed build.
     pub build: Option<u32>,
+    /// The release the user chose, in place of the one that fits the build; set by whoever asks, never by the library.
+    pub version: Option<String>,
 }
 
 #[derive(Clone)]
@@ -139,8 +141,12 @@ impl Game {
             (Some(_), _) => Support::Unverified,
         };
         let mods = offer.map_or(0, |offer| offer.cheats);
-        self.stamp =
-            Stamp { trainer: offer.map(|offer| offer.id.clone()), revision: offer.and_then(|offer| offer.revision.clone()), build };
+        self.stamp = Stamp {
+            trainer: offer.map(|offer| offer.id.clone()),
+            revision: offer.and_then(|offer| offer.revision.clone()),
+            build,
+            version: None,
+        };
         (self.support, self.mods) = (support, mods);
         let origin = self.install.as_ref().map(|install| &install.origin);
         self.store = origin.map_or_else(|| Some(store_of(&self.source)), store);

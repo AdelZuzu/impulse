@@ -16,7 +16,7 @@ use futures::{
 };
 use model::{
     Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Game, Games, Locale, Map, MapOffer, Maps, Offer,
-    Overlays, Process, Ref, SignIn, Snapshot, Source, SourceId, Store, Text, Title, Titles, Trainer, Trainers,
+    Overlays, Process, Ref, SignIn, Snapshot, Source, SourceId, Store, Text, Title, Titles, Trainer, TrainerVersion, Trainers,
 };
 
 /// One source's capabilities, added and removed together; each is that source's own.
@@ -161,9 +161,21 @@ impl Registry {
         self.first(|c| c.games.as_ref()).map_or_else(|| missing("games"), |(source, ended)| cut(source.games(), ended))
     }
 
-    pub fn trainer(&self, offer: &Offer, build: Option<u32>, locale: &Locale) -> BoxStream<'static, Snapshot<Trainer>> {
+    /// `version`: a release the user chose from `versions`, in place of the one that fits `build`.
+    pub fn trainer(
+        &self,
+        offer: &Offer,
+        build: Option<u32>,
+        locale: &Locale,
+        version: Option<&str>,
+    ) -> BoxStream<'static, Snapshot<Trainer>> {
+        self.snapshot(Some(offer.id.source()), |c| c.trainers.as_ref(), &offer.id, |source| source.trainer(offer, build, locale, version))
+    }
+
+    /// The trainer's releases, newest first; none for a source that keeps no history.
+    pub fn versions(&self, offer: &Offer, locale: &Locale) -> BoxFuture<'static, Result<Vec<TrainerVersion>, Failure>> {
         let routed = self.route(offer.id.source(), |c| c.trainers.as_ref());
-        routed.map_or_else(|| missing(&offer.id), |(source, ended)| cut(source.trainer(offer, build, locale), ended))
+        routed.map_or_else(|| future::ready(Err(unserved(&offer.id))).boxed(), |(source, _)| source.versions(offer, locale))
     }
 
     pub fn map(&self, offer: &MapOffer, locale: &Locale) -> BoxStream<'static, Snapshot<Map>> {

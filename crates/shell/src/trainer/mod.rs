@@ -3,11 +3,14 @@
 
 mod title;
 
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use client::{
     Load, Registry,
-    library::{GameId, Support},
+    library::{Game, GameId, Stamp, Support},
     profile::{Collection, GameProfile, Profiles, TrainerProfile, Values},
     run,
     storage::Paths,
@@ -15,7 +18,7 @@ use client::{
 };
 use futures::{StreamExt, channel::oneshot};
 use gpui_kit::{App, Context, Entity, EventEmitter};
-use model::{Chord, Locale, Ref, Snapshot};
+use model::{Chord, Locale, Ref, Snapshot, TrainerVersion};
 
 use crate::{
     account::{Account, SignedIn},
@@ -47,8 +50,12 @@ pub struct Trainers {
     library: Entity<Library>,
     profiles: Profiles,
     shelf: Shelf,
-    /// The games' loads, by the trainer each asks for.
-    loading: HashSet<(GameId, Ref)>,
+    /// The games' loads, by the trainer and release each asks for.
+    loading: HashSet<(GameId, Ref, Option<String>)>,
+    /// The release the user chose, by trainer: a release is its trainer's, so a change of trainer needs no cleanup.
+    chosen: HashMap<Ref, String>,
+    /// A trainer's releases, asked when the hero's menu opens; again after a failure.
+    releases: HashMap<Ref, Load<Vec<TrainerVersion>>>,
     // What the copies were asked in: a new `Texts` in the same language (a source's catalogs) reloads nothing.
     locale: Locale,
 }
@@ -87,7 +94,54 @@ impl Trainers {
         })
         .detach();
         let (profiles, locale) = (Profiles::load(paths), content_locale(cx));
-        Self { registry, library, profiles, shelf: Shelf::default(), loading: HashSet::new(), locale }
+        Self {
+            registry,
+            library,
+            profiles,
+            shelf: Shelf::default(),
+            loading: HashSet::new(),
+            chosen: HashMap::new(),
+            releases: HashMap::new(),
+            locale,
+        }
+    }
+
+    /// The releases asked for the trainer `game` uses, if any.
+    pub fn releases(&self, game: &Game) -> Option<&Load<Vec<TrainerVersion>>> {
+        self.releases.get(&game.offer()?.id)
+    }
+
+    /// Asks for the open game's trainer's releases, once per session (again after a failure).
+    pub fn load_releases(&mut self, cx: &mut Context<Self>) {
+        let Some(game) = self.library.read(cx).opened().cloned() else { return };
+        let Some(offer) = game.offer() else { return };
+        if matches!(self.releases.get(&offer.id), Some(Load::Pending | Load::Ready(_))) {
+            return;
+        }
+        self.releases.insert(offer.id.clone(), Load::Pending);
+        let (trainer, versions) = (offer.id.clone(), self.registry.versions(offer, &content_locale(cx)));
+        cx.spawn(async move |trainers, cx| {
+            let answer = versions.await;
+            trainers
+                .update(cx, |trainers, cx| {
+                    trainers.releases.insert(trainer, answer.map_or_else(Load::Failed, Load::Ready));
+                    cx.notify();
+                })
+                .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The open game's trainer as its `at`-th release, from the list `releases` shows.
+    pub fn choose_release(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(game) = self.library.read(cx).opened().cloned() else { return };
+        let Some(offer) = game.offer() else { return };
+        let Some(Load::Ready(releases)) = self.releases.get(&offer.id) else { return };
+        let Some(release) = releases.get(at).map(|release| release.id.clone()) else { return };
+        self.chosen.insert(offer.id.clone(), release);
+        self.open(cx);
+        cx.notify();
     }
 
     pub fn get(&self, game: &GameId) -> Option<&Load<Sheet>> {
@@ -103,7 +157,7 @@ impl Trainers {
     }
 
     pub fn is_loading(&self, game: &GameId) -> bool {
-        self.loading.iter().any(|(loading, _)| loading == game)
+        self.loading.iter().any(|(loading, ..)| loading == game)
     }
 
     pub fn game_profile(&self, game: &GameId) -> &GameProfile {
@@ -260,21 +314,23 @@ impl Trainers {
         let Some(game) = self.library.read(cx).opened().cloned() else { return };
         self.drop_other(&game.id, cx);
         let Some(offer) = game.offer() else { return };
-        if game.support == Support::NoTrainer || self.shelf.is_current(&game.id, &game.stamp) {
+        let stamp = self.asked(&game);
+        if game.support == Support::NoTrainer || self.shelf.is_current(&game.id, &stamp) {
             return;
         }
-        // One task per game and trainer: a second open while it runs changes nothing.
-        if !self.loading.insert((game.id.clone(), offer.id.clone())) {
+        // One task per game, trainer and release: a second open while it runs changes nothing.
+        let key = (game.id.clone(), offer.id.clone(), stamp.version.clone());
+        if !self.loading.insert(key.clone()) {
             return;
         }
-        let (id, stamp, trainer_id, locale) = (game.id.clone(), game.stamp.clone(), offer.id.clone(), content_locale(cx));
-        let mut snapshots = self.registry.trainer(offer, game.install.as_ref().and_then(|install| install.build), &locale);
+        let (id, trainer_id, locale) = (game.id.clone(), offer.id.clone(), content_locale(cx));
+        let mut snapshots = self.registry.trainer(offer, stamp.build, &locale, stamp.version.as_deref());
         cx.spawn(async move |trainers, cx| {
             while let Some(snapshot) = snapshots.next().await {
                 trainers
                     .update(cx, |trainers, cx| {
-                        // Its copies would show over the trainer chosen meanwhile.
-                        if trainers.superseded(&id, &trainer_id, cx) {
+                        // Its copies would show over the trainer or release chosen meanwhile.
+                        if trainers.replaced(&id, &trainer_id, &stamp, cx) {
                             return;
                         }
                         match snapshot {
@@ -300,9 +356,9 @@ impl Trainers {
             }
             trainers
                 .update(cx, |trainers, cx| {
-                    trainers.loading.remove(&(id.clone(), trainer_id.clone()));
-                    // The trainer chosen meanwhile has its own load.
-                    if trainers.superseded(&id, &trainer_id, cx) {
+                    trainers.loading.remove(&key);
+                    // The trainer or release chosen meanwhile has its own load.
+                    if trainers.replaced(&id, &trainer_id, &stamp, cx) {
                         return;
                     }
                     cx.emit(TrainerEvent::Changed(id.clone()));
@@ -312,7 +368,8 @@ impl Trainers {
                         trainers.shelf.outdate(Some(&id));
                     }
                     // Or the source changed: this trainer is for the old build.
-                    if trainers.library.read(cx).opened().is_some_and(|game| game.id == id && (game.stamp != stamp || relocalized)) {
+                    let opened = trainers.library.read(cx).opened().cloned();
+                    if opened.is_some_and(|game| game.id == id && (trainers.asked(&game) != stamp || relocalized)) {
                         trainers.open(cx);
                     }
                     cx.notify();
@@ -320,6 +377,17 @@ impl Trainers {
                 .ok();
         })
         .detach();
+    }
+
+    /// What the game's trainer is asked for: the library's stamp, with the release the user chose.
+    fn asked(&self, game: &Game) -> Stamp {
+        let chosen = game.offer().and_then(|offer| self.chosen.get(&offer.id));
+        Stamp { version: chosen.cloned(), ..game.stamp.clone() }
+    }
+
+    /// Another trainer than `trainer`, or another release than `stamp`'s, is in use for `game` now.
+    fn replaced(&self, game: &GameId, trainer: &Ref, stamp: &Stamp, cx: &App) -> bool {
+        self.superseded(game, trainer, cx) || self.chosen.get(trainer) != stamp.version.as_ref()
     }
 
     /// Another trainer than `trainer` is in use for `game` now.

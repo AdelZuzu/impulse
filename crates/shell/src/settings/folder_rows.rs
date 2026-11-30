@@ -109,6 +109,7 @@ impl SettingsView {
                         }
                     }
                     MenuEvent::Open(open) => view.menu = open.then_some(Menu::Folder(at)),
+                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })
