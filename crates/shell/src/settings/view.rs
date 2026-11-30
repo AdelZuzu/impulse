@@ -191,9 +191,12 @@ impl SettingsView {
             .child(toggle("unconfirmed-ask", key::RUN_UNCONFIRMED_ASK, key::RUN_UNCONFIRMED_ASK_HINT, None, ask_unconfirmed, |p, on| {
                 p.skip_unconfirmed_warning = !on
             }))
-            .child(toggle("hide-from-capture", key::HIDE_FROM_CAPTURE, key::HIDE_FROM_CAPTURE_HINT, inside, hidden, |p, on| {
-                p.hide_from_capture = on
-            }))
+            .child(
+                toggle("hide-from-capture", key::HIDE_FROM_CAPTURE, key::HIDE_FROM_CAPTURE_HINT, inside, hidden, |p, on| {
+                    p.hide_from_capture = on
+                })
+                .border_b_0(),
+            )
     }
 }
 
@@ -229,9 +232,11 @@ fn described(title: impl Into<SharedString>, about: SharedString, note: Option<S
     if about.is_empty() {
         return label;
     }
+    // A pixel over the kit's hint: the HUD's mono hint reads small in a settings row.
+    let size = tk.text(tk.character.of_text(Text::Hint).size) + px(1.);
     let about = match cut {
-        true => clipped(about.clone(), Text::Hint, about).text_color(tk.color.text_3).into_any_element(),
-        false => hint(about, cx).into_any_element(),
+        true => clipped(about.clone(), Text::Hint, about).text_color(tk.color.text_3).text_size(size).into_any_element(),
+        false => hint(about, cx).text_size(size).into_any_element(),
     };
     // A caps title starts lower in its line than a hint ends, so the pair sits 2 px low in its row: the pad lifts it.
     label.pb(px(4.)).child(about)

@@ -116,7 +116,9 @@ impl Render for ResourcesView {
             .child(clear_all)
             .child(limit)
             .child(eyebrow(t(cx, key::RESOURCES_KEPT), cx).pt(tk.u(4.5)).pb(tk.u(1.)))
-            .children(kept.map(|(name, hint, bytes)| entry(None, t(cx, name), t(cx, hint), sized(cx, bytes), cx)))
+            .children(kept.into_iter().enumerate().map(|(at, (name, hint, bytes))| {
+                entry(None, t(cx, name), t(cx, hint), sized(cx, bytes), cx).when(at + 1 == kept.len(), |row| row.border_b_0())
+            }))
             .into_any_element()
     }
 }
