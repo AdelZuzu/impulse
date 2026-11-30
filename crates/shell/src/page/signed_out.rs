@@ -6,6 +6,7 @@ use std::sync::Arc;
 use client::Registry;
 use gpui_kit::{App, Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*};
 use i18n::Arg;
+use model::FailureKind;
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{DialogHandle, Press, Size, Variant, button, text},
@@ -13,6 +14,7 @@ use tweak_ui::{
 
 use super::disclaimer::{Disclaimer, account_sources};
 use crate::{
+    about::Link,
     account::Account,
     ui::{
         dialog::{message, show, titled},
@@ -88,26 +90,37 @@ impl Render for SignedOut {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
         let names = account_sources(&self.registry, cx);
-        let buttons = [
-            button("signed-out-close", t(cx, key::SIGNED_OUT_CLOSE), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(
-                |view, _, window, cx| {
+        // The missing runtime is a cause of its own: the body says so and the download is one press away.
+        let no_browser = self.account.read(cx).failure().is_some_and(|failure| failure.kind == FailureKind::NoBrowser);
+        let mut buttons =
+            vec![button("signed-out-close", t(cx, key::SIGNED_OUT_CLOSE), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(
+                cx.listener(|view, _, window, cx| {
                     view.dismissed = true;
                     view.close(window, cx);
-                },
-            )),
+                }),
+            )];
+        if no_browser {
+            buttons.push(
+                button("signed-out-get-browser", t(cx, key::SIGNED_OUT_GET_BROWSER), Variant::Outline, Role::Neutral, Size::Md, cx)
+                    .on_press(|_, _, cx| Link::WebView2.open(cx)),
+            );
+        }
+        buttons.push(
             button("signed-out-retry", t(cx, key::SIGNED_OUT_RETRY), Variant::Solid, Role::Accent, Size::Md, cx)
                 .on_press(cx.listener(|view, _, _, cx| view.retry(cx))),
-        ];
+        );
         // A retry that fails again changes nothing else: the line shows it was tried.
         let account = self.account.read(cx);
         let status = match (account.trying(), account.failure()) {
             (true, _) => Some((t(cx, key::SIGNED_OUT_TRYING), tk.color.text_3)),
+            (false, Some(_)) if no_browser => None,
             (false, Some(failure)) => Some((failed(cx, key::SIGNED_OUT_WHY, failure), tk.color.warning.ink)),
             (false, None) => None,
         };
+        let about = if no_browser { key::SIGNED_OUT_NO_BROWSER } else { key::SIGNED_OUT_BODY };
         let body = v_flex()
             .gap(tk.u(3.))
-            .child(tf(cx, key::SIGNED_OUT_BODY, &[("sources", Arg::Str(&names))]))
+            .child(tf(cx, about, &[("sources", Arg::Str(&names))]))
             .children(status.map(|(line, color)| text(Text::Body, line, cx).text_color(color)));
         message(body, buttons, cx)
     }

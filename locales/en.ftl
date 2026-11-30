@@ -19,6 +19,7 @@ tray-quit = Quit
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = no connection
+failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = signed out
 failure-not-found = not found
 failure-unsupported = not supported yet
@@ -75,6 +76,8 @@ disclaimer-accept = I agree
 disclaimer-exit = Exit
 signed-out-title = Sign-in failed
 signed-out-body = Impulse could not sign in to { $sources }. Make sure it is installed and signed in on this PC and that you are online, then try again. Trainers cannot load until it works.
+signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+signed-out-get-browser = Get WebView2
 signed-out-retry = Try again
 signed-out-why = Reason: { $why }
 signed-out-trying = Signing in…

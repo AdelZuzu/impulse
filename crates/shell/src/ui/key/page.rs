@@ -15,6 +15,8 @@ pub const DISCLAIMER_EXIT: Key = Key("disclaimer-exit");
 
 pub const SIGNED_OUT_TITLE: Key = Key("signed-out-title");
 pub const SIGNED_OUT_BODY: Key = Key("signed-out-body");
+pub const SIGNED_OUT_NO_BROWSER: Key = Key("signed-out-no-browser");
+pub const SIGNED_OUT_GET_BROWSER: Key = Key("signed-out-get-browser");
 pub const SIGNED_OUT_RETRY: Key = Key("signed-out-retry");
 pub const SIGNED_OUT_WHY: Key = Key("signed-out-why");
 pub const SIGNED_OUT_TRYING: Key = Key("signed-out-trying");

@@ -205,6 +205,7 @@ pub fn why(cx: &App, failure: &Failure) -> SharedString {
 fn kind(kind: FailureKind) -> Key {
     match kind {
         FailureKind::Offline => key::FAILURE_OFFLINE,
+        FailureKind::NoBrowser => key::FAILURE_NO_BROWSER,
         FailureKind::SignedOut => key::FAILURE_SIGNED_OUT,
         FailureKind::NotFound => key::FAILURE_NOT_FOUND,
         FailureKind::Unsupported => key::FAILURE_UNSUPPORTED,

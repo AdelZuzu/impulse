@@ -83,7 +83,9 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
                         queue.push((request, tx));
                     }
                     Err(e) => {
-                        let _ = tx.send(Err(offline(&format!("{e:#}"))));
+                        // A marked error (no runtime) keeps its mark; any other start failure reads as no connection.
+                        let e = if e.downcast_ref::<Failure>().is_some() { e } else { offline(&format!("{e:#}")) };
+                        let _ = tx.send(Err(e));
                     }
                 }
             }
@@ -145,12 +147,20 @@ fn build_retrying(
                 }
                 thread::sleep(Duration::from_secs(1));
             }
-            built => {
-                match &built {
-                    Ok(_) => log::debug!("WebView2 started"),
-                    Err(e) => log::error!("WebView2 failed to start: {e:#}"),
-                }
-                return built;
+            Err(e) => {
+                log::error!("WebView2 failed to start: {e:#}");
+                // Asked only after a failure: a start that works never needs the runtime's version.
+                return Err(match wry::webview_version() {
+                    Ok(_) => e,
+                    Err(missing) => {
+                        log::warn!("WebView2 Runtime not found: {missing}");
+                        e.context(Failure::new(FailureKind::NoBrowser))
+                    }
+                });
+            }
+            Ok(built) => {
+                log::debug!("WebView2 started");
+                return Ok(built);
             }
         }
     }
