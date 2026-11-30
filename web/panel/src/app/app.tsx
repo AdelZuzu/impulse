@@ -91,7 +91,7 @@ export const App = () => {
                     <Drawer
                         open={drawer === 'connection'}
                         side="left"
-                        label={t('connection-title')}
+                        label={t('panel-connection-title')}
                         onClose={close}
                     >
                         <ConnectionDrawer link={state.link} onClose={close} />
@@ -99,7 +99,7 @@ export const App = () => {
                     <Drawer
                         open={drawer === 'library'}
                         side="right"
-                        label={t('library-title')}
+                        label={t('panel-library-title')}
                         onClose={close}
                     >
                         <LibraryDrawer

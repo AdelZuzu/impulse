@@ -62,7 +62,8 @@ pub enum Change {
 struct Entry {
     id: SourceId,
     name: Text,
-    texts: Files,
+    /// `None`: the app's own catalogs hold its messages.
+    texts: Option<Files>,
     capabilities: Capabilities,
     // Dropped with the entry, which ends `ended`.
     _end: oneshot::Sender<()>,
@@ -83,7 +84,7 @@ impl Registry {
             let first = sources.next().expect("a source with a capability");
             let id = first.id();
             assert!(sources.all(|source| source.id() == id), "{}: a capability of another source", id.as_str());
-            (id, first.name(), first.texts())
+            (id, first.name(), (!first.bundled()).then(|| first.texts()))
         };
         let (end, ended) = oneshot::channel();
         let entry = Entry { id: id.clone(), name, texts, capabilities, _end: end, ended: ended.shared() };
@@ -144,8 +145,8 @@ impl Registry {
         self.entries().iter().filter(|entry| entry.capabilities.accounts.is_some()).map(|entry| entry.name.clone()).collect()
     }
 
-    /// Each source's catalogs, as they are now.
-    pub fn texts(&self) -> Vec<(SourceId, Files)> {
+    /// Each source's catalogs, as they are now; `None` for one whose messages are the app's own.
+    pub fn texts(&self) -> Vec<(SourceId, Option<Files>)> {
         self.entries().iter().map(|entry| (entry.id.clone(), entry.texts.clone())).collect()
     }
 

@@ -68,8 +68,8 @@ public static class W {
 }
 '@
 [W]::SetProcessDPIAware() | Out-Null
-# A second instance would share the data directory with the first.
-if (Get-Process impulse -ErrorAction SilentlyContinue) { throw 'Impulse is already running: close it first' }
+# The same exe twice would share its data directory; an installed Impulse beside it is allowed.
+if (Get-Process impulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Resolve-Path $Exe).Path }) { throw 'Impulse is already running: close it first' }
 
 $p = Start-Process -FilePath $Exe -PassThru
 try {

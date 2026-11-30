@@ -1,5 +1,5 @@
 //! The open game's cheat list: its rows, controls, collections and saved bar. The page and the HUD draw the same
-//! list; the collection editor it opens is drawn over the window by whoever draws it (`editor`).
+//! list; the collection editor it opens is a dialog of the window's host.
 
 mod collections;
 mod controls;
@@ -17,9 +17,10 @@ use crate::{
     library::{GamePicker, Library, LibraryEvent},
     run::{RunEvent, Runs},
     trainer::{TrainerEvent, Trainers},
-    ui::{key, text::Texts, widgets},
+    ui::{flash::flash, input::filter_input, key, text::Texts},
 };
-pub use collections::{CollectionEditor, DEFAULT_ICON};
+use collections::CollectionEditor;
+pub use collections::DEFAULT_ICON;
 pub use printed::category;
 use printed::{Printed, number};
 
@@ -67,7 +68,7 @@ impl CheatList {
             if matches!(event, LibraryEvent::Opened | LibraryEvent::Retrained(_)) {
                 // Another trainer's names: the old filter would hide them.
                 list.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
-                list.drop_state();
+                list.drop_state(window, cx);
                 list.print(window, cx);
             }
         })
@@ -83,14 +84,9 @@ impl CheatList {
             }
         })
         .detach();
-        let (filter, typed) = widgets::filter_input(key::CHEATS_FILTER, window, cx);
+        let (filter, typed) = filter_input(key::CHEATS_FILTER, window, cx);
         typed.detach();
         Self { library, trainers, runs, hotkeys, picker, printed: None, filter, menu: None, flashed: None, editor: None }
-    }
-
-    /// The collection being named, drawn over the window.
-    pub fn editor(&self) -> Option<&Entity<CollectionEditor>> {
-        self.editor.as_ref()
     }
 
     /// Escape: the editor closes first, then the open menu; `false` when neither was open.
@@ -107,8 +103,8 @@ impl CheatList {
     }
 
     /// Closes what belongs to the window it was drawn in.
-    pub fn close(&mut self, cx: &mut Context<Self>) {
-        (self.menu, self.editor) = (None, None);
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_state(window, cx);
         cx.notify();
     }
 
@@ -138,7 +134,7 @@ impl CheatList {
         match event {
             TrainerEvent::Installed(game) => {
                 if self.library.read(cx).open_id() == Some(game) {
-                    self.drop_state();
+                    self.drop_state(window, cx);
                     self.print(window, cx);
                 }
             }
@@ -161,12 +157,15 @@ impl CheatList {
     }
 
     /// The open menu, flash and editor are keyed by index, which means another cheat in another trainer.
-    fn drop_state(&mut self) {
-        (self.menu, self.flashed, self.editor) = (None, None, None);
+    fn drop_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        (self.menu, self.flashed) = (None, None);
+        if let Some(editor) = self.editor.take() {
+            editor.update(cx, |editor, cx| editor.close(window, cx));
+        }
     }
 
     fn flash(&mut self, index: usize, cx: &mut Context<Self>) {
-        let timer = widgets::flash(cx, |list: &mut Self| list.flashed = None);
+        let timer = flash(cx, |list: &mut Self| list.flashed = None);
         self.flashed = Some((index, timer));
         cx.notify();
     }
@@ -181,8 +180,4 @@ impl Render for CheatList {
         let game = self.game(cx);
         self.cheats(game.as_deref(), cx)
     }
-}
-
-fn open_menu(list: &mut CheatList) -> &mut Option<Menu> {
-    &mut list.menu
 }

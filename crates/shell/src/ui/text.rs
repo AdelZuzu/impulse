@@ -4,37 +4,17 @@ use std::{
     cell::RefCell,
     env,
     hash::{Hash, Hasher},
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 use gpui_kit::{App, Global, SharedString};
-use i18n::{
-    Arg, CHINESE, Catalog, ENGLISH, FRENCH, GERMAN, ITALIAN, Key, Language, POLISH, PORTUGUESE, RUSSIAN, SPANISH, TURKISH, UKRAINIAN,
-};
+use i18n::{Arg, Catalog, Key, Language};
 use model::{Failure, FailureKind, Files, Locale, SourceId, Text};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use super::key;
 
 const APP: &str = SourceId::APP;
-static FILES: LazyLock<Files> = LazyLock::new(|| {
-    [
-        (ENGLISH, include_str!("../../locales/en.ftl")),
-        (CHINESE, include_str!("../../locales/zh-CN.ftl")),
-        (FRENCH, include_str!("../../locales/fr.ftl")),
-        (GERMAN, include_str!("../../locales/de.ftl")),
-        (SPANISH, include_str!("../../locales/es.ftl")),
-        (ITALIAN, include_str!("../../locales/it.ftl")),
-        (PORTUGUESE, include_str!("../../locales/pt-BR.ftl")),
-        (POLISH, include_str!("../../locales/pl.ftl")),
-        (TURKISH, include_str!("../../locales/tr.ftl")),
-        (RUSSIAN, include_str!("../../locales/ru.ftl")),
-        (UKRAINIAN, include_str!("../../locales/uk.ftl")),
-    ]
-    .iter()
-    .map(|&(language, source)| (language.tag.into(), source.into()))
-    .collect()
-});
 
 pub struct Texts {
     catalog: Catalog,
@@ -65,13 +45,15 @@ const FORMATTED: usize = 1024;
 impl Global for Texts {}
 
 impl Texts {
-    /// The app's catalog, then each source's under its id.
-    pub fn new(language: Language, sources: &[(SourceId, Files)]) -> Self {
+    /// The app's catalogs answer its own domain and each source with none of its own (`None`); every other source's
+    /// under its id.
+    pub fn new(language: Language, sources: &[(SourceId, Option<Files>)]) -> Self {
         // `IMPULSE_LOCALE=pseudo` in a debug build shows cuts and English left in the code.
         let pseudo = cfg!(debug_assertions) && env::var_os("IMPULSE_LOCALE").is_some_and(|value| value == "pseudo");
-        let domains = [(APP, &FILES[..])].into_iter().chain(sources.iter().map(|(id, files)| (id.as_str(), &files[..])));
+        let core = [APP].into_iter().chain(sources.iter().filter(|(_, files)| files.is_none()).map(|(id, _)| id.as_str()));
+        let domains = sources.iter().filter_map(|(id, files)| files.as_ref().map(|files| (id.as_str(), &files[..])));
         let (locale, made, formatted) = (Locale::new(language.tag), RefCell::default(), RefCell::default());
-        Self { catalog: Catalog::new(language, pseudo, domains), locale, made, formatted }
+        Self { catalog: Catalog::new(language, pseudo, core, &[], domains), locale, made, formatted }
     }
 
     pub fn language(&self) -> Language {
@@ -227,31 +209,35 @@ fn kind(kind: FailureKind) -> Key {
 
 #[cfg(test)]
 mod tests {
-    use i18n::{Arg, ENGLISH, FRENCH, GERMAN, ITALIAN, POLISH, PORTUGUESE, RUSSIAN, SPANISH, TURKISH, UKRAINIAN};
+    use i18n::{Arg, Language};
 
     use super::{Texts, key};
 
+    fn texts(tag: &str) -> Texts {
+        Texts::new(Language::find(tag).unwrap(), &[])
+    }
+
     #[test]
     fn a_number_takes_the_language_marks() {
-        assert_eq!(Texts::new(ENGLISH, &[]).digits("3,645 1.5"), "3,645 1.5");
-        assert_eq!(Texts::new(FRENCH, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(GERMAN, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(SPANISH, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(ITALIAN, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(PORTUGUESE, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(POLISH, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(TURKISH, &[]).digits("3,645 1.5"), "3.645 1,5");
-        assert_eq!(Texts::new(RUSSIAN, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
-        assert_eq!(Texts::new(UKRAINIAN, &[]).digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("en").digits("3,645 1.5"), "3,645 1.5");
+        assert_eq!(texts("fr").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("de").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("es").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("it").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("pt-BR").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("pl").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("tr").digits("3,645 1.5"), "3.645 1,5");
+        assert_eq!(texts("ru").digits("3,645 1.5"), "3\u{a0}645 1,5");
+        assert_eq!(texts("uk").digits("3,645 1.5"), "3\u{a0}645 1,5");
     }
 
     #[test]
     fn a_message_is_made_again_only_for_other_arguments() {
-        let texts = Texts::new(ENGLISH, &[]);
+        let texts = texts("en");
         let made = |count: f64| texts.formatted(key::TRAINER_MODS, &[("count", Arg::Num(count))]);
-        assert_eq!(made(28.).as_ref(), "28 MODS");
-        assert_eq!(made(28.).as_ref(), "28 MODS");
-        assert_eq!(made(3.).as_ref(), "3 MODS");
+        assert_eq!(made(28.).as_ref(), "28 mods");
+        assert_eq!(made(28.).as_ref(), "28 mods");
+        assert_eq!(made(3.).as_ref(), "3 mods");
         assert_eq!(texts.formatted.borrow().len(), 2);
     }
 }

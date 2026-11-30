@@ -1,23 +1,21 @@
 //! The SOUNDS tab: a row per cue with LISTEN, the file to play instead, and its switch.
 
 use gpui_kit::{
-    App, Context, Entity, IntoElement, Render, Window,
+    Context, Entity, IntoElement, Render, Window,
     component::{h_flex, v_flex},
     prelude::*,
-    px,
 };
 use i18n::Key;
 use sound::Cue;
+use tweak_ui::{
+    tokens,
+    widgets::{Press, WithTip, icon, icon_button, switch, tip},
+};
 
 use super::Cues;
 use crate::{
     settings::{Settings, row},
-    ui::{
-        assets::Icon,
-        key,
-        text::t,
-        widgets::{icon_button, switch, tip},
-    },
+    ui::{assets::Icon, key, text::t},
 };
 
 /// Each cue's id, title and hint.
@@ -45,7 +43,8 @@ impl SoundsView {
 
 impl Render for SoundsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let refused = self.cues.read(cx).refused();
+        let (refused, tk) = (self.cues.read(cx).refused(), tokens(cx));
+        let glyph = |shape: Icon| icon(shape.path(), 12., tk.color.text_3);
         let rows = ROWS.into_iter().enumerate().map(|(at, (cue, id, title, hint))| {
             let sounds = &self.settings.read(cx).prefs().cues;
             let on = sounds.plays(cue);
@@ -55,35 +54,22 @@ impl Render for SoundsView {
                 (Some(name), _) => name.clone().into(),
                 _ => t(cx, hint),
             };
-            let tooltip = |label: Key| {
-                let label = t(cx, label);
-                move |window: &mut Window, cx: &mut App| tip(label.clone(), window, cx)
-            };
-            row(t(cx, title), hint, 64.).when(at + 1 == ROWS.len(), |row| row.border_b_0()).child(
-                h_flex()
-                    .gap(px(4.))
-                    .child(
-                        icon_button(("listen", at), Icon::Play, 28., 12.)
-                            .tooltip(tooltip(key::SOUNDS_LISTEN))
-                            .on_click(cx.listener(move |view, _, _, cx| view.cues.read(cx).play(cue, cx))),
-                    )
-                    .child(
-                        icon_button(("choose", at), Icon::Folder, 28., 12.)
-                            .tooltip(tooltip(key::SOUNDS_CHOOSE))
-                            .on_click(cx.listener(move |view, _, _, cx| view.cues.update(cx, |cues, cx| cues.choose(cue, cx)))),
-                    )
-                    .when(file.is_some(), |buttons| {
-                        buttons.child(
-                            icon_button(("reset", at), Icon::Close, 28., 12.)
-                                .tooltip(tooltip(key::SOUNDS_RESET))
-                                .on_click(cx.listener(move |view, _, _, cx| view.cues.update(cx, |cues, cx| cues.clear(cue, cx)))),
-                        )
-                    })
-                    .child(switch(id, on, cx).ml(px(6.)).on_click(cx.listener(move |view, _, _, cx| {
-                        view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.cues.set(cue, !on), cx));
-                    }))),
-            )
+            let (listen, choose, reset) = (t(cx, key::SOUNDS_LISTEN), t(cx, key::SOUNDS_CHOOSE), t(cx, key::SOUNDS_RESET));
+            let listen = icon_button(("listen", at), listen.clone(), glyph(Icon::Play), 28., cx)
+                .on_press(cx.listener(move |view, _, _, cx| view.cues.read(cx).play(cue, cx)))
+                .tip(tip(listen));
+            let choose = icon_button(("choose", at), choose.clone(), glyph(Icon::Folder), 28., cx)
+                .on_press(cx.listener(move |view, _, _, cx| view.cues.update(cx, |cues, cx| cues.choose(cue, cx))))
+                .tip(tip(choose));
+            let reset = icon_button(("reset", at), reset.clone(), glyph(Icon::Close), 28., cx)
+                .on_press(cx.listener(move |view, _, _, cx| view.cues.update(cx, |cues, cx| cues.clear(cue, cx))))
+                .tip(tip(reset));
+            let toggle = switch(id, t(cx, title), on, cx).ml(tk.u(1.5)).on_press(cx.listener(move |view, _, _, cx| {
+                view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.cues.set(cue, !on), cx));
+            }));
+            let buttons = h_flex().gap(tk.u(1.)).child(listen).child(choose).when(file.is_some(), |row| row.child(reset)).child(toggle);
+            row(t(cx, title), hint, cx).when(at + 1 == ROWS.len(), |row| row.border_b_0()).child(buttons)
         });
-        v_flex().flex_1().px(px(18.)).py(px(6.)).children(rows)
+        v_flex().flex_1().px(tk.u(4.5)).py(tk.u(1.5)).children(rows)
     }
 }

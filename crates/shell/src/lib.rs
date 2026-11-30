@@ -39,14 +39,14 @@ pub use ui::assets::Assets;
 
 pub fn init(data_dir: &Path, registry: Arc<Registry>, cx: &mut App) {
     crash::install();
-    ui::theme::init(cx);
+    ui::fonts::init(cx);
+    tweak_ui::widgets::bind_keys(cx);
     let cache = Media::Pictures.dir(&Paths::new(data_dir.to_owned()));
     cx.set_http_client(Arc::new(ui::art::CdnClient { cache, registry: registry.clone() }));
     ui::art::Router::set(registry, cx);
     log_view::bind_keys(cx);
     map::bind_keys(cx);
     overlay::bind_keys(cx);
-    ui::dialog::bind_keys(cx);
     hotkeys::bind_keys(cx);
 }
 

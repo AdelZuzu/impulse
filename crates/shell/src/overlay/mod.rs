@@ -383,7 +383,7 @@ async fn leave(layer: &WeakEntity<Layer>, hwnd: isize, below: isize, armed: Opti
     reveal(hwnd, cx).await
 }
 
-/// Over the game the window draws only the overlay. gpui-component paints the theme's background under the content.
+/// Over the game the window draws only the overlay. `Surface` paints the theme's background under the content.
 fn see_through(on: bool, window: &mut Window, cx: &mut App) {
     window.set_background_appearance(match on {
         true => WindowBackgroundAppearance::Transparent,

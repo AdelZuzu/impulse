@@ -26,6 +26,9 @@ shell = { path = "crates/shell" }
 sound = { path = "crates/sound" }
 topmost = { path = "crates/topmost" }
 tray = { path = "crates/tray" }
+# The UI kit: tweak-ui's repository, checked out beside this one.
+tweak-theme = { path = "../tweak-ui/theme" }
+tweak-ui = { path = "../tweak-ui/ui" }
 updater = { path = "crates/updater" }
 video = { path = "crates/video" }
 wand = { path = "crates/wand" }

@@ -22,7 +22,7 @@ use crate::{
     run::Host,
     session::{self, Session, Source, account},
     store,
-    texts::{self, *},
+    texts::*,
     trainer::{self, Stamp, Trainer},
     transport::{self, Transport},
 };
@@ -99,8 +99,8 @@ impl model::Source for Wand {
         crate::source()
     }
 
-    fn texts(&self) -> model::Files {
-        texts::files()
+    fn bundled(&self) -> bool {
+        true
     }
 
     fn name(&self) -> model::Text {

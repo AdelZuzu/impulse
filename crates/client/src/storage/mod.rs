@@ -31,6 +31,8 @@ macro_rules! entries {
 
 entries! {
     settings: "settings.json",
+    theme: "theme.json",
+    looks: "looks.json",
     hotkeys: "hotkeys.json",
     games: "games.json",
     picked: "picked.json",

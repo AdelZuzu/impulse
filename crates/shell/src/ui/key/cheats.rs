@@ -42,6 +42,8 @@ pub const CHEATS_ICON: Key = Key("cheats-icon");
 pub const CHEATS_COLLECTION_MODS: Key = Key("cheats-collection-mods");
 pub const CHEATS_EDIT_COLLECTION: Key = Key("cheats-edit-collection");
 pub const CHEATS_NEW_COLLECTION: Key = Key("cheats-new-collection");
+pub const CHEATS_PIN: Key = Key("cheats-pin");
+pub const CHEATS_UNPIN: Key = Key("cheats-unpin");
 
 pub const HOTKEYS_PRESS_KEYS: Key = Key("hotkeys-press-keys");
 pub const HOTKEYS_OFF: Key = Key("hotkeys-off");

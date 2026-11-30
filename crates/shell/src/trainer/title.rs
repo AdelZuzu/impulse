@@ -1,34 +1,40 @@
 //! A game's name over its mods, version, store and play time.
 
 use client::library::{Game, Support};
-use gpui_kit::{App, Div, FontWeight, IntoElement, SharedString, component::h_flex, div, prelude::*, px, relative, rgb};
+use gpui_kit::{App, Div, IntoElement, SharedString, component::h_flex, div, prelude::*, relative};
 use i18n::Arg;
+use tweak_ui::{
+    Text, tokens,
+    widgets::{icon, text},
+};
 
 use super::Trainers;
 use crate::ui::{
     assets::Icon,
     key,
     text::{digits, t, tf},
-    theme::*,
-    widgets::{icon, mono, tracked},
 };
 
-pub fn title(trainers: &Trainers, game: &Game, size: f32, cx: &App) -> Div {
+/// `role`: the name's text role (`Display`, `Headline`).
+pub fn title(trainers: &Trainers, game: &Game, role: Text, cx: &App) -> Div {
+    let tk = tokens(cx);
     let has_trainer = game.support != Support::NoTrainer;
+    let title_size = tk.text(tk.character.of_text(role).size);
     div()
         .flex()
         .flex_col()
-        .gap(px(size * 0.18))
-        .child(tracked(&game.name, size, 0.04).font_weight(FontWeight::BOLD).line_height(relative(0.95)).text_color(rgb(if has_trainer {
-            TEXT_BRIGHT
+        .gap(title_size * 0.18)
+        .child(text(role, SharedString::from(&game.name), cx).line_height(relative(0.95)).text_color(if has_trainer {
+            tk.color.text_1
         } else {
-            MUTED
-        })))
+            tk.color.text_3
+        }))
         .child(meta(trainers, game, cx))
 }
 
 fn meta(trainers: &Trainers, game: &Game, cx: &App) -> impl IntoElement {
-    let slash = || mono("/", TYPE_SMALL).text_color(rgb(GHOST));
+    let tk = tokens(cx);
+    let slash = || text(Text::Meta, "/", cx).text_color(tk.color.text_4);
     let mods = match game.support {
         Support::NoTrainer => t(cx, key::TRAINER_NONE),
         // The catalog count, until the trainer itself is there.
@@ -45,28 +51,28 @@ fn meta(trainers: &Trainers, game: &Game, cx: &App) -> impl IntoElement {
     let profile = trainers.game_profile(&game.id);
     h_flex()
         .flex_wrap()
-        .gap_x(px(10.))
-        .gap_y(px(4.))
-        .text_color(rgb(MUTED))
-        .child(mono(mods, TYPE_SMALL))
+        .gap_x(tk.u(2.5))
+        .gap_y(tk.u(1.))
+        .text_color(tk.color.text_3)
+        .child(text(Text::Meta, mods, cx))
         .child(slash())
         .child(
             h_flex()
-                .gap(px(6.))
-                .child(mono(version, TYPE_SMALL))
-                .when(game.support == Support::Ready, |version| version.child(icon(Icon::Check, 13., rgb(accent(cx)))))
+                .gap(tk.u(1.5))
+                .child(text(Text::Meta, version, cx))
+                .when(game.support == Support::Ready, |version| version.child(icon(Icon::Check.path(), 13., tk.color.accent.ink)))
                 .when(game.support == Support::UpdatePending, |version| {
-                    version.child(mono(t(cx, key::TRAINER_UPDATE_PENDING), TYPE_SMALL).text_color(rgb(WARN)))
+                    version.child(text(Text::Meta, t(cx, key::TRAINER_UPDATE_PENDING), cx).text_color(tk.color.warning.ink))
                 }),
         )
         .child(slash())
-        .child(mono(game.store.clone().map_or_else(|| t(cx, key::PAGE_CUSTOM), Into::into), TYPE_SMALL))
+        .child(text(Text::Meta, game.store.as_ref().map_or_else(|| t(cx, key::PAGE_CUSTOM), SharedString::from), cx))
         .when_some(game.trainer_from.as_ref(), |meta, from| {
-            meta.child(slash()).child(mono(tf(cx, key::TRAINER_FROM, &[("store", Arg::Str(&from.store))]), TYPE_SMALL))
+            meta.child(slash()).child(text(Text::Meta, tf(cx, key::TRAINER_FROM, &[("store", Arg::Str(&from.store))]), cx))
         })
         .when(profile.sessions > 0, |meta| {
             let sessions = tf(cx, key::TRAINER_SESSIONS, &[("count", Arg::Num(profile.sessions as f64))]);
-            meta.child(slash()).child(mono(played(profile.played, cx), TYPE_SMALL)).child(slash()).child(mono(sessions, TYPE_SMALL))
+            meta.child(slash()).child(text(Text::Meta, played(profile.played, cx), cx)).child(slash()).child(text(Text::Meta, sessions, cx))
         })
 }
 

@@ -1,60 +1,75 @@
 //! The sidebar's list of the user's own pins, with a switch for all of them.
 
 use client::map::state::{Mark, PALETTE};
-use gpui_kit::{AnyElement, App, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui_kit::{AnyElement, App, Context, IntoElement, SharedString, component::v_flex, div, prelude::*, px, rgb};
 use i18n::Arg;
+use tweak_ui::{
+    Text, tokens,
+    widgets::{ListBox, Press, clipped, hint, list_option},
+};
 
-use super::{Sidebar, check, section};
+use super::{Sidebar, section, section_check};
 use crate::{
     map::board::Board,
     ui::{
         key,
         text::{t, tf},
-        theme::*,
-        widgets::list_row,
     },
 };
 
 impl Sidebar {
     pub(super) fn marks_section(&self, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
+        let tk = tokens(cx);
         let (marks, shown) = (&board.saved.marks, board.saved.marks_shown);
-        let toggle = div().id("marks-check").child(check(PALETTE[0], shown)).on_click(cx.listener(|sidebar, _, _, cx| {
-            cx.stop_propagation();
-            sidebar.board.update(cx, |board, cx| board.filter(|saved| saved.marks_shown ^= true, cx));
-        }));
-        let header =
-            section("map-marks", self.marks_open, &t(cx, key::MAP_MY_PINS), marks.len().to_string(), Some(toggle.into_any_element()), cx)
-                .on_click(cx.listener(|sidebar, _, _, cx| {
-                    sidebar.marks_open ^= true;
-                    cx.notify();
-                }));
+        let toggle =
+            section_check("marks-check", t(cx, key::MAP_MY_PINS), PALETTE[0], shown, cx).on_press(cx.listener(|sidebar, _, _, cx| {
+                sidebar.board.update(cx, |board, cx| board.filter(|saved| saved.marks_shown ^= true, cx));
+            }));
+        let header = section(
+            "map-marks",
+            self.marks_open,
+            t(cx, key::MAP_MY_PINS),
+            marks.len().to_string(),
+            Some(toggle),
+            cx.listener(|sidebar, _, _, cx| {
+                sidebar.marks_open ^= true;
+                cx.notify();
+            }),
+            cx,
+        );
         let mut rows = vec![header.into_any_element()];
         if !self.marks_open {
             return rows;
         }
         if marks.is_empty() {
-            let hint = div().px(px(32.)).pb(px(8.)).text_size(px(TYPE_SMALL)).text_color(rgb(FAINT)).child(t(cx, key::MAP_NO_PINS));
-            rows.push(hint.into_any_element());
+            let empty = hint(t(cx, key::MAP_NO_PINS), cx).px(tk.u(8.)).pb(tk.u(2.));
+            rows.push(empty.into_any_element());
+            return rows;
         }
-        for (index, mark) in marks.iter().enumerate() {
-            let row = list_row(("map-mark", index), board.mark == Some(index))
-                .h(px(28.))
-                .pl(px(32.))
-                .pr(px(14.))
-                .gap(px(10.))
-                .child(div().size(px(10.)).flex_none().bg(rgb(mark.color)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(TYPE_BODY))
-                        .text_color(rgb(if shown { TEXT_2 } else { FAINT }))
-                        .child(title(index, mark, cx)),
-                )
-                .on_click(cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.select_mark(index, true, cx))));
-            rows.push(row.into_any_element());
-        }
+        let items: Vec<_> = marks
+            .iter()
+            .enumerate()
+            .map(|(index, mark)| {
+                let label = title(index, mark, cx);
+                list_option(("map-mark", index), label.clone(), board.mark == Some(index), cx)
+                    .h(px(28.))
+                    .pl(tk.u(8.))
+                    .pr(tk.u(3.5))
+                    .gap(tk.u(2.5))
+                    .child(div().size(px(10.)).flex_none().bg(rgb(mark.color)))
+                    .child(clipped(("map-mark-name", index), Text::Body, label).flex_1().min_w_0().text_color(if shown {
+                        tk.color.text_2
+                    } else {
+                        tk.color.text_4
+                    }))
+                    .on_activate(
+                        cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.select_mark(index, true, cx))),
+                    )
+            })
+            .collect();
+        let list =
+            ListBox::new(v_flex().id("map-marks-list"), t(cx, key::MAP_MY_PINS), board.mark.filter(|&i| i < marks.len())).rows(items);
+        rows.push(list.into_any_element());
         rows
     }
 }

@@ -1,15 +1,15 @@
 //! The Settings `HOTKEYS` tab.
 
-use gpui_kit::{Context, Entity, IntoElement, Render, SharedString, Window, component::v_flex, prelude::*, px};
+use gpui_kit::{Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*};
+use tweak_ui::{
+    tokens,
+    widgets::{segmented, switch},
+};
 
 use super::Hotkeys;
 use crate::{
     settings::row,
-    ui::{
-        key,
-        text::t,
-        widgets::{choice, segmented, switch},
-    },
+    ui::{key, text::t},
 };
 
 pub struct HotkeySettings {
@@ -25,29 +25,29 @@ impl HotkeySettings {
 
 impl Render for HotkeySettings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hotkeys = self.hotkeys.read(cx);
-        let (enabled, game_only) = (hotkeys.enabled(), hotkeys.game_only());
-        let scope = |id, label: SharedString, value: bool| {
-            choice(id, label, game_only == value, cx)
-                .on_click(cx.listener(move |view, _, _, cx| view.hotkeys.update(cx, |hotkeys, cx| hotkeys.set_game_only(value, cx))))
+        let tk = tokens(cx);
+        let (enabled, game_only) = {
+            let hotkeys = self.hotkeys.read(cx);
+            (hotkeys.enabled(), hotkeys.game_only())
         };
+        let hotkeys = self.hotkeys.clone();
         v_flex()
             .flex_1()
-            .px(px(18.))
-            .py(px(6.))
+            .px(tk.u(4.5))
+            .py(tk.u(1.5))
             .child(
-                row(t(cx, key::HOTKEYS_ENABLED), t(cx, key::HOTKEYS_ENABLED_HINT), 64.).child(
-                    switch("hotkeys-enabled", enabled, cx).on_click(
+                row(t(cx, key::HOTKEYS_ENABLED), t(cx, key::HOTKEYS_ENABLED_HINT), cx).child(
+                    switch("hotkeys-enabled", t(cx, key::HOTKEYS_ENABLED), enabled, cx).on_press(
                         cx.listener(move |view, _, _, cx| view.hotkeys.update(cx, |hotkeys, cx| hotkeys.set_enabled(!enabled, cx))),
                     ),
                 ),
             )
-            .child(row(t(cx, key::HOTKEYS_WORKS_IN), t(cx, key::HOTKEYS_WORKS_IN_HINT), 64.).border_b_0().child(
-                segmented().h(px(26.)).child(scope("hotkeys-global", t(cx, key::HOTKEYS_GLOBAL), false)).child(scope(
-                    "hotkeys-in-game",
-                    t(cx, key::HOTKEYS_IN_GAME),
-                    true,
-                )),
-            ))
+            .child(row(t(cx, key::HOTKEYS_WORKS_IN), t(cx, key::HOTKEYS_WORKS_IN_HINT), cx).border_b_0().child(segmented(
+                "hotkeys-scope-setting",
+                t(cx, key::HOTKEYS_WORKS_IN),
+                [t(cx, key::HOTKEYS_GLOBAL), t(cx, key::HOTKEYS_IN_GAME)],
+                usize::from(game_only),
+                move |at, _, cx| hotkeys.update(cx, |hotkeys, cx| hotkeys.set_game_only(at == 1, cx)),
+            )))
     }
 }

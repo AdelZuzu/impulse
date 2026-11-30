@@ -5,6 +5,7 @@
 pub mod api;
 pub mod bindings;
 pub mod library;
+pub mod looks;
 pub mod map;
 pub mod media;
 pub mod plugins;

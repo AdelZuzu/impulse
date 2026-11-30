@@ -1,0 +1,90 @@
+[
+  {
+    "tag": "en",
+    "name": "English",
+    "script": "latin",
+    "match": ["en"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "zh-CN",
+    "name": "简体中文",
+    "script": "cjk",
+    "match": ["zh", "zh-Hans"],
+    "fonts": ["Microsoft YaHei UI"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "fr",
+    "name": "Français",
+    "script": "latin",
+    "match": ["fr"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "de",
+    "name": "Deutsch",
+    "script": "latin",
+    "match": ["de"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "es",
+    "name": "Español",
+    "script": "latin",
+    "match": ["es"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "it",
+    "name": "Italiano",
+    "script": "latin",
+    "match": ["it"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "pt-BR",
+    "name": "Português (Brasil)",
+    "script": "latin",
+    "match": ["pt"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "pl",
+    "name": "Polski",
+    "script": "latin",
+    "match": ["pl"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "tr",
+    "name": "Türkçe",
+    "script": "latin",
+    "match": ["tr"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "ru",
+    "name": "Русский",
+    "script": "cyrillic",
+    "match": ["ru"],
+    "fonts": ["Exo 2"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "uk",
+    "name": "Українська",
+    "script": "cyrillic",
+    "match": ["uk"],
+    "fonts": ["Exo 2"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  }
+]

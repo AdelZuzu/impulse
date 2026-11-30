@@ -1,16 +1,9 @@
+import projected from 'virtual:panel-locales';
 import { FluentBundle, FluentResource, type FluentVariable } from '@fluent/bundle';
 import { createContext, useContext } from 'react';
 
-/** `locales/<tag>.ftl`, by tag. */
-const SOURCES = new Map(
-    Object.entries(
-        import.meta.glob<string>('../../locales/*.ftl', {
-            query: '?raw',
-            import: 'default',
-            eager: true,
-        }),
-    ).map(([path, source]) => [path.slice(path.lastIndexOf('/') + 1, -'.ftl'.length), source]),
-);
+/** The panel's messages of `locales/<tag>.ftl`, by tag. */
+const SOURCES = new Map(Object.entries(projected));
 
 function bundle(tag: string): FluentBundle {
     const made = new FluentBundle(tag, { useIsolating: false });

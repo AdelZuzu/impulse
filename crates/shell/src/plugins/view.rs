@@ -2,13 +2,17 @@
 //! settings.
 
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, IntoElement, Render, SharedString, Window,
+    AnyElement, Context, Div, Entity, IntoElement, Render, Window,
     component::{h_flex, v_flex},
     prelude::*,
-    px, rgb,
+    px,
 };
 use i18n::{Arg, Key};
 use model::{Approval, Installed};
+use tweak_ui::{
+    Radius, Role, Text, tokens,
+    widgets::{Press, Size, Variant, badge, button, eyebrow, frame, hint, name, switch, text as drawn},
+};
 
 use super::{Plugins, fields};
 use crate::{
@@ -17,8 +21,6 @@ use crate::{
     ui::{
         key,
         text::{t, tf, why},
-        theme::*,
-        widgets::{badge, button, mono, switch, tracked},
     },
 };
 
@@ -38,82 +40,73 @@ impl PluginsView {
         Self { plugins, fields: fields::Fields::default() }
     }
 
-    fn approval(&self, approval: &Approval, cx: &mut Context<Self>) -> Div {
-        let digest = approval.digest.clone();
+    fn approval(&self, approval: &Approval, cx: &Context<Self>) -> Div {
+        let (digest, tk) = (approval.digest.clone(), tokens(cx));
         let title = tf(cx, key::PLUGINS_APPROVE_TITLE, &[("name", Arg::Str(&approval.name)), ("version", Arg::Str(&approval.version))]);
-        v_flex()
-            .gap(px(10.))
-            .my(px(12.))
-            .p(px(14.))
-            .border_1()
-            .border_color(rgb(accent(cx)))
-            .child(tracked(&title, TYPE_BODY, 0.1).text_color(rgb(TEXT_BRIGHT)))
-            .children(
-                approval.replaces.as_ref().map(|version| {
-                    mono(tf(cx, key::PLUGINS_REPLACES, &[("version", Arg::Str(version))]), TYPE_LABEL).text_color(rgb(FAINT))
-                }),
-            )
+        let approve = button("plugin-approve", t(cx, key::PLUGINS_APPROVE), Variant::Solid, Role::Accent, Size::Sm, cx)
+            .on_press(cx.listener(move |view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.approve(&digest, cx))));
+        let cancel = button("plugin-cancel", t(cx, key::PLUGINS_CANCEL), Variant::Outline, Role::Neutral, Size::Sm, cx)
+            .on_press(cx.listener(|view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.cancel(cx))));
+        let replaces = approval.replaces.as_ref().map(|version| hint(tf(cx, key::PLUGINS_REPLACES, &[("version", Arg::Str(version))]), cx));
+        frame(cx)
+            .flex()
+            .flex_col()
+            .gap(tk.u(2.5))
+            .my(tk.u(3.))
+            .p(tk.u(3.5))
+            .border_color(tk.color.accent.edge)
+            .child(name(title, cx))
+            .children(replaces)
             .child(scope(key::PLUGINS_HOSTS, &approval.hosts, &approval.widened, cx))
             .child(scope(key::PLUGINS_LINKS, &approval.links, &approval.widened, cx))
-            .child(mono(t(cx, key::PLUGINS_SANDBOX), TYPE_LABEL).text_color(rgb(WARN)))
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(
-                        button(&t(cx, key::PLUGINS_APPROVE)).id("plugin-approve").on_click(
-                            cx.listener(move |view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.approve(&digest, cx))),
-                        ),
-                    )
-                    .child(
-                        button(&t(cx, key::PLUGINS_CANCEL))
-                            .id("plugin-cancel")
-                            .on_click(cx.listener(|view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.cancel(cx)))),
-                    ),
-            )
+            .child(drawn(Text::Meta, t(cx, key::PLUGINS_SANDBOX), cx).text_color(tk.color.warning.ink))
+            .child(h_flex().gap(tk.u(2.)).child(approve).child(cancel))
     }
 
-    fn plugin(&self, at: usize, plugin: &Installed, next: &mut usize, cx: &mut Context<Self>) -> Div {
+    fn plugin(&self, at: usize, plugin: &Installed, next: &mut usize, cx: &Context<Self>) -> Div {
         let size = sized(cx, plugin.bytes);
         let meta = tf(cx, key::PLUGINS_VERSION, &[("version", Arg::Str(&plugin.version)), ("size", Arg::Str(&size))]);
-        let (id, on) = (plugin.id.clone(), plugin.enabled);
+        let (id, on, tk) = (plugin.id.clone(), plugin.enabled, tokens(cx));
         let remove = plugin.id.clone();
-        let head = h_flex()
-            .gap(px(14.))
-            .child(label(SharedString::from(plugin.name.to_uppercase()), meta).flex_1().min_w_0())
-            .child(switch(("plugin-on", at), on, cx).on_click(cx.listener(move |view, _, _, cx| {
-                let id = id.clone();
-                view.plugins.update(cx, |plugins, cx| plugins.set_enabled(id, !on, cx));
-            })))
-            .child(button(&t(cx, key::PLUGINS_REMOVE)).id(("plugin-remove", at)).on_click(cx.listener(move |view, _, _, cx| {
+        let toggle = switch(("plugin-on", at), plugin.name.clone(), on, cx).on_press(cx.listener(move |view, _, _, cx| {
+            let id = id.clone();
+            view.plugins.update(cx, |plugins, cx| plugins.set_enabled(id, !on, cx));
+        }));
+        let erase = button(("plugin-remove", at), t(cx, key::PLUGINS_REMOVE), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(
+            cx.listener(move |view, _, _, cx| {
                 let id = remove.clone();
                 view.plugins.update(cx, |plugins, cx| plugins.remove(id, cx));
-            })));
+            }),
+        );
+        let head = h_flex().gap(tk.u(3.5)).child(label(plugin.name.clone(), meta, cx).flex_1().min_w_0()).child(toggle).child(erase);
         let settings = if plugin.enabled { fields::rows(self, plugin, next, cx) } else { Vec::new() };
+        let failed = plugin.failure.as_ref().map(|failure| drawn(Text::Meta, why(cx, failure), cx).text_color(tk.color.danger.ink));
         v_flex()
-            .gap(px(8.))
-            .py(px(12.))
+            .gap(tk.u(2.))
+            .py(tk.u(3.))
             .border_b_1()
-            .border_color(line(0.07))
+            .border_color(tk.color.stroke_1)
             .child(head)
             .child(scope(key::PLUGINS_HOSTS, &plugin.hosts, &[], cx))
             .when(!plugin.links.is_empty(), |card| card.child(scope(key::PLUGINS_LINKS, &plugin.links, &[], cx)))
-            .children(plugin.failure.as_ref().map(|failure| mono(why(cx, failure), TYPE_LABEL).text_color(rgb(DANGER))))
+            .children(failed)
             .children(settings)
     }
 }
 
 /// A scope's caption and its hosts, those not approved before marked.
 fn scope(caption: Key, hosts: &[String], widened: &[String], cx: &Context<PluginsView>) -> Div {
+    let tk = tokens(cx);
     let hosts: Vec<AnyElement> = match hosts.is_empty() {
-        true => vec![mono(t(cx, key::PLUGINS_NO_HOSTS), TYPE_LABEL).text_color(rgb(FAINT)).into_any_element()],
+        true => vec![hint(t(cx, key::PLUGINS_NO_HOSTS), cx).into_any_element()],
         false => hosts
             .iter()
             .map(|host| {
                 h_flex()
-                    .gap(px(6.))
-                    .child(mono(host.clone(), TYPE_LABEL).text_color(rgb(TEXT)))
+                    .gap(tk.u(1.5))
+                    .child(drawn(Text::Code, host.clone(), cx).text_color(tk.color.text_1))
                     .when(widened.contains(host), |line| {
-                        line.child(mono(t(cx, key::PLUGINS_NEW), TYPE_CAPTION).text_color(rgb(accent(cx))))
+                        line.child(drawn(Text::Meta, t(cx, key::PLUGINS_NEW), cx).text_color(tk.color.accent.ink))
                     })
                     .into_any_element()
             })
@@ -121,51 +114,48 @@ fn scope(caption: Key, hosts: &[String], widened: &[String], cx: &Context<Plugin
     };
     h_flex()
         .items_start()
-        .gap(px(12.))
-        .child(mono(t(cx, caption), TYPE_CAPTION).w(px(120.)).flex_none().text_color(rgb(FAINT)))
-        .child(v_flex().gap(px(2.)).children(hosts))
+        .gap(tk.u(3.))
+        .child(eyebrow(t(cx, caption), cx).w(px(120.)).flex_none())
+        .child(v_flex().gap(tk.u(0.5)).children(hosts))
 }
 
 impl Render for PluginsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let plugins = self.plugins.read(cx);
         let (list, approval, failure) = (plugins.list().to_vec(), plugins.approval().cloned(), plugins.failure().cloned());
-        let install = row(t(cx, key::PLUGINS_INSTALL), t(cx, key::PLUGINS_INSTALL_HINT), 64.).child(
-            h_flex()
-                .gap(px(8.))
-                .child(
-                    button(&t(cx, key::PLUGINS_FOLDER))
-                        .id("plugin-folder")
-                        .on_click(cx.listener(|view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.pick(false, cx)))),
-                )
-                .child(
-                    button(&t(cx, key::PLUGINS_ZIP))
-                        .id("plugin-zip")
-                        .on_click(cx.listener(|view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.pick(true, cx)))),
-                ),
-        );
+        let tk = tokens(cx);
+        let pick = |id: &'static str, caption: Key, zip: bool| {
+            button(id, t(cx, caption), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                .on_press(cx.listener(move |view, _, _, cx| view.plugins.update(cx, |plugins, cx| plugins.pick(zip, cx))))
+        };
+        let picks = h_flex().gap(tk.u(2.)).child(pick("plugin-folder", key::PLUGINS_FOLDER, false)).child(pick(
+            "plugin-zip",
+            key::PLUGINS_ZIP,
+            true,
+        ));
+        let install = row(t(cx, key::PLUGINS_INSTALL), t(cx, key::PLUGINS_INSTALL_HINT), cx).child(picks);
         let mut next = 0;
         let cards: Vec<Div> = list.iter().enumerate().map(|(at, plugin)| self.plugin(at, plugin, &mut next, cx)).collect();
         // The format and the host may still change, so it stays in view for as long as plugins are alpha.
         let warning = h_flex()
             .items_start()
-            .gap(px(10.))
-            .my(px(10.))
-            .px(px(12.))
-            .py(px(10.))
+            .gap(tk.u(2.5))
+            .my(tk.u(2.5))
+            .p(tk.u(3.))
             .border_1()
-            .border_color(alpha(WARN, 0.4))
-            .bg(alpha(WARN, 0.08))
-            .child(badge(t(cx, key::ALPHA), WARN))
-            .child(mono(t(cx, key::PLUGINS_ALPHA_HINT), TYPE_LABEL).flex_1().min_w_0().text_color(rgb(TEXT_2)));
+            .rounded(tk.radius(Radius::Base))
+            .border_color(tk.color.warning.edge)
+            .bg(tk.color.warning.soft)
+            .child(badge(t(cx, key::ALPHA), Role::Warning, cx))
+            .child(hint(t(cx, key::PLUGINS_ALPHA_HINT), cx).flex_1().min_w_0());
         v_flex()
-            .px(px(18.))
-            .py(px(6.))
+            .px(tk.u(4.5))
+            .py(tk.u(1.5))
             .child(warning)
             .child(install)
-            .children(failure.map(|failure| mono(why(cx, &failure), TYPE_LABEL).pt(px(10.)).text_color(rgb(DANGER))))
+            .children(failure.map(|failure| drawn(Text::Meta, why(cx, &failure), cx).pt(tk.u(2.5)).text_color(tk.color.danger.ink)))
             .children(approval.map(|approval| self.approval(&approval, cx)))
-            .when(list.is_empty(), |tab| tab.child(mono(t(cx, key::PLUGINS_NONE), TYPE_LABEL).py(px(14.)).text_color(rgb(FAINT))))
+            .when(list.is_empty(), |tab| tab.child(hint(t(cx, key::PLUGINS_NONE), cx).py(tk.u(3.5))))
             .children(cards)
     }
 }

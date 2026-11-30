@@ -16,22 +16,23 @@ use crate::ui::{
 use std::{ops::RangeInclusive, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, HitboxBehavior, IntoElement, Pixels, Render, RenderImage, SharedString, Task,
-    Window, canvas, div, prelude::*, px, rgb,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, Font, FontWeight, HitboxBehavior, Hsla, IntoElement, Pixels, Render,
+    RenderImage, SharedString, Task, Window, canvas, div, prelude::*, px, rgb,
 };
 use model::{Map, Point};
 use rustc_hash::FxHashMap as HashMap;
+use tweak_ui::{
+    Text, tokens,
+    widgets::{panel, text as styled_text},
+};
 
 use super::{
     board::{Board, BoardEvent},
     keys::STAGE,
     live::LiveMap,
-    markers::Images,
+    markers::{Images, MarkerPalette},
 };
-use crate::{
-    Load,
-    ui::{theme::Look, widgets::notice},
-};
+use crate::{Load, ui::Look};
 use camera::{Camera, Glide, Pixel, extent};
 use motion::Walk;
 use pins::Marker;
@@ -68,6 +69,16 @@ impl Shown {
             ..Self::default()
         }
     }
+}
+
+/// Theme values taken once outside the stage's paint closure.
+#[derive(Clone)]
+pub(super) struct PaintLook {
+    pub accent: Hsla,
+    pub shadow: Hsla,
+    pub count_size: Pixels,
+    pub font: Font,
+    pub palette: MarkerPalette,
 }
 
 pub struct Stage {
@@ -283,11 +294,28 @@ impl Render for Stage {
         for image in self.tiles.begin_frame().into_iter().chain(self.stale.drain(..)) {
             let _ = window.drop_image(image);
         }
+        let tk = tokens(cx);
         let board = self.board.clone();
         let board = board.read(cx);
         // Keeps the focus in the map, so Escape still closes it.
-        let waiting = |tag: SharedString, title: SharedString, text: SharedString| -> AnyElement {
-            div().size_full().p(px(24.)).track_focus(&self.focus).child(notice(tag, title, text)).into_any_element()
+        let waiting = |tag: SharedString, heading: SharedString, body: SharedString| -> AnyElement {
+            div()
+                .size_full()
+                .p(tk.u(6.))
+                .track_focus(&self.focus)
+                .child(
+                    panel(cx)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(tk.u(3.5))
+                        .px(tk.u(6.))
+                        .py(tk.u(14.))
+                        .child(styled_text(Text::Eyebrow, tag, cx).text_color(tk.color.text_3))
+                        .child(styled_text(Text::Title, heading, cx).text_center().text_color(tk.color.text_1))
+                        .child(styled_text(Text::Body, body, cx).max_w(px(420.)).text_center().text_color(tk.color.text_2)),
+                )
+                .into_any_element()
         };
         let map = match &board.map {
             Load::Ready(map) => map.clone(),
@@ -299,11 +327,19 @@ impl Render for Stage {
                 return waiting(t(cx, key::MAP_FAILED_TAG), t(cx, key::MAP_FAILED), body);
             }
         };
+        let palette = MarkerPalette::of(cx);
+        let look = PaintLook {
+            accent: tk.color.accent.base,
+            shadow: Hsla { a: 0.9, ..if tk.dark { tk.stage.base } else { tk.color.text_1 } },
+            count_size: tk.text(tk.character.of_text(Text::Meta).size),
+            font: Font { weight: FontWeight::BOLD, ..tk.ui_font() },
+            palette,
+        };
         let view = cx.entity();
         let stage = div().id("map-stage").relative().size_full().overflow_hidden().bg(rgb(map.background));
         let canvas = canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |bounds, hitbox, window, cx| view.update(cx, |stage, cx| stage.paint(bounds, hitbox, window, cx)),
+            move |bounds, hitbox, window, cx| view.update(cx, |stage, cx| stage.paint(bounds, hitbox, &look, window, cx)),
         )
         .size_full();
         if self.live.is_some() {

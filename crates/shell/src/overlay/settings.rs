@@ -1,21 +1,20 @@
 //! The Settings `OVERLAY` tab and the overlay's and the extra hotkeys' rebinding.
 
-use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Window, component::v_flex, prelude::*, px, rgb};
+use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Window, div, prelude::*, px};
 use i18n::Key as Message;
 use keyhook::{Key, Outcome};
 use model::Chord;
+use tweak_ui::{
+    tokens,
+    widgets::{Press, keycap_button, segmented, switch},
+};
 
 use super::{Layer, Slot, keys};
 use crate::{
     hotkeys::{Hotkeys, Target},
     settings::{Settings, row},
     trainer::Trainers,
-    ui::{
-        key,
-        text::t,
-        theme::*,
-        widgets::{choice, keycap, segmented, switch},
-    },
+    ui::{key, text::t},
 };
 
 const OVERLAY: Target = Target::Key { name: "overlay", required: true };
@@ -69,6 +68,7 @@ impl OverlaySettings {
     fn hotkey_cap(
         &self,
         id: &'static str,
+        name: SharedString,
         target: Target,
         slot: Option<Slot>,
         key: Option<Key>,
@@ -79,21 +79,19 @@ impl OverlaySettings {
             Some(held) => held.map_or_else(|| t(cx, key::HOTKEYS_PRESS_KEYS), |chord| chord.to_string().into()),
             None => key_text(key),
         };
-        let accent = rgb(accent(cx));
-        keycap(id, text)
+        let tk = tokens(cx);
+        let (accent_edge, accent_ink) = (tk.color.accent.base, tk.color.accent.ink);
+        keycap_button(id, text, name, cx)
             // A long preview while binding truncates instead of covering the label.
             .max_w(px(220.))
-            .text_size(px(TYPE_SMALL))
-            .px(px(10.))
-            .py(px(5.))
-            .cursor_pointer()
-            .hover(|style| style.border_color(line(0.3)))
+            .px(tk.u(2.5))
+            .py(tk.u(1.25))
             .when(held.is_some(), |cap| {
-                cap.border_color(accent)
-                    .text_color(accent)
+                cap.border_color(accent_edge)
+                    .text_color(accent_ink)
                     .on_mouse_down_out(cx.listener(|view, _, _, cx| view.hotkeys.update(cx, |hotkeys, cx| hotkeys.cancel(cx))))
             })
-            .on_click(cx.listener(move |view, _, window, cx| view.bind(target.clone(), slot, window, cx)))
+            .on_press(cx.listener(move |view, _, window, cx| view.bind(target.clone(), slot, window, cx)))
     }
 
     /// Binds the overlay's hotkey (`slot` none) or an extra one by what the user presses.
@@ -159,38 +157,43 @@ impl Render for OverlaySettings {
             .into_iter()
             .zip(extras)
             .map(|((slot, target, id, title, hint), key)| {
-                row(t(cx, title), t(cx, hint), 64.).child(self.hotkey_cap(id, target, Some(slot), key, cx))
+                let label = t(cx, title);
+                row(label.clone(), t(cx, hint), cx).child(self.hotkey_cap(id, label, target, Some(slot), key, cx))
             })
             .collect();
         let prefs = self.settings.read(cx).prefs();
         // On until DON'T SHOW AGAIN was pressed in the question itself.
         let (asked, in_game) = (!prefs.skip_exclusive_warning, prefs.overlay_in_game);
-        let mode = |id: &'static str, label: Message, choose: bool| {
-            choice(id, t(cx, label), in_game == choose, cx).on_click(cx.listener(move |view, _, _, cx| {
-                view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.overlay_in_game = choose, cx));
-            }))
-        };
-        v_flex()
+        let tk = tokens(cx);
+        let settings = self.settings.clone();
+        let mode = segmented(
+            "overlay-mode",
+            t(cx, key::OVERLAY_MODE),
+            [t(cx, key::OVERLAY_MODE_OVER), t(cx, key::OVERLAY_MODE_IN_GAME)],
+            usize::from(in_game),
+            move |at, _, cx| {
+                settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.overlay_in_game = at == 1, cx));
+            },
+        );
+        let overlay_label = t(cx, key::OVERLAY_HOTKEY);
+        div()
+            .flex()
+            .flex_col()
             .flex_1()
-            .px(px(18.))
-            .py(px(6.))
-            .child(row(t(cx, key::OVERLAY_MODE), t(cx, key::OVERLAY_MODE_HINT), 64.).child(
-                segmented().h(px(26.)).child(mode("overlay-over", key::OVERLAY_MODE_OVER, false)).child(mode(
-                    "overlay-in-game",
-                    key::OVERLAY_MODE_IN_GAME,
-                    true,
-                )),
-            ))
-            .child(row(t(cx, key::OVERLAY_HOTKEY), t(cx, key::OVERLAY_HOTKEY_HINT), 64.).child(self.hotkey_cap(
+            .px(tk.u(4.5))
+            .py(tk.u(1.5))
+            .child(row(t(cx, key::OVERLAY_MODE), t(cx, key::OVERLAY_MODE_HINT), cx).child(mode))
+            .child(row(overlay_label.clone(), t(cx, key::OVERLAY_HOTKEY_HINT), cx).child(self.hotkey_cap(
                 "overlay-hotkey",
+                overlay_label,
                 OVERLAY,
                 None,
                 overlay,
                 cx,
             )))
             .children(extra_rows)
-            .child(row(t(cx, key::OVERLAY_EXCLUSIVE_TITLE), t(cx, key::OVERLAY_EXCLUSIVE_ASK_HINT), 64.).border_b_0().child(
-                switch("exclusive-ask", asked, cx).on_click(cx.listener(move |view, _, _, cx| {
+            .child(row(t(cx, key::OVERLAY_EXCLUSIVE_TITLE), t(cx, key::OVERLAY_EXCLUSIVE_ASK_HINT), cx).border_b_0().child(
+                switch("exclusive-ask", t(cx, key::OVERLAY_EXCLUSIVE_TITLE), asked, cx).on_press(cx.listener(move |view, _, _, cx| {
                     view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.skip_exclusive_warning = asked, cx));
                 })),
             ))

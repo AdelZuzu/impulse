@@ -22,5 +22,5 @@
             "@/*": ["./src/*"]
         }
     },
-    "include": ["src", "vite.config.ts", "vitest.config.ts"]
+    "include": ["src", "locales.ts", "vite.config.ts", "vitest.config.ts"]
 }

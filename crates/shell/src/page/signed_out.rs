@@ -4,18 +4,20 @@
 use std::sync::Arc;
 
 use client::Registry;
-use gpui_kit::{App, Context, Entity, FocusHandle, IntoElement, Render, Window, component::v_flex, div, prelude::*, px, rgb};
+use gpui_kit::{App, Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*};
 use i18n::Arg;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{DialogHandle, Press, Size, Variant, button, text},
+};
 
 use super::disclaimer::{Disclaimer, account_sources};
 use crate::{
     account::Account,
     ui::{
-        dialog::{dialog, message},
+        dialog::{message, show, titled},
         key,
         text::{failed, t, tf},
-        theme::{DIM, WARN},
-        widgets::button,
     },
 };
 
@@ -25,8 +27,7 @@ pub struct SignedOut {
     registry: Arc<Registry>,
     // Closed by the user, until the next start.
     dismissed: bool,
-    shown: bool,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl SignedOut {
@@ -40,26 +41,42 @@ impl SignedOut {
         cx.observe_in(&account, window, |view, _, window, cx| view.sync(window, cx)).detach();
         // The disclaimer comes first: this one shows when it is accepted.
         cx.observe_in(&disclaimer, window, |view, _, window, cx| view.sync(window, cx)).detach();
-        Self { account, disclaimer, registry, dismissed: false, shown: false, focus: cx.focus_handle() }
+        let mut notice = Self { account, disclaimer, registry, dismissed: false, dialog: None };
+        notice.sync(window, cx);
+        notice
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
         !self.dismissed && self.account.read(cx).signed_out() && !self.disclaimer.read(cx).is_open(cx)
     }
 
-    /// The box takes the focus as it appears: Escape closes it only while the focus is in it.
+    /// The dialog is up while the notice is due.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.is_open(cx);
-        if open && !self.shown {
-            self.focus.focus(window, cx);
+        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        match (self.is_open(cx), has) {
+            (true, false) => {
+                let closed = cx.weak_entity();
+                let notice = titled(key::SIGNED_OUT_TITLE, 560., cx.entity(), cx).on_close(move |_, cx| {
+                    closed
+                        .update(cx, |view, cx| {
+                            // Still due: the user closed it; else it went as its cause did. The notice waiting behind hears both.
+                            view.dismissed |= view.is_open(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                });
+                self.dialog = show(notice, window, cx);
+            }
+            (false, true) => self.close(window, cx),
+            _ => {}
         }
-        self.shown = open;
         cx.notify();
     }
 
-    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.dismissed = true;
-        cx.notify();
+    fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
+        }
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {
@@ -69,25 +86,29 @@ impl SignedOut {
 
 impl Render for SignedOut {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let names = account_sources(&self.registry, cx);
         let buttons = [
-            button(&t(cx, key::SIGNED_OUT_CLOSE))
-                .id("signed-out-close")
-                .on_click(cx.listener(|view, _, window, cx| view.close(window, cx))),
-            button(&t(cx, key::SIGNED_OUT_RETRY)).id("signed-out-retry").on_click(cx.listener(|view, _, _, cx| view.retry(cx))),
+            button("signed-out-close", t(cx, key::SIGNED_OUT_CLOSE), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(
+                |view, _, window, cx| {
+                    view.dismissed = true;
+                    view.close(window, cx);
+                },
+            )),
+            button("signed-out-retry", t(cx, key::SIGNED_OUT_RETRY), Variant::Solid, Role::Accent, Size::Md, cx)
+                .on_press(cx.listener(|view, _, _, cx| view.retry(cx))),
         ];
         // A retry that fails again changes nothing else: the line shows it was tried.
         let account = self.account.read(cx);
         let status = match (account.trying(), account.failure()) {
-            (true, _) => Some((t(cx, key::SIGNED_OUT_TRYING), DIM)),
-            (false, Some(failure)) => Some((failed(cx, key::SIGNED_OUT_WHY, failure), WARN)),
+            (true, _) => Some((t(cx, key::SIGNED_OUT_TRYING), tk.color.text_3)),
+            (false, Some(failure)) => Some((failed(cx, key::SIGNED_OUT_WHY, failure), tk.color.warning.ink)),
             (false, None) => None,
         };
-        let text = v_flex()
-            .gap(px(12.))
+        let body = v_flex()
+            .gap(tk.u(3.))
             .child(tf(cx, key::SIGNED_OUT_BODY, &[("sources", Arg::Str(&names))]))
-            .children(status.map(|(line, color)| div().text_color(rgb(color)).child(line)));
-        let body = message(text, buttons);
-        dialog("signed-out", t(cx, key::SIGNED_OUT_TITLE), 560., &self.focus, Self::close, body, cx)
+            .children(status.map(|(line, color)| text(Text::Body, line, cx).text_color(color)));
+        message(body, buttons, cx)
     }
 }

@@ -7,11 +7,15 @@ use client::{
     run::Stage,
 };
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, IntoElement, SharedString,
+    AnyElement, App, Div, Entity, IntoElement, SharedString,
     component::{h_flex, v_flex},
     div,
     prelude::*,
-    px, relative, rgb,
+    px, relative,
+};
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, icon, keycap, panel, pressable, text},
 };
 
 use super::{Runs, State, Unconfirmed};
@@ -21,8 +25,6 @@ use crate::{
         assets::Icon,
         key,
         text::{t, why},
-        theme::*,
-        widgets::{action, icon, mono, primary_action, square, tracked},
     },
 };
 
@@ -38,9 +40,10 @@ fn label(stage: Stage, cx: &App) -> SharedString {
     )
 }
 
-/// LAUNCH + ATTACH (through the `Unconfirmed` question), the run's stage, or STOP.
-pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: &Game, cx: &App) -> impl IntoElement {
-    let accent = rgb(accent(cx));
+/// LAUNCH + ATTACH (through the `Unconfirmed` question), the run's stage, or STOP; `covered`: it lies over art, so STOP
+/// takes the page's color under its outline.
+pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: &Game, covered: bool, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
     let run = runs.read(cx);
     let state = run.state(&game.id);
     let starting = match state {
@@ -56,36 +59,32 @@ pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: 
     let enter_text = t(cx, key::RUN_ENTER);
     let (stop, start, id, support) = (runs.clone(), unconfirmed.clone(), game.id.clone(), game.support);
     h_flex()
-        .gap(px(8.))
-        .when_some(starting, |bar, stage| bar.child(tracked(&label(stage, cx), TYPE_FIELD, 0.14).text_color(accent)))
-        .when(stopping, |bar| bar.child(tracked(&stopping_text, TYPE_FIELD, 0.14).text_color(accent)))
+        .gap(tk.u(2.))
+        .when_some(starting, |bar, stage| bar.child(text(Text::Label, label(stage, cx), cx).text_color(tk.color.accent.ink)))
+        .when(stopping, |bar| bar.child(text(Text::Label, stopping_text, cx).text_color(tk.color.accent.ink)))
         .when(stoppable, |bar| {
             bar.child(
-                action("stop")
-                    .px(px(16.))
-                    .border_color(accent)
-                    .text_color(accent)
-                    .on_click(move |_, _, cx| stop.update(cx, |runs, cx| runs.stop(cx)))
-                    .child(square(9., accent))
-                    .child(tracked(&stop_text, TYPE_FIELD, 0.14)),
+                pressable("stop", stop_text.clone(), Variant::Outline, Role::Accent, Size::Lg, cx)
+                    .when(covered, |button| button.bg(tk.color.scrim))
+                    .on_press(move |_, _, cx| stop.update(cx, |runs, cx| runs.stop(cx)))
+                    .child(div().size(px(9.)).flex_none().bg(tk.color.accent.base))
+                    .child(stop_text),
             )
         })
         .when(launchable, |bar| {
             bar.child(
-                primary_action("launch", cx)
-                    .pl(px(16.))
-                    .pr(px(10.))
-                    .gap(px(12.))
-                    .on_click(move |_, window, cx| start.update(cx, |unconfirmed, cx| unconfirmed.launch(id.clone(), support, window, cx)))
-                    .child(icon(Icon::Play, 13., rgb(BG)))
-                    .child(tracked(&launch_text, TYPE_FIELD, 0.14))
+                pressable("launch", launch_text.clone(), Variant::Solid, Role::Accent, Size::Lg, cx)
+                    .pl(tk.u(4.))
+                    .pr(tk.u(2.5))
+                    .gap(tk.u(3.))
+                    .on_press(move |_, window, cx| start.update(cx, |unconfirmed, cx| unconfirmed.launch(id.clone(), support, window, cx)))
+                    .child(icon(Icon::Play.path(), 13., tk.color.accent.fg))
+                    .child(launch_text)
                     .child(
-                        mono(enter_text, TYPE_CAPTION)
-                            .font_weight(FontWeight::BOLD)
-                            .px(px(6.))
-                            .py(px(2.))
-                            .border_1()
-                            .border_color(alpha(BG, 0.45)),
+                        keycap("launch-key", enter_text, cx)
+                            .bg(tk.color.accent.base.opacity(0.))
+                            .border_color(tk.color.accent.fg.opacity(0.45))
+                            .text_color(tk.color.accent.fg),
                     ),
             )
         })
@@ -94,7 +93,7 @@ pub fn run_button(runs: &Entity<Runs>, unconfirmed: &Entity<Unconfirmed>, game: 
 /// The live run's clock, or the last run's time, over the active count and `scope`, the hotkeys' switch.
 /// `strip`: all of it in one line that wraps.
 pub fn session_panel(runs: &Runs, trainers: &Trainers, game: &Game, strip: bool, scope: AnyElement, cx: &App) -> Div {
-    let accent = rgb(accent(cx));
+    let tk = tokens(cx);
     let running = matches!(runs.state(&game.id), State::Live);
     let last = trainers.game_profile(&game.id).last;
     let (title, time) = match runs.since().filter(|_| running) {
@@ -109,47 +108,44 @@ pub fn session_panel(runs: &Runs, trainers: &Trainers, game: &Game, strip: bool,
         _ => "-".to_owned(),
     };
     let active = h_flex()
-        .gap(px(8.))
-        .child(mono(active, TYPE_BODY).text_color(if running { accent } else { rgb(FAINT) }))
-        .child(mono(format!("/ {total}"), TYPE_BODY).text_color(rgb(FAINT)));
-    let clock = |size: f32| {
-        mono(clock(time), size).font_weight(FontWeight::BOLD).line_height(relative(1.15)).text_color(rgb(if running {
-            TEXT_BRIGHT
-        } else {
-            FAINT
-        }))
+        .gap(tk.u(2.))
+        .child(text(Text::Code, active, cx).text_color(if running { tk.color.accent.ink } else { tk.color.text_4 }))
+        .child(text(Text::Code, format!("/ {total}"), cx).text_color(tk.color.text_4));
+    let clock = |role: Text| {
+        text(role, clock(time), cx).line_height(relative(1.15)).text_color(if running { tk.color.text_1 } else { tk.color.text_4 })
     };
-    let panel = div().flex().border_1().border_color(line(0.1)).bg(rgb(PANEL)).px(px(16.));
+    let box_el = panel(cx).flex().px(tk.u(4.));
     if strip {
-        let pair = |name: SharedString| h_flex().gap(px(12.)).child(caption(name));
-        return panel
+        let pair = |name: SharedString| h_flex().gap(tk.u(3.)).child(caption(name, cx));
+        return box_el
             .flex_wrap()
             .items_center()
-            .gap_x(px(32.))
-            .gap_y(px(6.))
-            .py(px(10.))
-            .child(pair(title).child(clock(TYPE_DISPLAY)))
+            .gap_x(tk.u(8.))
+            .gap_y(tk.u(1.5))
+            .py(tk.u(2.5))
+            .child(pair(title).child(clock(Text::Headline)))
             .child(div().flex_1())
             .child(pair(t(cx, key::RUN_ACTIVE)).child(active))
             .child(pair(t(cx, key::RUN_HOTKEYS)).child(scope));
     }
     // In a taller box the stats keep to its bottom.
-    panel
+    box_el
         .flex_col()
         .justify_between()
-        .pt(px(14.))
-        .pb(px(6.))
-        .child(v_flex().child(caption(title)).child(clock(TYPE_CLOCK).mt(px(6.)).mb(px(10.))))
-        .child(v_flex().child(stat(t(cx, key::RUN_ACTIVE)).child(active)).child(stat(t(cx, key::RUN_HOTKEYS)).child(scope)))
+        .pt(tk.u(3.5))
+        .pb(tk.u(1.5))
+        .child(v_flex().child(caption(title, cx)).child(clock(Text::Figure).mt(tk.u(1.5)).mb(tk.u(2.5))))
+        .child(v_flex().child(stat(t(cx, key::RUN_ACTIVE), cx).child(active)).child(stat(t(cx, key::RUN_HOTKEYS), cx).child(scope)))
 }
 
 /// The line above the cheat list while the trainer is not live.
 pub fn run_note(runs: &Runs, game: &GameId, cx: &App) -> Div {
+    let tk = tokens(cx);
     match runs.state(game) {
-        State::Failed(error) => mono(why(cx, error), TYPE_LABEL).text_color(rgb(WARN)),
-        State::Starting(stage) => mono(label(stage, cx), TYPE_LABEL).text_color(rgb(accent(cx))),
-        State::Stopping => mono(t(cx, key::RUN_STOPPING), TYPE_LABEL).text_color(rgb(accent(cx))),
-        State::Idle | State::Live => mono(t(cx, key::RUN_IDLE), TYPE_LABEL).text_color(rgb(DIM)),
+        State::Failed(error) => text(Text::Meta, why(cx, error), cx).text_color(tk.color.warning.ink),
+        State::Starting(stage) => text(Text::Meta, label(stage, cx), cx).text_color(tk.color.accent.ink),
+        State::Stopping => text(Text::Meta, t(cx, key::RUN_STOPPING), cx).text_color(tk.color.accent.ink),
+        State::Idle | State::Live => text(Text::Meta, t(cx, key::RUN_IDLE), cx).text_color(tk.color.text_3),
     }
 }
 
@@ -159,10 +155,10 @@ fn clock(time: Duration) -> String {
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
-fn caption(text: SharedString) -> Div {
-    mono(text, TYPE_CAPTION).text_color(rgb(DIM))
+fn caption(label: SharedString, cx: &App) -> Div {
+    text(Text::Eyebrow, label, cx).text_color(tokens(cx).color.text_3)
 }
 
-fn stat(name: SharedString) -> Div {
-    h_flex().h(px(40.)).justify_between().border_t_1().border_color(line(0.07)).child(caption(name))
+fn stat(name: SharedString, cx: &App) -> Div {
+    h_flex().h(px(40.)).justify_between().border_t_1().border_color(tokens(cx).color.stroke_1).child(caption(name, cx))
 }

@@ -19,12 +19,12 @@ export const TopBar = ({ link, title, onOpenConnection }: TopBarProps) => {
                 <IconButton
                     size="lg"
                     shrink
-                    label={t('connection-title')}
+                    label={t('panel-connection-title')}
                     icon="menu"
                     onClick={onOpenConnection}
                 />
                 <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[9.5px] font-bold tracking-[0.16em] text-(--deck-fg-4)">
+                    <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-(--deck-fg-4)">
                         {t('panel-brand')}
                     </div>
                     <div className="mt-0.5 min-w-0 truncate text-sm font-semibold text-(--deck-fg)">

@@ -26,7 +26,7 @@ export const QuickActions = ({ sheet, collections, online, live }: QuickActionsP
             <div className="remote-scrollbar-hidden mb-3 flex gap-1.5 overflow-x-auto pb-0.5">
                 <Chip
                     icon="bolt"
-                    label={t('actions-reset')}
+                    label={t('panel-actions-reset')}
                     danger
                     disabled={!online}
                     onClick={() => send({ type: 'reset', sheet })}
@@ -52,7 +52,7 @@ export const QuickActions = ({ sheet, collections, online, live }: QuickActionsP
                         <button
                             type="button"
                             disabled={!online}
-                            aria-label={t('actions-forget', { name: collection.name })}
+                            aria-label={t('panel-actions-forget', { name: collection.name })}
                             className="flex h-7.5 w-7 items-center justify-center border-l border-white/10 text-(--deck-fg-4) hover:text-(--deck-fg) disabled:opacity-40"
                             onClick={() => send({ type: 'forget', sheet, collection: index })}
                         >
@@ -62,7 +62,7 @@ export const QuickActions = ({ sheet, collections, online, live }: QuickActionsP
                 ))}
                 <Chip
                     icon="plus"
-                    label={t('actions-collect')}
+                    label={t('panel-actions-collect')}
                     disabled={!online}
                     onClick={() => setNaming(true)}
                 />
@@ -133,7 +133,7 @@ const NameDialog = ({
         // biome-ignore lint/a11y/useKeyWithClickEvents: the click is the backdrop's; Escape (onCancel) is the keyboard's.
         <dialog
             ref={dialog}
-            aria-label={t('collect-title')}
+            aria-label={t('panel-collect-title')}
             className="mx-auto mb-3 mt-auto w-[calc(100%-1.5rem)] max-w-90.5 bg-transparent text-(--deck-fg) backdrop:bg-black/45 backdrop:backdrop-blur-[6px] sm:mb-auto"
             onCancel={(event) => {
                 event.preventDefault();
@@ -149,17 +149,22 @@ const NameDialog = ({
                 <div className="mb-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
                         <h3 className="text-[15px] font-bold text-(--deck-fg)">
-                            {t('collect-title')}
+                            {t('panel-collect-title')}
                         </h3>
                         <p className="mt-1 text-[11.5px] leading-snug text-(--deck-fg-3)">
-                            {t('collect-tip')}
+                            {t('panel-collect-tip')}
                         </p>
                     </div>
-                    <IconButton shrink label={t('collect-close')} icon="x" onClick={onClose} />
+                    <IconButton
+                        shrink
+                        label={t('panel-collect-close')}
+                        icon="x"
+                        onClick={onClose}
+                    />
                 </div>
                 <label className="mb-3 block">
                     <span className="mb-1.5 block font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-(--deck-fg-4)">
-                        {t('collect-name')}
+                        {t('panel-collect-name')}
                     </span>
                     <input
                         autoFocus
@@ -175,14 +180,14 @@ const NameDialog = ({
                         className="remote-glass-control h-10 rounded-[10px] border text-[12px] font-semibold text-(--deck-fg-2)"
                         onClick={onClose}
                     >
-                        {t('collect-cancel')}
+                        {t('panel-collect-cancel')}
                     </button>
                     <button
                         type="submit"
                         disabled={!trimmed}
                         className="h-10 rounded-[10px] bg-(--deck-accent) text-[12px] font-bold text-black shadow-[0_8px_24px_-8px_var(--deck-accent)] disabled:opacity-40"
                     >
-                        {t('collect-save')}
+                        {t('panel-collect-save')}
                     </button>
                 </div>
             </form>

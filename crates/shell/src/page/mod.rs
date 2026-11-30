@@ -20,8 +20,9 @@ use gpui_kit::{
     component::{h_flex, scroll::ScrollableElement, v_flex},
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
+use tweak_ui::widgets::Dialogs;
 
 use crate::{
     about::AboutView,
@@ -43,7 +44,6 @@ use crate::{
     sources::Sources,
     systray::TrayIcon,
     trainer::Trainers,
-    ui::{theme::*, widgets::grid},
     update::{UpdatePanel, Updates},
 };
 use disclaimer::Disclaimer;
@@ -76,17 +76,15 @@ pub struct Page {
     layer: Entity<Layer>,
     // Drawn in place of the page while over a game.
     hud: Entity<Hud>,
-    unconfirmed: Entity<Unconfirmed>,
     log: Entity<LogView>,
     maps: Entity<Maps>,
     map: Entity<MapView>,
     resources: Entity<Resources>,
     cheat_list: Entity<CheatList>,
     hero: Entity<Hero>,
-    disclaimer: Entity<Disclaimer>,
-    signed_out: Entity<SignedOut>,
     updates: Entity<Updates>,
-    update_notice: Entity<UpdateNotice>,
+    // The notices open their own dialogs; the page keeps the last of the chain, which holds those before it.
+    _update_notice: Entity<UpdateNotice>,
     _cues: Entity<Cues>,
     _sources: Entity<Sources>,
 }
@@ -105,14 +103,12 @@ impl Page {
         let settings = cx.new(|cx| Settings::new(&paths, registry.clone(), &sources, cx));
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let disclaimer = cx.new(|cx| Disclaimer::new(settings.clone(), registry.clone(), window, cx));
-        cx.observe(&disclaimer, |_, _, cx| cx.notify()).detach();
         let folders = cx.new(|cx| Folders::new(registry.clone(), cx));
         let library = cx.new(|cx| Library::new(registry.clone(), &paths, settings.clone(), cx));
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         let account = cx.new(|cx| Account::new(registry.clone(), &library, cx));
         cx.observe(&account, |_, _, cx| cx.notify()).detach();
         let signed_out = cx.new(|cx| SignedOut::new(account.clone(), disclaimer.clone(), registry.clone(), window, cx));
-        cx.observe(&signed_out, |_, _, cx| cx.notify()).detach();
         let trainers = cx.new(|cx| Trainers::new(registry.clone(), &paths, library.clone(), &account, cx));
         cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
         let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), cx));
@@ -141,8 +137,7 @@ impl Page {
             ResourcesEvent::Cleared(_) => {}
         })
         .detach();
-        let picker = cx.new(|cx| GamePicker::new(library.clone(), cx));
-        cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+        let picker = cx.new(|_| GamePicker::new(library.clone()));
         let marks = {
             let (trainers, runs) = (trainers.clone(), runs.clone());
             move |game: &GameId, cx: &App| Marks {
@@ -163,10 +158,19 @@ impl Page {
         let in_game = cx.new(|cx| InGame::new(registry.clone(), &runs, &settings, cx));
         let input = cx.new(|cx| Input::new(&runs, cx));
         let layer = cx.new(|cx| Layer::new(&paths, &runs, &settings, input.clone(), in_game.clone(), window, cx));
-        let unconfirmed = cx.new(|cx| Unconfirmed::new(runs.clone(), settings.clone(), cx));
-        cx.observe(&unconfirmed, |_, _, cx| cx.notify()).detach();
-        let hero =
-            cx.new(|cx| Hero::new(library.clone(), trainers.clone(), runs.clone(), unconfirmed.clone(), layer.clone(), picker.clone(), cx));
+        let unconfirmed = cx.new(|_| Unconfirmed::new(runs.clone(), settings.clone()));
+        let hero = cx.new(|cx| {
+            Hero::new(
+                library.clone(),
+                trainers.clone(),
+                runs.clone(),
+                unconfirmed.clone(),
+                layer.clone(),
+                picker.clone(),
+                settings.clone(),
+                cx,
+            )
+        });
         let hotkeys = cx.new(|cx| Hotkeys::new(&paths, &library, trainers.clone(), runs.clone(), input, window, cx));
         cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
         let cheat_list =
@@ -176,7 +180,6 @@ impl Page {
         let updates = cx.new(|cx| Updates::new(settings.clone(), runs.clone(), &paths, cx));
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         let update_notice = cx.new(|cx| UpdateNotice::new(updates.clone(), disclaimer.clone(), signed_out.clone(), window, cx));
-        cx.observe(&update_notice, |_, _, cx| cx.notify()).detach();
         let update_panel = cx.new(|cx| UpdatePanel::new(updates.clone(), settings.clone(), cx));
         let tabs = Tabs {
             overlay: cx.new(|cx| OverlaySettings::new(layer.clone(), hotkeys.clone(), trainers.clone(), settings.clone(), cx)).into(),
@@ -187,16 +190,16 @@ impl Page {
             about: cx.new(|_| AboutView::new(update_panel.into())).into(),
         };
         let settings_view = cx.new(|cx| SettingsView::new(settings.clone(), folders, tabs, window, cx));
-        cx.observe(&settings_view, |_, _, cx| cx.notify()).detach();
         let remote_view = serve.map(|serve| {
             let owners = (library.clone(), trainers.clone(), runs.clone());
             let remote = cx.new(|cx| Remote::new(serve, settings.clone(), owners, &paths, cx));
-            let view = cx.new(|cx| RemoteView::new(remote, settings.clone(), cx));
-            cx.observe(&view, |_, _, cx| cx.notify()).detach();
-            view
+            cx.new(|cx| RemoteView::new(remote, settings.clone(), cx))
         });
         // A dialog over Settings would leave it mounted beneath.
-        cx.subscribe(&update_notice, |page, _, _: &Opened, cx| page.settings_view.update(cx, |view, cx| view.close(cx))).detach();
+        cx.subscribe_in(&update_notice, window, |page, _, _: &Opened, window, cx| {
+            page.settings_view.update(cx, |view, cx| view.close(window, cx));
+        })
+        .detach();
         cx.subscribe(&settings_view, move |page, _, _: &Looked, cx| {
             page.resources.update(cx, |resources, cx| resources.measure(cx));
             plugins.update(cx, |plugins, cx| plugins.refresh(cx));
@@ -223,12 +226,12 @@ impl Page {
             )
         });
         cx.observe(&layer, |_, _, cx| cx.notify()).detach();
-        cx.subscribe(&hud, |page, _, _: &Entered, cx| {
+        cx.subscribe_in(&hud, window, |page, _, _: &Entered, window, cx| {
             page.hero.update(cx, |hero, cx| hero.close(cx));
-            page.picker.update(cx, |picker, cx| picker.dismiss(cx));
-            page.settings_view.update(cx, |view, cx| view.close(cx));
+            page.picker.update(cx, |picker, cx| picker.dismiss(window, cx));
+            page.settings_view.update(cx, |view, cx| view.close(window, cx));
             if let Some(remote) = &page.remote_view {
-                remote.update(cx, |view, cx| view.close(cx));
+                remote.update(cx, |view, cx| view.close(window, cx));
             }
             page.log.update(cx, |log, cx| log.close(cx));
             cx.notify();
@@ -251,17 +254,14 @@ impl Page {
             _tray: tray,
             layer,
             hud,
-            unconfirmed,
             log,
             maps,
             map,
             resources,
             cheat_list,
             hero,
-            disclaimer,
-            signed_out,
             updates,
-            update_notice,
+            _update_notice: update_notice,
             _cues: cues,
             _sources: sources,
         }
@@ -270,6 +270,11 @@ impl Page {
     /// The map `Root` shows over the page.
     pub fn map(&self) -> &Entity<MapView> {
         &self.map
+    }
+
+    /// Whether the page is over a game: `Root` draws no stage then.
+    pub fn layer(&self) -> &Entity<Layer> {
+        &self.layer
     }
 
     fn game(&self, cx: &App) -> Option<Arc<Game>> {
@@ -294,20 +299,21 @@ impl Page {
     }
 
     fn pane(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let tk = tweak_ui::tokens(cx);
         let Some(game) = self.game(cx) else {
-            return div().flex_1().p(px(24.)).child(vacant(self.library.read(cx), cx)).into_any_element();
+            return div().flex_1().p(tk.u(6.)).child(vacant(self.library.read(cx), cx)).into_any_element();
         };
         let cheats = self.cheat_list.clone().into_any_element();
         let mapped = paneled(&self.map, cx);
         // A game not installed has no session.
         let installed = game.installed();
-        let body = div().flex().gap(px(20.)).px(px(24.)).pt(px(20.)).pb(px(28.));
+        let body = div().flex().gap(tk.u(5.)).px(tk.u(6.)).pt(tk.u(5.)).pb(tk.u(7.));
         let body = match self.settings.read(cx).prefs().panels {
             // Without a map the session takes the row alone, as a strip.
             Panels::Top if !mapped => body.flex_col().when(installed, |body| body.child(self.session(&game, true, cx))).child(cheats),
             Panels::Top => {
                 let map = map_panel(&self.map, &game, cx).flex_1().min_w_0();
-                let row = h_flex().items_stretch().gap(px(16.)).child(map);
+                let row = h_flex().items_stretch().gap(tk.u(4.)).child(map);
                 let row = row.when(installed, |row| row.child(self.session(&game, false, cx).w(px(SESSION_WIDTH)).flex_none()));
                 body.flex_col().child(row).child(cheats)
             }
@@ -317,7 +323,7 @@ impl Page {
                     true => v_flex().flex_none(),
                     false => h_flex().items_start(),
                 };
-                let side = side.gap(px(16.)).child(map_panel(&self.map, &game, cx).w(px(SIDE_WIDTH)).flex_none());
+                let side = side.gap(tk.u(4.)).child(map_panel(&self.map, &game, cx).w(px(SIDE_WIDTH)).flex_none());
                 let side = side.when(installed, |side| side.child(self.session(&game, false, cx).when(!wide, |panel| panel.flex_1())));
                 body.when(!wide, |body| body.flex_col()).when(wide, |body| body.items_start()).child(cheats).child(side)
             }
@@ -332,32 +338,13 @@ impl Page {
         if keystroke.key != "k" || keystroke.modifiers != Modifiers::control() {
             return;
         }
-        let covered = self.dialogs(cx).iter().any(Option::is_some)
+        let covered = Dialogs::of(window, cx).is_some_and(|dialogs| dialogs.any_open(cx))
             || self.log.read(cx).is_open()
             || self.layer.read(cx).is_over()
-            || self.map_modal(cx)
-            || self.map.read(cx).linker().read(cx).is_open();
+            || self.map_modal(cx);
         if !covered {
             self.picker.update(cx, |picker, cx| picker.find(window, cx));
         }
-    }
-
-    /// The dialogs open over the page, bottom to top: what draws them and what they cover read this one list.
-    fn dialogs(&self, cx: &App) -> [Option<AnyElement>; 8] {
-        // Typed, not `AnyView`: a debug build keeps a name per `AnyView` it draws, and each editor is a new one.
-        fn shown<V: Render>(view: &Entity<V>, open: bool) -> Option<AnyElement> {
-            open.then(|| view.clone().into_any_element())
-        }
-        [
-            shown(&self.settings_view, self.settings_view.read(cx).is_open()),
-            self.remote_view.as_ref().and_then(|view| shown(view, view.read(cx).is_open())),
-            self.cheat_list.read(cx).editor().and_then(|editor| shown(editor, true)),
-            shown(&self.picker, self.picker.read(cx).is_open()),
-            shown(&self.unconfirmed, self.unconfirmed.read(cx).is_open()),
-            shown(&self.disclaimer, self.disclaimer.read(cx).is_open(cx)),
-            shown(&self.signed_out, self.signed_out.read(cx).is_open(cx)),
-            shown(&self.update_notice, self.update_notice.read(cx).is_open(cx)),
-        ]
     }
 
     fn session(&self, game: &Game, strip: bool, cx: &App) -> Div {
@@ -368,18 +355,11 @@ impl Page {
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.layer.read(cx).is_over() {
-            // Entering the overlay first must not skip the disclaimer.
-            return if self.disclaimer.read(cx).is_open(cx) {
-                div().relative().size_full().child(self.hud.clone()).child(self.disclaimer.clone()).into_any_element()
-            } else {
-                self.hud.clone().into_any_element()
-            };
+            return self.hud.clone().into_any_element();
         }
         v_flex()
             .relative()
             .size_full()
-            .bg(rgb(BG))
-            .child(grid(32., line(0.025)))
             .child(header(
                 search_box(self.library.read(cx), &self.picker, cx),
                 self.account.read(cx),
@@ -409,7 +389,6 @@ impl Render for Page {
                 self.hotkeys.read(cx),
                 cx,
             ))
-            .children(self.dialogs(cx).into_iter().flatten())
             .into_any_element()
     }
 }

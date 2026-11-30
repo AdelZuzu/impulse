@@ -9,15 +9,14 @@ use client::{
     media::{self, Fetched},
 };
 use gpui_kit::{
-    App, BorderStyle, Bounds, ContentMask, Context, Corners, DispatchPhase, Font, FontWeight, Hitbox, MouseMoveEvent, MouseUpEvent,
-    PathBuilder, Pixels, RenderImage, Rgba, SharedString, TextAlign, TextRun, TransformationMatrix, Window, font, point, px, quad, radians,
-    rgb, size,
+    App, BorderStyle, Bounds, ContentMask, Context, Corners, DispatchPhase, Hitbox, Hsla, MouseMoveEvent, MouseUpEvent, PathBuilder,
+    Pixels, RenderImage, SharedString, TextAlign, TextRun, TransformationMatrix, Window, point, px, quad, radians, rgb, size,
 };
 use image::{DynamicImage, Frame, RgbaImage};
 use model::{Glyph, Map, Point, Tiles};
 
 use super::{
-    Stage, Walk,
+    PaintLook, Stage, Walk,
     camera::{Camera, Pixel, extent},
     pins::{self, GROUP_RADIUS},
     tiles::Key,
@@ -26,12 +25,11 @@ use crate::{
     Load,
     map::{
         board::plane,
-        markers::{GroupIcon, Look, Marker, PICTURE, SIZE, TIP, ink},
+        markers::{GroupIcon, Look, Marker, MarkerPalette, PICTURE, SIZE, TIP, ink},
     },
     ui::{
         art::{self, Router},
         assets::Icon,
-        theme::*,
     },
 };
 
@@ -50,25 +48,32 @@ const LABEL_SIZES: (f32, f32) = (11., 18.);
 const TILE_SIDE: u32 = 4096;
 
 /// What a frame paints from the board, copied out of it: painting text needs the app, not a borrow of the board.
-struct Shot {
+struct Shot<'a> {
     map: Rc<Map>,
     saved: Rc<Saved>,
     selected: Option<usize>,
     mark: Option<usize>,
-    accent: u32,
+    look: &'a PaintLook,
 }
 
 impl Stage {
     /// `hitbox` is the map's own: cards, menus and the lightbox over it occlude it.
-    pub(super) fn paint(&mut self, bounds: Bounds<Pixels>, hitbox: Hitbox, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        hitbox: Hitbox,
+        paint_look: &PaintLook,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (player, shot) = {
             let board = self.board.read(cx);
             let Load::Ready(map) = &board.map else { return };
             let player =
                 board.player.zip(map.frame.as_ref()).map(|(position, frame)| Walk { at: frame.to_map(position), bearing: board.bearing });
-            (player, Shot { map: map.clone(), saved: board.saved.clone(), selected: board.selected, mark: board.mark, accent: accent(cx) })
+            (player, Shot { map: map.clone(), saved: board.saved.clone(), selected: board.selected, mark: board.mark, look: paint_look })
         };
-        let (map, saved, selected, accent) = (shot.map.clone(), &shot.saved, shot.selected, shot.accent);
+        let (map, saved, selected) = (shot.map.clone(), &shot.saved, shot.selected);
         let (set, pyramid) = saved.tile_set_of(&map);
         let pyramid = &pyramid.tiles;
         // Another tile set: its own tiles and levels.
@@ -145,10 +150,10 @@ impl Stage {
                     self.corners.clear();
                     self.corners.extend(ring.iter().map(|at| place(camera.to_view(*at, area))));
                     if hovered && let Some(fill) = path(&self.corners, PathBuilder::fill()) {
-                        window.paint_path(fill, alpha(region.color, REGION_FILL));
+                        window.paint_path(fill, Hsla { a: REGION_FILL, ..rgb(region.color).into() });
                     }
                     if let Some(outline) = path(&self.corners, PathBuilder::stroke(px(region.thickness))) {
-                        window.paint_path(outline, alpha(region.color, if hovered { 1. } else { REGION_LINE }));
+                        window.paint_path(outline, Hsla { a: if hovered { 1. } else { REGION_LINE }, ..rgb(region.color).into() });
                     }
                 }
             }
@@ -163,10 +168,18 @@ impl Stage {
                 if marker.count > 1 {
                     let color = map.categories[map.pins[marker.pin].group.0].color;
                     let (center, side) = (place((x, y)), GROUP_RADIUS as f32 * 2.);
-                    let ring = alpha(ink(color), RING.1);
+                    let mark_ink: Hsla = rgb(ink(color, paint_look.palette)).into();
+                    let ring = Hsla { a: RING.1, ..mark_ink };
                     window.paint_quad(quad(disc(center, side), px(side / 2.), rgb(color), px(RING.0), ring, BorderStyle::default()));
                     let count = self.shown.counts.entry(marker.count).or_insert_with(|| marker.count.to_string().into()).clone();
-                    text(count, TYPE_CAPTION, ink(color), false, center, window, cx);
+                    text(
+                        count,
+                        center,
+                        LabelStyle { height: paint_look.count_size, color: mark_ink, shadow: false },
+                        paint_look,
+                        window,
+                        cx,
+                    );
                 } else if self.look(marker.pin, selected) == Look::Plain {
                     self.paint_marker(&shot, marker.pin, (x, y), window, cx);
                 }
@@ -186,13 +199,20 @@ impl Stage {
             for index in mark_order(saved, shot.mark) {
                 let look = self.mark_look(index, shot.mark);
                 let marker = Marker { group: None, fill: saved.marks[index].color, look, found: false, level: None, picture: false };
-                self.paint_look(marker, None, camera.to_view(plane(saved.marks[index].at), area), window, cx);
+                self.paint_look(marker, None, camera.to_view(plane(saved.marks[index].at), area), paint_look.palette, window, cx);
             }
 
             // Over the pins, as place names are on a map.
             for (label, line) in map.labels.iter().zip(&self.shown.labels).filter(|(label, _)| saved.labels && shows(label.zoom)) {
                 let at = place(camera.to_view(label.at, area));
-                text(line.clone(), label.size.clamp(LABEL_SIZES.0, LABEL_SIZES.1), label.color, true, at, window, cx);
+                text(
+                    line.clone(),
+                    at,
+                    LabelStyle { height: px(label.size.clamp(LABEL_SIZES.0, LABEL_SIZES.1)), color: rgb(label.color).into(), shadow: true },
+                    paint_look,
+                    window,
+                    cx,
+                );
             }
 
             if let Some(Walk { at, bearing }) = self.player {
@@ -203,11 +223,17 @@ impl Stage {
                         .translate(center.scale(scale))
                         .rotate(radians(angle as f32))
                         .translate(center.scale(-scale));
-                    let color = alpha(accent, if fresh { 1. } else { STALE }).into();
+                    let color = Hsla { a: if fresh { 1. } else { STALE }, ..paint_look.accent };
                     let _ = window.paint_svg(disc(center, CONE), Icon::Heading.path().into(), None, turn, color, cx);
                 }
-                let color = rgb(accent).into();
-                let _ = window.paint_svg(disc(center, PLAYER), Icon::Player.path().into(), None, TransformationMatrix::unit(), color, cx);
+                let _ = window.paint_svg(
+                    disc(center, PLAYER),
+                    Icon::Player.path().into(),
+                    None,
+                    TransformationMatrix::unit(),
+                    paint_look.accent,
+                    cx,
+                );
             }
         });
     }
@@ -237,12 +263,12 @@ impl Stage {
         };
         let (look, found) = (self.look(index, shot.selected), shot.saved.found.contains(&pin.id));
         let marker = Marker { group: Some(pin.group), fill: category.color, look, found, level: pin.level, picture: picture.is_some() };
-        self.paint_look(marker, glyph, tip, window, cx);
+        self.paint_look(marker, glyph, tip, shot.look.palette, window, cx);
         let Some(picture) = picture else { return };
         let (left, top, side) = PICTURE;
         let (scale, device) = (look.scale(), window.scale_factor());
         // Selected, the head turns bright: the picture takes the mark's ink, as a glyph does.
-        let tint = (look == Look::Selected).then(|| marker.ink());
+        let tint = (look == Look::Selected).then(|| marker.ink(shot.look.palette));
         let image = self.images.picture(pin.group, picture, (side * scale * f64::from(device)).round() as u32, tint);
         let corner = (tip.0 - (TIP.0 - left) * scale, tip.1 - (TIP.1 - top) * scale);
         // Gray as the faded shape under it, once found.
@@ -250,9 +276,9 @@ impl Stage {
     }
 
     /// A marker at its look's size with its tip on `tip`.
-    fn paint_look(&mut self, marker: Marker, glyph: Option<&Glyph>, tip: Pixel, window: &mut Window, cx: &App) {
+    fn paint_look(&mut self, marker: Marker, glyph: Option<&Glyph>, tip: Pixel, palette: MarkerPalette, window: &mut Window, cx: &App) {
         let scale = marker.look.scale();
-        let Some(image) = self.images.marker(marker, glyph, window.scale_factor(), cx) else { return };
+        let Some(image) = self.images.marker(marker, glyph, window.scale_factor(), palette, cx) else { return };
         self.paint_snapped(image, (tip.0 - TIP.0 * scale, tip.1 - TIP.1 * scale), false, window);
     }
 
@@ -392,23 +418,27 @@ fn path(corners: &[gpui_kit::Point<Pixels>], mut builder: PathBuilder) -> Option
     builder.build().ok()
 }
 
+struct LabelStyle {
+    height: Pixels,
+    color: Hsla,
+    shadow: bool,
+}
+
 /// One line centered on `at`, unless it is off the view; a shadow keeps it readable on any tile.
-fn text(text: SharedString, height: f32, color: u32, shadow: bool, at: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let line_height = px(height * 1.3);
+fn text(text: SharedString, at: gpui_kit::Point<Pixels>, style: LabelStyle, look: &PaintLook, window: &mut Window, cx: &mut App) {
+    let line_height = style.height * 1.3;
     // GPUI keeps shapes between frames, and a shape does not hold its color: the shadow's costs a lookup.
-    let family = ui_font(cx);
-    let shape = |color: Rgba, window: &mut Window| {
-        let font = Font { weight: FontWeight::BOLD, ..font(family) };
-        let run = TextRun { len: text.len(), font, color: color.into(), background_color: None, underline: None, strikethrough: None };
-        window.text_system().shape_line(text.clone(), px(height), &[run], None)
+    let shape = |color: Hsla, window: &mut Window| {
+        let run = TextRun { len: text.len(), font: look.font.clone(), color, background_color: None, underline: None, strikethrough: None };
+        window.text_system().shape_line(text.clone(), style.height, &[run], None)
     };
-    let line = shape(rgb(color), window);
+    let line = shape(style.color, window);
     let origin = point(at.x - line.width / 2., at.y - line_height / 2.);
     if !window.content_mask().bounds.intersects(&Bounds::new(origin, size(line.width + px(1.), line_height + px(1.)))) {
         return;
     }
-    if shadow {
-        let _ = shape(alpha(BG, 0.9), window).paint(origin + point(px(1.), px(1.)), line_height, TextAlign::Left, None, window, cx);
+    if style.shadow {
+        let _ = shape(look.shadow, window).paint(origin + point(px(1.), px(1.)), line_height, TextAlign::Left, None, window, cx);
     }
     let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
 }

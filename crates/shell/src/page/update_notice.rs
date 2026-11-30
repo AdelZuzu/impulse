@@ -1,22 +1,24 @@
 //! The update dialog: the notes of an offer, of the build just installed, or the whole changelog. Like the
-//! sign-in notice it waits for the notices that come first and takes the focus as it appears.
+//! sign-in notice it waits for the notices that come first and opens as they are gone.
 
 use gpui_kit::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, IntoElement, Render, SharedString, Stateful, Window,
-    component::{h_flex, scroll::ScrollableElement, text::TextView, v_flex},
+    App, Context, Div, Entity, EventEmitter, IntoElement, Render, SharedString, Stateful, Window,
+    component::{h_flex, scroll::ScrollableElement, v_flex},
     prelude::*,
-    px, rgb,
+    px,
 };
 use i18n::Arg;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{DialogHandle, Press, Size, Variant, button, dialog, markdown, text},
+};
 
 use super::{disclaimer::Disclaimer, signed_out::SignedOut};
 use crate::{
     ui::{
-        dialog::dialog,
+        dialog::{card, show},
         key,
         text::{t, tf},
-        theme::*,
-        widgets::{button, mono},
     },
     update::{Mode, Present, Status, Updates},
 };
@@ -30,8 +32,11 @@ pub struct UpdateNotice {
     signed_out: Entity<SignedOut>,
     /// What shows, or waits behind a notice that comes first.
     mode: Option<Mode>,
-    shown: bool,
-    focus: FocusHandle,
+    /// What the card draws: it keeps its mode through its exit, when `mode` has moved on.
+    drawn: Mode,
+    /// How many dialogs were opened: a close tells which one it ends.
+    opened: u32,
+    dialog: Option<DialogHandle>,
 }
 
 impl EventEmitter<Opened> for UpdateNotice {}
@@ -44,12 +49,12 @@ impl UpdateNotice {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.subscribe_in(&updates, window, |notice, _, Present(mode), window, cx| notice.show(*mode, window, cx)).detach();
+        cx.subscribe_in(&updates, window, |notice, _, Present(mode), window, cx| notice.offer(*mode, window, cx)).detach();
         cx.observe_in(&updates, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
         // The notices before it: this one shows when they are gone.
         cx.observe_in(&disclaimer, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
         cx.observe_in(&signed_out, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
-        let mut notice = Self { updates, disclaimer, signed_out, mode: None, shown: false, focus: cx.focus_handle() };
+        let mut notice = Self { updates, disclaimer, signed_out, mode: None, drawn: Mode::Changelog, opened: 0, dialog: None };
         notice.sync(window, cx);
         notice
     }
@@ -68,53 +73,82 @@ impl UpdateNotice {
             && !self.blocked(cx)
             && let Some(mode) = self.updates.read(cx).due()
         {
-            return self.show(mode, window, cx);
+            return self.offer(mode, window, cx);
         }
-        self.take_focus(window, cx);
+        self.follow(window, cx);
     }
 
-    fn show(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        self.mode = Some(mode);
+    fn offer(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        (self.mode, self.drawn) = (Some(mode), mode);
         self.updates.update(cx, |updates, _| updates.acknowledge(mode));
-        self.take_focus(window, cx);
+        self.follow(window, cx);
     }
 
-    /// Escape closes the box only while the focus is in it.
-    fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.is_open(cx);
-        if open && !self.shown {
-            self.focus.focus(window, cx);
-            cx.emit(Opened);
+    /// The dialog is up while the notice is open.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        match (self.is_open(cx), has) {
+            (true, false) => {
+                self.opened += 1;
+                let (view, closed, number) = (cx.entity(), cx.weak_entity(), self.opened);
+                let notes = dialog(self.title(cx), move |handle, _, cx| {
+                    let title = view.read(cx).title(cx);
+                    card(title, 640., Some(handle), view.clone(), cx)
+                })
+                .on_close(move |window, cx| {
+                    closed.update(cx, |view, cx| view.ended(number, window, cx)).ok();
+                });
+                self.dialog = show(notes, window, cx);
+                cx.emit(Opened);
+            }
+            (false, true) => {
+                if let Some(handle) = &self.dialog {
+                    handle.close(window, cx);
+                }
+            }
+            _ => {}
         }
-        self.shown = open;
         cx.notify();
     }
 
-    /// What was due behind it comes next.
+    /// A close from a button: what was due behind it comes next.
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = None;
-        self.shown = false;
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
+        }
         self.sync(window, cx);
+    }
+
+    /// Dialog `number` closed. By Escape or the ×, while it was due, that is a close as a button's.
+    fn ended(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if number == self.opened && self.is_open(cx) {
+            self.mode = None;
+            self.sync(window, cx);
+        }
+    }
+
+    fn title(&self, cx: &App) -> SharedString {
+        match self.drawn {
+            Mode::Available => t(cx, key::UPDATE_TITLE_AVAILABLE),
+            Mode::New => tf(cx, key::UPDATE_TITLE_NEW, &[("version", Arg::Str(&self.updates.read(cx).version().to_string()))]),
+            Mode::Changelog => t(cx, key::UPDATE_CHANGELOG),
+        }
     }
 }
 
 impl Render for UpdateNotice {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mode = self.mode.unwrap_or(Mode::Changelog);
+        let tk = tokens(cx);
+        let mode = self.drawn;
         let updates = self.updates.read(cx);
         let (status, notes, current) = (updates.status(), updates.notes(mode), updates.version().to_string());
-        let accent = rgb(accent(cx));
-        let title: SharedString = match mode {
-            Mode::Available => t(cx, key::UPDATE_TITLE_AVAILABLE),
-            Mode::New => tf(cx, key::UPDATE_TITLE_NEW, &[("version", Arg::Str(&current))]),
-            Mode::Changelog => t(cx, key::UPDATE_CHANGELOG),
-        };
         let route = updates.latest().filter(|_| mode == Mode::Available).map(|latest| {
             tf(cx, key::UPDATE_FROM_TO, &[("current", Arg::Str(&current)), ("latest", Arg::Str(&latest.version.to_string()))])
         });
         let notes = match notes.is_empty() {
-            true => mono(t(cx, key::UPDATE_NO_NOTES), TYPE_LABEL).text_color(rgb(FAINT)).into_any_element(),
-            false => TextView::markdown(("update-notes", mode as usize), notes)
+            true => text(Text::Meta, t(cx, key::UPDATE_NO_NOTES), cx).text_color(tk.color.text_4).into_any_element(),
+            false => markdown(("update-notes", mode as usize), notes, cx)
                 .on_link_click(|url, _, _, cx| {
                     // A feed's notes may hold links into other apps: not followed from here.
                     if url.starts_with("https://") || url.starts_with("http://") {
@@ -124,51 +158,55 @@ impl Render for UpdateNotice {
                 .into_any_element(),
         };
         let busy = matches!(status, Status::Ready(_)) && !updates.can_restart(cx);
-        let body = v_flex()
+        v_flex()
             .flex_1()
             .min_h_0()
-            .when_some(route, |body, route| body.child(mono(route, TYPE_LABEL).text_color(accent).px(px(20.)).pt(px(14.))))
+            .when_some(route, |body, route| {
+                body.child(text(Text::Meta, route, cx).text_color(tk.color.accent.ink).px(tk.u(5.)).pt(tk.u(3.5)))
+            })
             .child(
                 v_flex()
                     .id("update-notes")
                     .flex_1()
                     .min_h_0()
                     .max_h(px(420.))
-                    .px(px(20.))
-                    .py(px(14.))
-                    .text_size(px(TYPE_BODY))
-                    .text_color(rgb(TEXT_2))
+                    .px(tk.u(5.))
+                    .py(tk.u(3.5))
                     .overflow_y_scrollbar()
                     .child(notes),
             )
-            .when(busy, |body| body.child(mono(t(cx, key::UPDATE_BUSY), TYPE_LABEL).text_color(rgb(WARN)).px(px(20.)).pb(px(10.))))
-            .child(h_flex().justify_end().gap(px(10.)).p(px(20.)).pt(px(6.)).children(self.buttons(mode, &status, cx)));
-        dialog("update", title, 640., &self.focus, Self::close, body, cx)
+            .when(busy, |body| {
+                body.child(text(Text::Meta, t(cx, key::UPDATE_BUSY), cx).text_color(tk.color.warning.ink).px(tk.u(5.)).pb(tk.u(2.5)))
+            })
+            .child(h_flex().justify_end().gap(tk.u(2.5)).p(tk.u(5.)).pt(tk.u(1.5)).children(self.buttons(mode, &status, cx)))
     }
 }
 
 impl UpdateNotice {
     /// The later or close button, and while an offer is on the way or fetched, its progress or the restart.
     fn buttons(&self, mode: Mode, status: &Status, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let close =
-            |label| button(&t(cx, label)).id("update-close").on_click(cx.listener(|notice, _, window, cx| notice.close(window, cx)));
+        let close = |label| {
+            button("update-close", t(cx, label), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(cx.listener(|notice, _, window, cx| notice.close(window, cx)))
+        };
         if mode != Mode::Available {
             return vec![close(key::UPDATE_CLOSE)];
         }
-        let accent = rgb(accent(cx));
-        let skip = button(&t(cx, key::UPDATE_SKIP)).id("update-skip").on_click(cx.listener(|notice, _, window, cx| {
-            notice.updates.update(cx, |updates, cx| updates.skip(cx));
-            notice.close(window, cx);
-        }));
+        let skip = button("update-skip", t(cx, key::UPDATE_SKIP), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(
+            |notice, _, window, cx| {
+                notice.updates.update(cx, |updates, cx| updates.skip(cx));
+                notice.close(window, cx);
+            },
+        ));
         let mut buttons = vec![skip, close(key::UPDATE_LATER)];
         match status {
-            Status::Downloading(_) => buttons.push(button(&t(cx, key::UPDATE_CHIP_DOWNLOADING)).id("update-wait").opacity(0.5)),
+            Status::Downloading(_) => buttons.push(
+                button("update-wait", t(cx, key::UPDATE_CHIP_DOWNLOADING), Variant::Outline, Role::Neutral, Size::Md, cx)
+                    .on_press_unless(true, |_, _, _| {}),
+            ),
             Status::Ready(_) if self.updates.read(cx).can_restart(cx) => buttons.push(
-                button(&t(cx, key::UPDATE_RESTART))
-                    .id("update-restart")
-                    .border_color(accent)
-                    .text_color(accent)
-                    .on_click(cx.listener(|notice, _, _, cx| notice.updates.update(cx, |updates, cx| updates.restart(cx)))),
+                button("update-restart", t(cx, key::UPDATE_RESTART), Variant::Solid, Role::Accent, Size::Md, cx)
+                    .on_press(cx.listener(|notice, _, _, cx| notice.updates.update(cx, |updates, cx| updates.restart(cx)))),
             ),
             _ => {}
         }

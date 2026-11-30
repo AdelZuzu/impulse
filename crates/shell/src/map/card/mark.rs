@@ -2,30 +2,31 @@
 
 use client::map::state::{Mark, PALETTE};
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, FontWeight, Subscription, Window,
+    AnyElement, Context, Entity, EventEmitter, Subscription, Window,
     component::{
         h_flex,
-        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        input::{InputEvent, InputState, TextareaState},
     },
     div,
     prelude::*,
     px, rgb,
 };
 use model::Map;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, button, icon, icon_button, swatch, text, text_field, textarea},
+};
 
 use super::Card;
 use crate::{
     map::board::{Board, plane},
     ui::{
         assets::Icon,
+        input::{input, relabel},
         key,
         text::t,
-        theme::*,
-        widgets::{button, icon_button, input, mono, relabel},
     },
 };
-
-const SWATCH: f32 = 18.;
 
 /// The open mark's name and note fields; edits go straight into the mark.
 pub(super) fn inputs(window: &mut Window, cx: &mut Context<Card>) -> (Entity<InputState>, Entity<TextareaState>, Subscription) {
@@ -71,48 +72,41 @@ impl Card {
         let index = board.mark?;
         let mark = board.saved.marks.get(index)?;
         let (at, color) = (mark.at, mark.color);
-        let field = || div().px(px(8.)).py(px(4.)).border_1().border_color(line(0.14)).bg(rgb(SUNKEN)).text_size(px(TYPE_BODY));
-        let swatches = PALETTE.iter().enumerate().map(|(slot, &swatch)| {
-            div()
-                .id(("mark-color", slot))
-                .size(px(SWATCH))
-                .cursor_pointer()
-                .bg(rgb(swatch))
-                .border_2()
-                .border_color(if swatch == color { rgb(TEXT_BRIGHT) } else { rgb(PANEL) })
-                .on_click(cx.listener(move |card, _, _, cx| {
-                    card.board.update(cx, |board, cx| {
-                        board.edit_mark(|mark| mark.color = swatch, cx);
-                        board.save();
-                    })
-                }))
+        let tk = tokens(cx);
+        let swatches = PALETTE.iter().enumerate().map(|(slot, &hex)| {
+            swatch(("mark-color", slot), format!("#{hex:06X}"), rgb(hex), hex == color, cx).on_press(cx.listener(move |card, _, _, cx| {
+                card.board.update(cx, |board, cx| {
+                    board.edit_mark(|mark| mark.color = hex, cx);
+                    board.save();
+                })
+            }))
         });
         let teleport = board.can_teleport_to_plane(map).then(|| {
-            button(&t(cx, key::MAP_TELEPORT))
-                .id("mark-teleport")
+            button("mark-teleport", t(cx, key::MAP_TELEPORT), Variant::Outline, Role::Neutral, Size::Sm, cx)
                 .flex_1()
-                .on_click(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_plane(plane(at), cx))))
+                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_plane(plane(at), cx))))
         });
-        let delete = button(&t(cx, key::MAP_DELETE))
-            .id("mark-delete")
+        let delete = button("mark-delete", t(cx, key::MAP_DELETE), Variant::Outline, Role::Danger, Size::Sm, cx)
             .flex_1()
-            .on_click(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(index, cx))));
-        let close = icon_button("mark-close", Icon::Close, 28., 11.).on_click(cx.listener(|card, _, _, cx| {
-            card.board.update(cx, |board, cx| board.deselect(cx));
-        }));
+            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(index, cx))));
+        let close = icon_button("mark-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx).on_press(
+            cx.listener(|card, _, _, cx| {
+                card.board.update(cx, |board, cx| board.deselect(cx));
+            }),
+        );
         let head = h_flex()
-            .gap(px(10.))
+            .gap(tk.u(2.5))
             .child(div().size(px(14.)).flex_none().bg(rgb(color)))
-            .child(mono(t(cx, key::MAP_MY_PIN), TYPE_CAPTION).flex_1().text_color(rgb(DIM)))
+            .child(text(Text::Meta, t(cx, key::MAP_MY_PIN), cx).flex_1().text_color(tk.color.text_3))
             .child(close);
         let card = self
-            .panel("mark-card")
-            .p(px(14.))
+            .panel("mark-card", cx)
+            .p(tk.u(3.5))
             .child(head)
-            .child(field().font_weight(FontWeight::BOLD).child(Input::new(&self.mark_name).appearance(false).px_0()))
-            .child(field().child(Textarea::new(&self.mark_note).appearance(false)))
-            .child(h_flex().gap(px(8.)).children(swatches))
-            .child(h_flex().gap(px(8.)).children(teleport).child(delete));
+            .child(text_field(&self.mark_name, t(cx, key::MAP_NAME_FIELD)))
+            .child(textarea(&self.mark_note, t(cx, key::MAP_NOTE_FIELD), cx))
+            .child(h_flex().gap(tk.u(2.)).children(swatches))
+            .child(h_flex().gap(tk.u(2.)).children(teleport).child(delete));
         Some(card.into_any_element())
     }
 }

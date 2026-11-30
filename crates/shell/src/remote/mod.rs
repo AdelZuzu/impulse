@@ -15,7 +15,7 @@ use client::{
     storage::{Paths, Stored},
 };
 use futures::{FutureExt, StreamExt, future::BoxFuture};
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Task};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Task, component::Theme};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::{
@@ -97,6 +97,8 @@ impl Remote {
             remote.touch(dirty, cx);
         })
         .detach();
+        // An `auto` accent follows the stage's media once it loads, with no settings change.
+        cx.observe_global::<Theme>(|remote, cx| remote.touch(Dirty::HELLO, cx)).detach();
         // Not `observe`: the run clock notifies every second.
         cx.subscribe(&runs, |remote, _, event: &RunEvent, cx| {
             if !matches!(event, RunEvent::Pressed(_)) {

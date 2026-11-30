@@ -1,0 +1,655 @@
+## Shared
+
+off = Off
+on = On
+# A number's marks: between thousands, before decimals.
+number-group = .
+number-decimal = ,
+
+## Tray: Windows menu words
+
+tray-open = Abrir Impulse
+tray-stop = Parar o trainer
+tray-overlay = Overlay
+tray-quit = Sair
+
+## Failures: a kind's words fit after "It could not be loaded:"
+
+failure-offline = sem conexão
+failure-signed-out = sem login
+failure-not-found = não encontrado
+failure-unsupported = ainda sem suporte
+failure-setup-needed = falta configurar o app (Configurações > App)
+failure-game-not-found = jogo não encontrado
+failure-launch-failed = o launcher não conseguiu iniciar o jogo: o log tem os detalhes
+failure-not-started = o jogo não iniciou a tempo: verifique o launcher dele e tente de novo
+failure-not-running = o jogo não foi iniciado a tempo: inicie o jogo e tente de novo
+failure-game-exited = o jogo fechou antes de o trainer entrar
+failure-refused = recusado
+failure-elevation = o jogo está rodando como administrador: aceite o aviso para conectar
+failure-protected = a proteção do jogo bloqueia trainers
+failure-needs-64 = o trainer precisa da versão de 64 bits do jogo: inicie essa
+failure-needs-32 = o trainer precisa da versão de 32 bits do jogo: inicie essa
+failure-load-failed = não foi possível carregar o trainer no jogo: o log tem os detalhes
+failure-trainer-failed = o trainer não iniciou no jogo: o log tem os detalhes
+failure-restart = o jogo já está em execução: feche-o e depois inicie-o por aqui
+failure-internal = algo deu errado: o log tem os detalhes
+failure-place = { $why } (Configurações > App)
+
+## Page
+
+catalog-failed-tag = [ Sem catálogo ]
+catalog-failed = Catálogo de jogos indisponível
+catalog-failed-body = Não deu para baixar o catálogo: { $why }. O Impulse tenta de novo na próxima vez que iniciar.
+library-filter = filtrar
+picker-filter = nome do jogo
+page-search = { $count ->
+    [0] buscar { $trainers } trainers
+    [one] buscar { $trainers } trainer
+   *[other] buscar { $trainers } trainers
+}
+page-search-none = buscar trainers
+page-search-key = Ctrl K
+page-add-game = Adicionar jogo
+page-get-on = Obter em { $store }
+page-add-manually = Adicionar jogo manualmente...
+page-signed-out = Sem login
+page-elevated = Executando como administrador: jogos executados como administrador conectam sem pedir permissão
+page-overlay = Overlay
+page-star = Favoritar
+page-folder = Abrir a pasta do jogo
+page-launcher = Abrir em { $launcher }
+page-source = Origem do jogo
+page-custom = Manual
+page-live = Ativo
+page-active = { $active ->
+    [0] { $active }/{ $total } ativos
+    [one] { $active }/{ $total } ativo
+   *[other] { $active }/{ $total } ativos
+}
+page-idle = Off
+page-log = Log
+page-binding = Tecle · Esc cancela · Bksp padrão
+page-binding-unbind = Tecle · Esc cancela · Bksp padrão · Del remove
+page-hotkeys-on = Atalhos on
+page-hotkeys-off = Atalhos off
+disclaimer-title = Antes de começar
+disclaimer-body = O Impulse é um cliente não oficial que usa a instalação local de { $sources } e a conta que já está conectada neste PC. Ele lê os arquivos dessa instalação e consulta o serviço em nome da sua conta para buscar jogos e trainers. O Impulse nunca pede a senha, e os dados da conta só saem do PC nessas consultas. O serviço não tem vínculo com o Impulse nem o recomenda. Usar trainers em jogos online pode render banimento. Use por sua conta e risco.
+disclaimer-accept = Concordo
+disclaimer-exit = Sair
+signed-out-title = Falha no login
+signed-out-body = O Impulse não conseguiu fazer login em { $sources }. Confira se o app está instalado, se a conta está conectada neste PC e se há conexão com a internet. Depois, tente de novo. Sem login, os trainers não carregam.
+signed-out-retry = Tentar de novo
+signed-out-why = Motivo: { $why }
+signed-out-trying = Entrando…
+signed-out-close = Fechar
+
+## Library
+
+library-favorites = Favoritos
+library-games = Jogos
+library-no-match = Sem resultados
+library-add = + Jogo
+library-live = Ativo
+library-scanning-tag = [ Buscando ]
+library-scanning = Buscando jogos instalados
+library-scanning-body = Conferindo o catálogo e as instalações dos launchers.
+library-empty-tag = [ Sem jogos ]
+library-empty = Nenhum jogo instalado detectado
+library-empty-body = O Impulse procura jogos que tenham trainer nas instalações da Steam, Epic, GOG, Ubisoft, Xbox, Rockstar e EA.
+library-source-exe = EXE  { $file }
+library-source-add = + .exe
+library-source-change = Trocar .exe
+library-source-remove = Remover .exe
+library-source-trainer = Trocar trainer...
+library-source-own-trainer = Trainer próprio
+
+## Picker
+
+picker-title = Adicionar jogo
+picker-owned = Encontramos mais de um jogo. Qual deles é o certo?
+picker-unowned = Sem resultados no catálogo. Busque pelo nome.
+picker-in-library = { $store }  Na biblioteca
+picker-prompt = Selecione o .exe do jogo
+picker-trainer-title = Escolher um trainer
+picker-trainer = Primeiro as outras lojas, depois por nome: um trainer de outra versão pode não servir
+picker-in-use = Em uso
+picker-find-title = Buscar um jogo
+picker-find = Todos os trainers por nome · ↑ ↓ para escolher, Enter para abrir
+
+## Cheats
+
+cheats-failed-tag = [ Sem dados ]
+cheats-failed = Lista de mods não baixada
+cheats-failed-body = Não foi possível baixar: { $why }. O Impulse tenta de novo ao abrir o jogo.
+cheats-filter = filtrar mods
+cheats-pinned = Fixados
+cheats-kept = Depois do primeiro download, a lista fica salva neste PC.
+cheats-notes = Leia antes de jogar
+cheats-no-trainer-tag = [ Sem trainer ]
+cheats-no-trainer = Ainda sem trainer para { $game }
+cheats-no-trainer-body = Este jogo ainda não tem trainer. Quando sair um, o Impulse avisa na biblioteca.
+cheats-other-store = Ainda não há um para esta loja, mas a versão de { $store } tem. As versões podem variar entre lojas, então pode não servir na sua.
+cheats-use-trainer = Usar o trainer de { $store }
+cheats-other-trainer = Outro trainer...
+cheats-not-installed = Não instalado · adicione o jogo para usar os mods
+cheats-loading-tag = [ Carregando ]
+cheats-loading = Carregando a lista de mods
+cheats-shown = { $count ->
+    [0] { $shown } mods
+    [one] { $shown } mod
+   *[other] { $shown } mods
+}
+cheats-no-match = Nenhum mod encontrado
+cheats-updated = Jogo atualizado
+cheats-updated-body = O trainer ainda não é compatível com esta versão do jogo. Alguns mods podem não funcionar até sair uma atualização do trainer.
+cheats-set = Usar
+cheats-set-done = OK
+cheats-execute = Ativar
+cheats-execute-done = Feito
+cheats-save = Salvar
+cheats-saved = { $count ->
+    [one] { $saved } salvo
+   *[other] { $saved } salvos
+}
+cheats-save-tip = Os mods ativos no fim da sessão são reativados na próxima.
+cheats-reset = Resetar
+cheats-no-collections = Sem coleções
+cheats-collect-tip = Salva os mods ativos em uma coleção.
+cheats-edit = Editar
+cheats-delete = Excluir
+cheats-name-field = nome
+cheats-cancel = Cancelar
+cheats-name = Nome
+cheats-icon = Ícone
+cheats-collection-mods = { $count ->
+    [0] { $mods } mods
+    [one] { $mods } mod
+   *[other] { $mods } mods
+}
+cheats-edit-collection = Editar coleção
+cheats-new-collection = Nova coleção
+
+## Hotkeys
+
+hotkeys-press-keys = Tecle
+hotkeys-off = Off
+hotkeys-in-game = No jogo
+hotkeys-global = Global
+hotkeys-enabled = Atalhos
+hotkeys-enabled-hint = ativa os atalhos do trainer durante a sessão
+hotkeys-works-in = Onde usar
+hotkeys-works-in-hint = no jogo: só quando o jogo está em primeiro plano
+hotkeys-bind-hint = Esc cancela · Bksp padrão · Del remove
+hotkeys-clash = { $keys } já é usado por { $name }
+hotkeys-clash-overlay = { $keys } é reservado para o overlay
+hotkeys-keep = Manter ambos
+hotkeys-rebind = Reatribuir
+hotkeys-shared-tip = outro mod também tem este atalho: os dois são ativados
+
+## Trainer
+
+trainer-none = Sem trainer
+trainer-mods = { $count ->
+    [0] { $count } mods
+    [one] { $count } mod
+   *[other] { $count } mods
+}
+trainer-from = Trainer de { $store }
+trainer-version = v{ $version }
+trainer-version-unknown = Versão desconhecida
+trainer-not-installed = Não instalado
+trainer-update-pending = Aguardando update
+trainer-sessions = { $count ->
+    [one] { $count } sessão
+   *[other] { $count } sessões
+}
+trainer-played-min = { $count } min de jogo
+trainer-played-hours = { $hours } h de jogo
+
+## Run
+
+run-no-cheats = a lista de mods ainda não carregou
+run-preparing = Preparando o trainer
+run-launching = Iniciando o jogo
+run-waiting = Aguardando o jogo
+run-attaching = Carregando o trainer
+run-stopping = Parando o trainer
+run-stop = Parar
+run-launch = Jogar + trainer
+run-enter = Enter
+run-session = Sessão
+run-last-session = Última sessão
+run-active = Ativos
+run-hotkeys = Atalhos
+run-idle = Trainer parado · inicie o jogo para usar os mods
+run-unconfirmed-title = Jogo atualizado
+run-unconfirmed-body = O trainer ainda não é compatível com esta versão do jogo. Alguns mods podem não funcionar até sair uma atualização do trainer. Jogar mesmo assim?
+run-unconfirmed-skip = Sempre jogar
+run-unconfirmed-cancel = Cancelar
+run-unconfirmed-play = Jogar mesmo assim
+run-unconfirmed-ask = Avisar quando o jogo atualizar
+run-unconfirmed-ask-hint = perguntar antes de jogar quando a versão do jogo for mais nova que a suportada pelo trainer
+
+## Map
+
+teleport-failed = Falha no teleporte: { $why }
+map-failed-tag = [ Sem mapa ]
+map-failed = Mapa indisponível
+map-failed-body = Não foi possível carregar: { $why }.
+map-title = Mapa
+map-none = Sem mapa interativo para este jogo
+map-link = Vincular mapa
+map-unlink = Desvincular mapa
+map-link-title = Vincular mapa
+map-link-caption = Qual destes mapas é do seu jogo?
+map-link-empty = Nenhum mapa encontrado com esse nome.
+map-refresh = Atualizar
+map-loading-tag = [ Carregando ]
+map-loading = Carregando o mapa
+map-loading-body = Os marcadores e as imagens do mapa ficam salvos neste PC depois do primeiro carregamento.
+map-search = buscar local, grupo ou palavra
+map-unfinished = O mapa ainda está em construção. Alguns marcadores podem mudar de lugar ou ainda não aparecer.
+map-found = Achado
+map-found-count = Achados
+map-mark-found = Já achei
+map-unfound = Pendentes
+map-show-all = Mostrar tudo
+map-hide-all = Ocultar tudo
+map-teleport = Teleportar
+map-filter-teleport = Teleporte
+map-teleport-here = Teleportar aqui
+map-confirm = Confirmar
+map-delete = Excluir
+map-add-pin = + Marcador
+map-my-pin = Meu marcador
+map-my-pins = Meus marcadores
+map-pin-name = Meu marcador { $number }
+map-name-field = nome deste marcador
+map-note-field = anotação
+map-no-pins = Clique com o botão direito no mapa para adicionar um.
+map-regions = Regiões
+map-layer-regions = Regiões
+map-places = { $count ->
+    [0] { $places } locais
+    [one] { $places } local
+   *[other] { $places } locais
+}
+map-no-matches = Nada encontrado. Tente o nome de um grupo ou um termo mais curto.
+map-nearby = Próximos
+map-copy = Copiar
+map-copied = Copiado
+map-hide-group = Ocultar { $group } no mapa
+map-video = Vídeo
+map-photo = Foto
+map-layer-labels = Nomes no mapa
+map-layer-clusters = Agrupar marcadores
+map-axis-x = X
+map-axis-y = Y
+map-axis-z = Z
+
+## Overlay
+
+overlay-dock-mods = Mods
+overlay-dock-map = Mapa
+overlay-dock-session = Sessão
+overlay-dock-minimap = Minimapa
+overlay-minimap-tag = [ Minimapa ]
+overlay-no-live-map = Sem rastreio
+overlay-no-live-map-hint = O minimapa só acompanha a posição do jogador se houver um mapa para o jogo e um trainer ativo que leia essa posição.
+overlay-mode = Modo
+overlay-mode-hint = no jogo, a sobreposição é desenhada dentro da imagem do jogo quando o jogo permite, e o jogo mantém o foco
+overlay-mode-over = Sobre o jogo
+overlay-mode-in-game = No jogo
+overlay-hotkey = Atalho
+overlay-hotkey-hint = combine uma tecla com Ctrl, Shift, Alt ou Win; use um atalho que não esteja em uso em outros apps ou mods; só funciona com o jogo em primeiro plano
+overlay-minimap-hotkey = Atalho do minimapa
+overlay-minimap-hotkey-hint = mostra ou oculta o minimapa; só funciona com o jogo em primeiro plano
+overlay-zoom-in-hotkey = Aproximar minimapa
+overlay-zoom-in-hotkey-hint = aproxima o minimapa; só funciona com o jogo em primeiro plano
+overlay-zoom-out-hotkey = Afastar minimapa
+overlay-zoom-out-hotkey-hint = afasta o minimapa; só funciona com o jogo em primeiro plano
+overlay-exclusive-title = Tela cheia exclusiva
+overlay-exclusive-body = Em tela cheia exclusiva, o overlay pode não aparecer e o jogo pode acabar minimizado. Para evitar isso, escolha Janela sem bordas nas configurações de vídeo do jogo.
+overlay-exclusive-chip = Tela cheia exclusiva: use janela sem bordas
+overlay-exclusive-skip = Não mostrar mais
+overlay-exclusive-ok = OK
+overlay-exclusive-ask-hint = perguntar quando o overlay abre sobre um jogo em tela cheia exclusiva
+
+## Settings
+
+settings = Configurações
+settings-appearance = Aparência
+settings-overlay = Overlay
+settings-hotkeys = Atalhos
+settings-app = App
+settings-resources = Recursos
+settings-plugins = Plugins
+settings-about = Sobre
+accent = Destaque
+accent-hint = cor usada só nos indicadores de atividade
+sidebar = Barra lateral
+sidebar-hint = o que aparece antes do nome do jogo
+sidebar-number = Número
+sidebar-thumbnail = Miniatura
+panels = Painéis
+panels-hint = posição do mapa e da sessão em relação aos mods
+panels-top = Acima
+panels-side = Ao lado
+language = Idioma
+language-hint = idioma da interface do Impulse
+language-system = Sistema
+close-to-tray = Ocultar ao fechar
+close-to-tray-hint = fechar a janela só oculta o Impulse; para sair, use o ícone perto do relógio
+hide-from-capture = Ocultar na captura
+hide-from-capture-hint = capturas de tela, gravações e transmissões não mostram a janela do Impulse
+hide-from-capture-inside = o overlay dentro do jogo faz parte da imagem do jogo: só a janela do Impulse fica oculta, não o que ele desenha dentro do jogo
+folder-path = caminho da pasta
+folder-select = Selecione a pasta
+settings-sounds = Sons
+sounds-toggle-on = Ligado
+sounds-toggle-on-hint = um som que fica mais agudo ao ativar um mod
+sounds-toggle-off = Desligado
+sounds-toggle-off-hint = um som que fica mais grave ao desativar um mod
+sounds-slider = Sliders
+sounds-slider-hint = um clique a cada passo, que se repete ao arrastar
+sounds-number = Números
+sounds-number-hint = um clique quando o valor muda
+sounds-button = Botões
+sounds-button-hint = um clique ao acionar um mod pelo botão
+sounds-selection = Opções
+sounds-selection-hint = um som ao trocar de opção
+sounds-listen = Ouvir
+sounds-choose = Usar outro som (.wav)
+sounds-reset = Voltar ao som padrão
+sounds-refused = o arquivo não é WAV ou passa de 1 MB
+sounds-prompt = Selecione um arquivo WAV
+
+## Remote
+
+remote = Painel remoto
+remote-open = Painel remoto: controlar o Impulse pelo celular
+remote-switch = Acesso pelo celular
+remote-hint = permite controlar o Impulse pelo celular na mesma rede
+remote-address = Endereço
+remote-address-hint = escaneie o QR Code com a câmera do celular; vale para um pareamento e muda a cada cinco minutos
+remote-failed = nenhum endereço de rede disponível para o painel
+remote-devices = Dispositivos
+remote-devices-hint = celulares e navegadores pareados; remover o acesso desconecta o dispositivo na hora
+remote-no-devices = nenhum dispositivo pareado
+remote-device = dispositivo { $number }
+remote-unknown-device = Navegador
+remote-revoke = Remover
+remote-trust = A conexão usa HTTP sem criptografia. Quem está na mesma rede pode ver o tráfego. Use só em redes confiáveis.
+remote-tips = Se o celular não conectar
+remote-tip-network = Conecte o celular à mesma rede do PC, sem usar dados móveis, Wi-Fi de convidados ou VPN.
+remote-tip-firewall = O Firewall do Windows pode bloquear o Impulse sem avisar, principalmente em redes públicas. Mude o perfil para uma rede privada ou libere o Impulse em Segurança do Windows > Firewall e proteção de rede > Permitir um aplicativo pelo firewall.
+remote-tip-isolation = Alguns roteadores impedem que os dispositivos do Wi-Fi se comuniquem. Desative o isolamento de AP ou de cliente no roteador, ou tente outra rede.
+remote-note-changed = A lista mudou. Tente de novo.
+remote-note-not-live = Inicie o jogo primeiro.
+remote-note-busy = Já tem uma sessão em andamento ou a lista de mods ainda não carregou.
+remote-note-nothing-on = Ative alguns mods primeiro.
+remote-note-name = Dê um nome à coleção primeiro.
+
+## Plugins
+
+plugins-install = Instalar
+plugins-install-hint = selecione uma pasta ou um .zip com um manifest.json e confirme as permissões
+plugins-folder = Pasta
+plugins-zip = ZIP
+plugins-pick-folder = Selecione a pasta do plugin
+plugins-pick-zip = Selecione o .zip do plugin
+plugins-none = nenhum plugin instalado
+plugins-approve-title = Instalar { $name } { $version }?
+plugins-replaces = substitui a versão { $version }
+plugins-hosts = Acessa
+plugins-links = Abre links em
+plugins-no-hosts = nenhum
+plugins-new = Novo
+plugins-sandbox = O plugin roda isolado e só pode acessar os endereços da lista. Instale apenas plugins confiáveis.
+plugins-approve = Aprovar
+plugins-cancel = Cancelar
+plugins-version = versão { $version } · { $size } em disco
+plugins-remove = Remover
+plugins-value = valor
+
+## Resources
+
+media-pictures = Imagens
+media-pictures-hint = artes dos jogos e imagens dos marcadores
+media-tiles = Imagens do mapa
+media-tiles-hint = imagens de fundo dos mapas já abertos
+media-videos = Vídeos
+media-videos-hint = vídeos dos marcadores
+resources-reading = Calculando uso...
+resources-in-use = Em uso
+resources-in-use-hint = tudo o que o Impulse guarda neste PC
+resources-clear = Limpar
+resources-on-restart = Ao reiniciar
+resources-clears-on-restart = Limpeza ao reiniciar
+resources-clear-caches = Limpar todos os caches
+resources-clear-caches-hint = mantém os dados listados abaixo
+resources-clear-all = Limpar tudo
+resources-limit = Limite de mídia
+resources-limit-hint = ao passar do limite, o Impulse apaga as mídias que estão há mais tempo sem uso
+resources-limit-500m = 500 MB
+resources-limit-1g = 1 GB
+resources-limit-2g = 2 GB
+resources-limit-5g = 5 GB
+resources-limit-none = Nenhum
+resources-kept = Preservados
+resources-progress = Progresso nos mapas
+resources-progress-hint = marcadores já encontrados e marcadores pessoais
+resources-hotkeys = Atalhos
+resources-hotkeys-hint = combinações de teclas configuradas
+resources-logs = Logs
+resources-logs-hint = até dois arquivos, disponíveis na tela de log
+resources-bytes = { $size } B
+resources-kilobytes = { $size } KB
+resources-megabytes = { $size } MB
+resources-gigabytes = { $size } GB
+
+## Log
+
+log-title = Log
+log-error = Erro
+log-warn = Aviso
+log-info = Info
+log-debug = Debug
+log-filter = filtrar log
+log-follow = Seguir
+log-copy-all = Copiar tudo
+log-copy = Copiar { $count }
+log-copied = Copiado
+log-clear = Limpar
+log-folder = Pasta
+log-detail-empty = Clique em uma linha para ler e selecionar o log completo
+
+## About
+
+about-version = Versão { $version }
+about-tagline = Gratuito e de código aberto
+about-intro = O Impulse é feito por uma pessoa só, no tempo livre. É gratuito e de código aberto. Uma estrela, um relato de bug ou um café ajudam a manter o projeto vivo.
+about-github = GitHub
+about-github-hint = leia o código, acompanhe as versões e deixe uma estrela para mais gente encontrar
+about-star = Estrela
+about-discord = Discord
+about-discord-hint = tire dúvidas, peça um jogo ou um recurso e converse com outros usuários
+about-join = Entrar
+about-bug = Achou um bug?
+about-bug-hint = abra uma issue com o que aconteceu e o que você esperava; o Log da barra de status ajuda
+about-report = Reportar
+about-support = Apoiar o Impulse
+about-support-hint = gratuito e de código aberto; um café paga o tempo de cada atualização
+about-coffee = Pagar um café
+about-contact = Contato
+about-contact-hint = para qualquer outro assunto ou algo privado: { $address }
+about-email = E-mail
+alpha = Alpha
+plugins-alpha-hint = os plugins são experimentais; o formato pode mudar e um plugin pode parar de funcionar após uma atualização
+remote-copy = copiar o endereço
+
+## Updates
+
+update-title = Atualizações
+update-state-idle = versão { $version }
+update-state-current = você está na versão mais recente, { $version }
+update-state-skipped = a versão { $version } foi ignorada: Verificar a oferece de novo
+update-state-checking = procurando atualizações...
+update-state-available = a versão { $version } está disponível
+update-state-downloading = baixando a { $version }...
+update-state-ready = a { $version } está pronta: reinicie o Impulse para instalá-la
+update-check-failed = não foi possível acessar a lista de versões
+update-install-failed = não foi possível instalar a atualização
+update-check = Verificar
+update-changelog = Novidades
+update-channel = Canal de atualização
+update-channel-hint = as pré-versões chegam antes e podem ser instáveis; voltar para o estável nunca instala uma versão anterior
+update-channel-stable = Estável
+update-channel-pre = Pré-versão
+update-auto = Procurar atualizações
+update-auto-hint = ao iniciar e a cada poucas horas; só a lista de versões é pedida, nada sobre você é enviado
+update-title-available = Atualização disponível
+update-title-new = Novidades da { $version }
+update-from-to = da { $current } para a { $latest }
+update-later = Depois
+update-skip = Pular esta versão
+update-restart = Reiniciar agora
+update-close = Fechar
+update-busy = um trainer está em execução: a atualização é instalada quando você fechar o Impulse
+update-no-notes = sem notas da versão
+update-chip-available = Atualizar { $version }
+update-chip-downloading = Baixando...
+update-chip-ready = Reiniciar para atualizar
+update-changelog-hint = o que mudou em cada versão
+update-open = Abrir
+
+## Wand
+
+wand-store-maps = Mapas
+wand-store-maps-hint = marcadores, regiões e ícones
+wand-store-catalog = Catálogo
+wand-store-catalog-hint = jogos e nome da conta
+wand-store-trainers = Trainers
+wand-store-trainers-hint = listas de mods
+wand-store-trainer-files = DLLs dos trainers
+wand-store-trainer-files-hint = DLLs dos trainers baixadas da CDN
+wand-store-browser = Navegador
+wand-store-browser-hint = cache do WebView2
+wand-folder = Pasta do Wand
+wand-folder-hint = onde ficam os arquivos dos trainers
+wand-folder-empty = esta pasta não tem arquivos de trainer do Wand
+wand-folder-unset = Falta selecionar a pasta do Wand
+wand-category-challenge = Mods de desafio
+wand-category-enemies = Inimigos
+wand-category-game = Jogo
+wand-category-inventory = Inventário
+wand-category-physics = Física
+wand-category-player = Jogador
+wand-category-stats = Atributos
+wand-category-teleport = Teleporte
+wand-category-vehicles = Veículos
+wand-category-weapons = Armas
+wand-signed-out = sem login no Wand. Abra o app e faça login
+wand-not-installed = Wand não está configurado neste PC. Instale, abra o app e faça login
+wand-probe-failed = o teste de conexão com o Wand também falhou. Verifique sua conexão e as configurações de VPN ou proxy
+wand-probe-ok = o teste de conexão com o Wand funcionou, mas a solicitação à API falhou por um motivo desconhecido
+wand-proxy-missing = a pasta do Wand não tem o GameLauncher.exe, atualize o Wand ou defina a pasta atual dele
+wand-proxy-failed = não foi possível preparar o jogo para iniciar sem o anti-cheat
+wand-proxy-restart = o anti-cheat do jogo está em execução: feche o jogo e inicie-o com o trainer
+wand-service-silent = o serviço do Wand não respondeu, atualize o Wand ou defina a pasta atual dele
+wand-activate-unsupported = este trainer precisa do modo de carregamento próprio do Wand, que ainda não é suportado
+wand-trainer-file-missing = arquivo do trainer não encontrado (404): abra o jogo de novo ou execute o trainer uma vez no Wand
+
+## Panel
+
+panel-brand = Impulse · Remoto
+panel-no-game = Nenhum jogo aberto
+panel-dock-no-run = Sem sessão
+panel-drawer-close = Fechar
+panel-search-clear = Limpar a busca
+panel-link-open = Online
+panel-link-connecting = Conectando
+panel-link-lost = Offline
+panel-connection-title = Conexão
+panel-connection-close = Fechar o painel de conexão
+panel-connection-pairing = Para parear outro dispositivo, clique no ícone de celular no topo do Impulse e escaneie o QR Code com o dispositivo que quer conectar.
+panel-connection-follows = O painel usa o mesmo idioma e a mesma cor de destaque do Impulse.
+panel-placeholder-refused = Falha no pareamento
+panel-placeholder-refused-body = O código já foi usado, expirou ou atingiu o limite de tentativas. Escaneie o QR Code do Impulse de novo.
+panel-placeholder-outdated = Recarregue a página
+panel-placeholder-outdated-body = O Impulse foi atualizado. Recarregue a página para continuar.
+panel-placeholder-reload = Recarregar
+panel-placeholder-offline = Sem conexão
+panel-placeholder-offline-body = No PC, abra o Impulse e clique no ícone de celular no topo. Ative o acesso pelo celular e escaneie o QR Code. O PC e este dispositivo precisam estar na mesma rede.
+panel-placeholder-connecting = Conectando ao Impulse
+panel-placeholder-pick = Escolha um jogo
+panel-placeholder-pick-body = Abra a biblioteca e escolha um jogo.
+panel-placeholder-browse = Abrir a biblioteca
+panel-library-title = Biblioteca
+panel-library-close = Fechar a biblioteca
+panel-library-count = { $count ->
+    [0] { $count } jogos
+    [one] { $count } jogo
+   *[other] { $count } jogos
+}
+panel-library-search = Buscar jogos
+panel-library-playing = Em jogo
+panel-library-favorites = Favoritos
+panel-library-all = Todos os jogos
+panel-library-open = Aberto
+panel-library-no-match = Nenhum jogo encontrado para “{ $query }”
+panel-library-empty = A biblioteca está vazia.
+panel-game-start = Iniciar o jogo e o trainer
+panel-game-stop = Parar o trainer
+panel-game-favorite = Adicionar aos favoritos
+panel-game-unfavorite = Remover dos favoritos
+panel-run-idle = Trainer parado
+panel-run-starting = Iniciando
+panel-run-live = Trainer ativo
+panel-run-stopping = Parando
+panel-run-failed = Falha ao iniciar
+panel-sheet-none = Ainda sem trainer
+panel-sheet-none-body = Este jogo ainda não tem trainer. Quando sair um, o Impulse avisa na biblioteca.
+panel-sheet-pending = Carregando a lista de mods
+panel-sheet-failed = Lista de mods não baixada
+panel-sheet-search = Buscar mods
+panel-sheet-start-first = Inicie o jogo para usar os mods.
+panel-sheet-no-match = Nenhum mod encontrado para “{ $query }”
+panel-sheet-matches = { $count ->
+    [0] { $count } resultados
+    [one] { $count } resultado
+   *[other] { $count } resultados
+}
+panel-sheet-end = Fim · { $count ->
+    [0] { $count } mods
+    [one] { $count } mod
+   *[other] { $count } mods
+}
+panel-section-mods = { $count ->
+    [0] { $count } mods
+    [one] { $count } mod
+   *[other] { $count } mods
+}
+panel-section-mods-on = { $count ->
+    [0] { $count } mods
+    [one] { $count } mod
+   *[other] { $count } mods
+} · { $on }/{ $toggles } ativos
+panel-cheat-pin = Fixar { $name }
+panel-cheat-unpin = Tirar { $name } dos fixados
+panel-actions-reset = Resetar
+panel-actions-collect = Coleção
+panel-actions-forget = Excluir a coleção { $name }
+panel-collect-title = Nova coleção
+panel-collect-tip = Salva os mods ativos em uma coleção.
+panel-collect-name = Nome
+panel-collect-cancel = Cancelar
+panel-collect-save = Salvar
+panel-collect-close = Fechar
+panel-control-press = Ativar
+panel-control-apply = Aplicar
+panel-control-value = { $name }: valor
+panel-control-decrease = Diminuir { $name }
+panel-control-increase = Aumentar { $name }
+panel-control-no-options = Sem opções

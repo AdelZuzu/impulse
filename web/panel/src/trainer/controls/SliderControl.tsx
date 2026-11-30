@@ -46,7 +46,7 @@ export const SliderControl = ({ name, control, value, disabled, onSet }: SliderC
             />
             <div className="relative flex h-9 w-24 shrink-0 items-center rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-sm text-(--deck-accent)">
                 <NumberField
-                    label={t('control-value', { name })}
+                    label={t('panel-control-value', { name })}
                     value={current}
                     digits={digits}
                     disabled={disabled}

@@ -43,19 +43,25 @@ export const LibraryDrawer = ({ games, run, online, onClose }: LibraryDrawerProp
         <div className="flex h-full flex-col">
             <header className="remote-glass-header flex items-center gap-2.5 border-b px-3.5 py-3.5">
                 <div className="min-w-0 flex-1">
-                    <h2 className="text-lg font-bold text-(--deck-fg)">{t('library-title')}</h2>
+                    <h2 className="text-lg font-bold text-(--deck-fg)">
+                        {t('panel-library-title')}
+                    </h2>
                     <p className="mt-0.5 font-mono text-[11px] text-(--deck-fg-4)">
-                        {t('library-count', { count: games.length })}
+                        {t('panel-library-count', { count: games.length })}
                     </p>
                 </div>
-                <IconButton label={t('library-close')} icon="x" onClick={onClose} />
+                <IconButton label={t('panel-library-close')} icon="x" onClick={onClose} />
             </header>
             <div className="border-b border-white/6 px-3.5 py-2.5">
-                <SearchInput value={query} placeholder={t('library-search')} onChange={setQuery} />
+                <SearchInput
+                    value={query}
+                    placeholder={t('panel-library-search')}
+                    onChange={setQuery}
+                />
             </div>
             <div className="remote-scrollbar-hidden min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6">
                 {running ? (
-                    <GameSection accent count={1} icon="dot" title={t('library-playing')}>
+                    <GameSection accent count={1} icon="dot" title={t('panel-library-playing')}>
                         {row(running)}
                     </GameSection>
                 ) : null}
@@ -63,19 +69,19 @@ export const LibraryDrawer = ({ games, run, online, onClose }: LibraryDrawerProp
                     <GameSection
                         count={favorites.length}
                         icon="star-filled"
-                        title={t('library-favorites')}
+                        title={t('panel-library-favorites')}
                     >
                         {favorites.map(row)}
                     </GameSection>
                 ) : null}
                 {rest.length > 0 ? (
-                    <GameSection count={rest.length} title={t('library-all')}>
+                    <GameSection count={rest.length} title={t('panel-library-all')}>
                         {rest.map(row)}
                     </GameSection>
                 ) : null}
                 {!running && favorites.length + rest.length === 0 ? (
                     <p className="px-8 py-10 text-center text-[13px] text-(--deck-fg-4)">
-                        {query ? t('library-no-match', { query }) : t('library-empty')}
+                        {query ? t('panel-library-no-match', { query }) : t('panel-library-empty')}
                     </p>
                 ) : null}
             </div>
@@ -150,8 +156,8 @@ const GameRow = ({ game, run, online, query, onClose }: GameRowProps) => {
                         {highlight(game.name, query)}
                     </span>
                     {game.open ? (
-                        <span className="mt-0.5 block font-mono text-[10.5px] tracking-[0.02em] text-(--deck-accent)">
-                            {t('library-open')}
+                        <span className="mt-0.5 block font-mono text-[10.5px] uppercase tracking-[0.02em] text-(--deck-accent)">
+                            {t('panel-library-open')}
                         </span>
                     ) : null}
                 </span>

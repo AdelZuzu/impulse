@@ -100,7 +100,7 @@ impl Hotkeys {
             Clash::Reserved => Vec::new(),
         };
         holders.dedup();
-        let names = holders.iter().map(|&holder| sheet.cheats[holder].name.to_uppercase()).collect::<Vec<_>>().join(", ");
+        let names = holders.iter().map(|&holder| sheet.cheats[holder].name.as_str()).collect::<Vec<_>>().join(", ");
         // An answer that asks again keeps the focus it first took.
         let before = self.conflict.as_ref().map_or_else(|| window.focused(app), |asked| asked.before.clone());
         self.focus.focus(window, cx);

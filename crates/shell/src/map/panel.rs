@@ -5,23 +5,17 @@ use std::sync::Arc;
 
 use client::library::Game;
 use gpui_kit::{
-    App, ClickEvent, Div, Entity, IntoElement, ObjectFit, Window,
-    component::{h_flex, v_flex},
-    div, img,
-    prelude::*,
-    px, rgb,
+    App, ClickEvent, Div, Entity, IntoElement, ObjectFit, Role as Aria, SharedString, Window, component::h_flex, div, img, prelude::*, px,
+};
+use tweak_ui::{
+    Radius, Role, Text, tokens,
+    widgets::{Press, Size, Variant, brackets, button, control, grid, icon, icon_button, panel, text},
 };
 
 use super::{MapView, Maps, TitlePicker};
 use crate::{
     library::Library,
-    ui::{
-        assets::Icon,
-        key,
-        text::t,
-        theme::*,
-        widgets::{brackets, button, grid, icon_button, mono},
-    },
+    ui::{assets::Icon, key, text::t},
 };
 
 const HEIGHT: f32 = 204.;
@@ -40,63 +34,80 @@ pub(super) fn linkable(maps: &Maps, cx: &App) -> bool {
 
 /// The caller gives it a width.
 pub fn map_panel(view: &Entity<MapView>, game: &Arc<Game>, cx: &App) -> Div {
+    let tk = tokens(cx);
     let maps = view.read(cx).maps.read(cx);
     let offer = maps.offers().first();
-    v_flex()
+    panel(cx)
         .relative()
-        .border_1()
-        .border_color(line(0.1))
-        .bg(rgb(PANEL))
+        .flex()
+        .flex_col()
         .child(
             h_flex()
                 .h(px(34.))
-                .pl(px(12.))
-                .pr(px(6.))
+                .pl(tk.u(3.))
+                .pr(tk.u(1.5))
                 .justify_between()
                 .border_b_1()
-                .border_color(line(0.07))
+                .border_color(tk.color.stroke_1)
                 .child(
                     h_flex()
-                        .gap(px(6.))
-                        .text_color(rgb(MUTED))
-                        .child(mono(t(cx, key::MAP_TITLE), TYPE_CAPTION))
-                        .child(mono("/", TYPE_CAPTION).text_color(rgb(GHOST)))
-                        .child(mono(offer.map_or("-".into(), |offer| offer.name.to_uppercase()), TYPE_CAPTION)),
+                        .gap(tk.u(1.5))
+                        .text_color(tk.color.text_3)
+                        .child(text(Text::Meta, t(cx, key::MAP_TITLE), cx))
+                        .child(text(Text::Meta, "/", cx).text_color(tk.color.text_4))
+                        .child(text(
+                            Text::Meta,
+                            offer.map_or_else(|| SharedString::new_static("-"), |offer| offer.name.clone().into()),
+                            cx,
+                        )),
                 )
-                .when(offer.is_some(), |header| header.child(icon_button("map", Icon::Expand, 26., 13.).on_click(opens(view)))),
+                .when(offer.is_some(), |header| {
+                    header.child(
+                        icon_button("map", t(cx, key::MAP_OPEN), icon(Icon::Expand.path(), 13., tk.color.text_3), 26., cx)
+                            .on_press(opens(view)),
+                    )
+                }),
         )
         .child(match offer {
-            Some(offer) => div()
-                .id("map-preview")
-                .relative()
-                .h(px(HEIGHT))
-                .overflow_hidden()
-                .cursor_pointer()
-                .on_click(opens(view))
-                .child(grid(20., line(0.035)))
-                // Out of the flow: an image in it takes its own height at the box's width.
-                .when_some(offer.thumbnail.clone(), |preview, url| {
-                    preview.child(img(url).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover))
-                })
-                .into_any_element(),
+            Some(offer) => {
+                let preview = div()
+                    .id("map-preview")
+                    .relative()
+                    .h(px(HEIGHT))
+                    .rounded_b((tk.radius(Radius::Xl) - px(1.)).max(px(0.)))
+                    .overflow_hidden()
+                    .bg(tk.color.sunken)
+                    .cursor_pointer()
+                    .child(grid(20., tk.color.stroke_1))
+                    // Out of the flow: an image in it takes its own height at the box's width.
+                    .when_some(offer.thumbnail.clone(), |preview, url| {
+                        preview.child(img(url).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover))
+                    });
+                control(preview, Aria::Button, t(cx, key::MAP_OPEN), cx).on_press(opens(view)).into_any_element()
+            }
             None => div()
                 .h(px(HEIGHT))
-                .p(px(16.))
+                .p(tk.u(4.))
                 .flex()
                 .flex_col()
-                .gap(px(14.))
+                .gap(tk.u(3.5))
                 .items_center()
                 .justify_center()
                 .text_center()
-                .text_color(rgb(FAINT))
-                .child(mono(t(cx, key::MAP_NONE), TYPE_LABEL))
+                .child(text(Text::Label, t(cx, key::MAP_NONE), cx).text_color(tk.color.text_4))
                 .when(linkable(maps, cx), |empty| {
-                    empty.child(button(&t(cx, key::MAP_LINK)).id("map-link").on_click(links(view.read(cx).linker(), game)))
+                    empty.child(
+                        button("map-link", t(cx, key::MAP_LINK), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                            .on_press(links(view.read(cx).linker(), game)),
+                    )
                 })
                 // A link whose title has no maps (or whose source left) would otherwise stay for good.
                 .when(linked(&view.read(cx).library, cx), |empty| {
                     let library = view.read(cx).library.clone();
-                    empty.child(button(&t(cx, key::MAP_UNLINK)).id("map-unlink").on_click(move |_, _, cx| unlink(&library, cx)))
+                    empty.child(
+                        button("map-unlink", t(cx, key::MAP_UNLINK), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                            .on_press(move |_, _, cx| unlink(&library, cx)),
+                    )
                 })
                 .into_any_element(),
         })

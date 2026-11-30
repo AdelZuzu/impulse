@@ -9,16 +9,17 @@ use crate::{
         assets::Icon,
         key,
         text::{digits, t, tf},
-        theme::*,
-        widgets::{icon, icon_button, mono, square, tip, tracked},
     },
 };
 use client::Load;
 use gpui_kit::{
     App, Div, Entity, FontWeight, IntoElement, SharedString, Stateful, Window, WindowControlArea, component::h_flex, div, prelude::*, px,
-    rgb,
 };
 use i18n::Arg;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Edge, Press, Size, Variant, WithTip, bar, icon, icon_button, keycap, pressable, text, tip},
+};
 
 pub fn header(
     search: impl IntoElement,
@@ -29,53 +30,69 @@ pub fn header(
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
-    let accent = rgb(accent(cx));
-    let maximize = if window.is_maximized() { Icon::WinRestore } else { Icon::WinMax };
+    let tk = tokens(cx);
+    let maximized = window.is_maximized();
+    let (maximize_icon, maximize_name) = match maximized {
+        true => (Icon::WinRestore, t(cx, key::PAGE_RESTORE)),
+        false => (Icon::WinMax, t(cx, key::PAGE_MAXIMIZE)),
+    };
     // A kept name is no session.
-    let name = match (account.signed_out(), account.user()) {
+    let signed_out = account.signed_out();
+    let name = match (signed_out, account.user()) {
         (true, _) => t(cx, key::PAGE_SIGNED_OUT),
         (false, Some(user)) => user.name.clone().into(),
         (false, None) => SharedString::default(),
     };
     let settings = settings.clone();
-    h_flex()
+    bar(Edge::Bottom, cx)
+        .flex()
+        .items_center()
         .h(px(52.))
         .flex_none()
-        .pl(px(20.))
-        .gap(px(28.))
-        .border_b_1()
-        .border_color(line(0.09))
-        .bg(alpha(BG, 0.94))
+        .pl(tk.u(5.))
+        .gap(tk.u(7.))
         .window_control_area(WindowControlArea::Drag)
-        .child(h_flex().gap(px(10.)).child(square(9., accent)).child(tracked("IMPULSE", TYPE_TITLE, 0.22).font_weight(FontWeight::BOLD)))
+        .child(
+            h_flex()
+                .gap(tk.u(2.5))
+                .child(div().size(px(9.)).flex_none().bg(tk.color.accent.base))
+                // The brand keeps its size and wide tracking: a role's are close but not the same.
+                .child(text(Text::Title, "IMPULSE", cx).text_size(tk.text(16.)).letter_spacing(0.22).text_color(tk.color.text_1)),
+        )
         .child(search)
         .child(div().flex_1())
         .child(
             h_flex()
                 .h_full()
-                .gap(px(14.))
+                .gap(tk.u(3.5))
                 .when(elevated, |row| row.child(elevated_mark(cx)))
                 .children(remote.map(|remote| remote_button(remote, cx)))
                 .child(
-                    control("settings", Icon::Settings)
-                        .gap(px(10.))
-                        .on_click(move |_, window, cx| settings.update(cx, |view, cx| view.open(window, cx)))
+                    header_control("settings", t(cx, key::SETTINGS), Icon::Settings, cx)
+                        .gap(tk.u(2.5))
+                        .on_press(move |_, window, cx| settings.update(cx, |view, cx| view.open(window, cx)))
                         .when(!name.is_empty(), |button| {
-                            button.child(div().text_size(px(TYPE_BODY)).font_weight(FontWeight::SEMIBOLD).child(name))
+                            // The sign-in notice is a caption; a name stays as typed.
+                            let label = match signed_out {
+                                true => text(Text::Name, name, cx),
+                                false => text(Text::Body, name, cx).font_weight(FontWeight::SEMIBOLD).text_size(tk.text(13.)),
+                            };
+                            button.child(label.text_color(tk.color.text_1))
                         }),
                 )
                 .child(
                     h_flex()
                         .h_full()
-                        .child(caption("minimize", Icon::WinMin, WindowControlArea::Min))
-                        .child(caption("maximize", maximize, WindowControlArea::Max))
-                        .child(caption("close", Icon::Close, WindowControlArea::Close)),
+                        .child(caption("minimize", t(cx, key::PAGE_MINIMIZE), Icon::WinMin, WindowControlArea::Min, cx))
+                        .child(caption("maximize", maximize_name, maximize_icon, WindowControlArea::Max, cx))
+                        .child(caption("close", t(cx, key::CLOSE), Icon::Close, WindowControlArea::Close, cx)),
                 ),
         )
 }
 
 /// `> SEARCH 3,654 TRAINERS  CTRL K`: opens the picker's search.
 pub fn search_box(library: &Library, picker: &Entity<GamePicker>, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
     let search = match library.list() {
         Load::Ready(library) => {
             let count = library.trainers;
@@ -85,68 +102,60 @@ pub fn search_box(library: &Library, picker: &Entity<GamePicker>, cx: &App) -> i
         _ => t(cx, key::PAGE_SEARCH_NONE),
     };
     let picker = picker.clone();
-    h_flex()
-        .id("search")
+    // The kit's text field rule: the keycap is as far from the right edge as from the top and bottom.
+    let inset = tk.u(1.25);
+    pressable("search", search.clone(), Variant::Outline, Role::Neutral, Size::Md, cx)
         .occlude()
+        .flex_initial()
+        .justify_start()
         .w(px(380.))
         .min_w(px(220.))
-        .h(px(34.))
-        .pl(px(12.))
-        .pr(px(8.))
-        .gap(px(10.))
-        .rounded(px(2.))
-        .bg(rgb(SUNKEN))
-        .border_1()
-        .border_color(line(0.12))
-        .cursor_pointer()
-        .text_color(rgb(DIM))
-        .on_click(move |_, window, cx| picker.update(cx, |picker, cx| picker.find(window, cx)))
-        .child(mono(">", TYPE_BODY).font_weight(FontWeight::BOLD).text_color(rgb(accent(cx))))
-        .child(mono(search, TYPE_BODY).font_weight(FontWeight::NORMAL).flex_1())
-        .child(
-            mono(t(cx, key::PAGE_SEARCH_KEY), TYPE_CAPTION)
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(2.))
-                .border_1()
-                .border_color(line(0.16))
-                .text_color(rgb(MUTED)),
-        )
+        .pl(tk.u(3.))
+        .pr(inset)
+        .gap(tk.u(2.5))
+        .text_color(tk.color.text_3)
+        .on_press(move |_, window, cx| picker.update(cx, |picker, cx| picker.find(window, cx)))
+        .child(text(Text::Field, ">", cx).text_color(tk.color.accent.ink))
+        .child(text(Text::Field, search, cx).flex_1().min_w_0().truncate())
+        .child(div().h_full().py(inset).child(keycap("search-key", t(cx, key::PAGE_SEARCH_KEY), cx).h_full()))
 }
 
 /// A shield while Impulse runs as administrator.
 fn elevated_mark(cx: &App) -> impl IntoElement {
-    let text = t(cx, key::PAGE_ELEVATED);
-    h_flex().id("elevated").occlude().h(px(34.)).px(px(9.)).tooltip(move |window, cx| tip(text.clone(), window, cx)).child(icon(
-        Icon::Shield,
-        16.,
-        rgb(WARN),
-    ))
+    let tk = tokens(cx);
+    let label = t(cx, key::PAGE_ELEVATED);
+    let h = tk.character.controls[Size::Md as usize].height;
+    h_flex().id("elevated").occlude().h(px(h)).px(tk.u(2.25)).child(icon(Icon::Shield.path(), 16., tk.color.warning.ink)).tip(tip(label))
 }
 
 /// The phone opens the REMOTE PANEL dialog; the mark shows the server is on.
 fn remote_button(remote: &Entity<RemoteView>, cx: &App) -> impl IntoElement {
-    let (remote, text) = (remote.clone(), t(cx, key::REMOTE_OPEN));
-    control("remote", Icon::Phone)
-        .gap(px(7.))
-        .tooltip(move |window, cx| tip(text.clone(), window, cx))
-        .when(remote.read(cx).serving(cx), |button| button.child(square(6., rgb(accent(cx)))))
-        .on_click(move |_, window, cx| remote.update(cx, |view, cx| view.open(window, cx)))
+    let tk = tokens(cx);
+    let (remote, label) = (remote.clone(), t(cx, key::REMOTE_OPEN));
+    header_control("remote", label.clone(), Icon::Phone, cx)
+        .gap(tk.u(1.75))
+        .when(remote.read(cx).serving(cx), |button| button.child(div().size(px(6.)).flex_none().bg(tk.color.accent.base)))
+        .on_press(move |_, window, cx| remote.update(cx, |view, cx| view.open(window, cx)))
+        .tip(tip(label))
 }
 
 /// A title bar button: its glyph lights on hover; the caller adds the rest.
-fn control(id: &'static str, glyph: Icon) -> Stateful<Div> {
-    h_flex()
-        .id(id)
+fn header_control(id: &'static str, name: SharedString, glyph: Icon, cx: &App) -> Stateful<Div> {
+    let tk = tokens(cx);
+    let lit = tk.color.text_1;
+    pressable(id, name, Variant::Ghost, Role::Neutral, Size::Md, cx)
         .group(id)
         .occlude()
-        .h(px(34.))
-        .px(px(9.))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(RAISED_HOVER)))
-        .child(icon(glyph, 16., rgb(DIM)).group_hover(id, |style| style.text_color(rgb(TEXT))))
+        .px(tk.u(2.25))
+        .child(icon(glyph.path(), 16., tk.color.text_3).group_hover(id, move |style| style.text_color(lit)))
 }
 
-fn caption(id: &'static str, glyph: Icon, area: WindowControlArea) -> impl IntoElement {
-    icon_button(id, glyph, 12., 12.).w(px(44.)).h_full().occlude().window_control_area(area)
+fn caption(id: &'static str, name: SharedString, glyph: Icon, area: WindowControlArea, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
+    icon_button(id, name, icon(glyph.path(), 12., tk.color.text_3), 12., cx)
+        .w(px(44.))
+        .h_full()
+        .rounded_none()
+        .occlude()
+        .window_control_area(area)
 }

@@ -1,16 +1,19 @@
 //! The question before a run on a build the trainer was not confirmed on: some mods may not work.
 
 use client::library::{GameId, Support};
-use gpui_kit::{Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, Window, prelude::*};
+use gpui_kit::{Context, Entity, EventEmitter, IntoElement, Render, Window};
+use tweak_ui::{
+    Role,
+    widgets::{DialogHandle, Press, Size, Variant, button},
+};
 
 use super::Runs;
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{dialog, message},
+        dialog::{message, show, titled},
         key,
         text::t,
-        widgets::button,
     },
 };
 
@@ -20,19 +23,16 @@ pub struct Closed;
 pub struct Unconfirmed {
     runs: Entity<Runs>,
     settings: Entity<Settings>,
+    /// The game asked about; it stays after the answer, until the next question replaces it.
     asking: Option<GameId>,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl EventEmitter<Closed> for Unconfirmed {}
 
 impl Unconfirmed {
-    pub fn new(runs: Entity<Runs>, settings: Entity<Settings>, cx: &mut Context<Self>) -> Self {
-        Self { runs, settings, asking: None, focus: cx.focus_handle() }
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.asking.is_some()
+    pub fn new(runs: Entity<Runs>, settings: Entity<Settings>) -> Self {
+        Self { runs, settings, asking: None, dialog: None }
     }
 
     /// LAUNCH: the run starts, after the question when the game's build is newer than the trainer's.
@@ -41,36 +41,37 @@ impl Unconfirmed {
             return self.runs.update(cx, |runs, cx| runs.start(game, cx));
         }
         self.asking = Some(game);
-        self.focus.focus(window, cx);
-        cx.notify();
+        let closed = cx.weak_entity();
+        let question = titled(key::RUN_UNCONFIRMED_TITLE, 480., cx.entity(), cx).on_close(move |_, cx| {
+            closed.update(cx, |_, cx| cx.emit(Closed)).ok();
+        });
+        self.dialog = show(question, window, cx);
     }
 
-    fn answer(&mut self, play: bool, cx: &mut Context<Self>) {
-        if let Some(game) = self.asking.take().filter(|_| play) {
+    /// Closes the question, and starts the run when the answer is to play.
+    fn answer(&mut self, play: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(handle) = self.dialog.as_ref().filter(|handle| handle.is_open(cx)) else { return };
+        handle.close(window, cx);
+        if let Some(game) = self.asking.clone().filter(|_| play) {
             self.runs.update(cx, |runs, cx| runs.start(game, cx));
         }
-        cx.emit(Closed);
-        cx.notify();
-    }
-
-    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.answer(false, cx);
     }
 }
 
 impl Render for Unconfirmed {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let buttons = [
-            button(&t(cx, key::RUN_UNCONFIRMED_SKIP)).id("unconfirmed-skip").on_click(cx.listener(|view, _, _, cx| {
-                view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.skip_unconfirmed_warning = true, cx));
-                view.answer(true, cx);
-            })),
-            button(&t(cx, key::RUN_UNCONFIRMED_CANCEL))
-                .id("unconfirmed-cancel")
-                .on_click(cx.listener(|view, _, _, cx| view.answer(false, cx))),
-            button(&t(cx, key::RUN_UNCONFIRMED_PLAY)).id("unconfirmed-play").on_click(cx.listener(|view, _, _, cx| view.answer(true, cx))),
+            button("unconfirmed-skip", t(cx, key::RUN_UNCONFIRMED_SKIP), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(
+                cx.listener(|view, _, window, cx| {
+                    view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.skip_unconfirmed_warning = true, cx));
+                    view.answer(true, window, cx);
+                }),
+            ),
+            button("unconfirmed-cancel", t(cx, key::RUN_UNCONFIRMED_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(cx.listener(|view, _, window, cx| view.answer(false, window, cx))),
+            button("unconfirmed-play", t(cx, key::RUN_UNCONFIRMED_PLAY), Variant::Solid, Role::Accent, Size::Md, cx)
+                .on_press(cx.listener(|view, _, window, cx| view.answer(true, window, cx))),
         ];
-        let body = message(t(cx, key::RUN_UNCONFIRMED_BODY), buttons);
-        dialog("unconfirmed-build", t(cx, key::RUN_UNCONFIRMED_TITLE), 480., &self.focus, Self::close, body, cx)
+        message(t(cx, key::RUN_UNCONFIRMED_BODY), buttons, cx)
     }
 }

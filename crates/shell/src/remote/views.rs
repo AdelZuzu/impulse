@@ -24,7 +24,6 @@ use crate::{
     ui::{
         key,
         text::{failed, t, why},
-        theme::accent,
     },
 };
 
@@ -120,7 +119,7 @@ impl Remote {
 
 fn hello(settings: &Entity<Settings>, cx: &App) -> View {
     let language = settings.read(cx).prefs().language().tag.to_owned();
-    View::Hello { version: api::VERSION, language, accent: format!("#{:06x}", accent(cx)) }
+    View::Hello { version: api::VERSION, language, accent: format!("#{:06x}", tweak_ui::look::accent(cx).hex()) }
 }
 
 fn games(handles: &mut Handles, library: &Entity<Library>, trainers: &Entity<Trainers>, runs: &Entity<Runs>, cx: &App) -> View {

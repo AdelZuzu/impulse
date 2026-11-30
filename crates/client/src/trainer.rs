@@ -202,9 +202,6 @@ pub fn initial(cheat: &Cheat) -> f64 {
     cheat.args.min.unwrap_or(0.)
 }
 
-/// A slider's ticks are 0 to this.
-pub const TOP_TICK: u8 = 9;
-
 /// A slider's bounds; trainers may leave any of them out.
 #[derive(Clone, Copy)]
 pub struct Span {
@@ -219,24 +216,35 @@ impl Span {
         Self { min, max: args.max.filter(|max| *max > min).unwrap_or(min + 100.), step: args.stride() }
     }
 
-    /// Which of the ten ticks `value` lights up to.
-    pub fn tick(self, value: f64) -> u8 {
-        let share = (value - self.min) / (self.max - self.min);
-        (share * f64::from(TOP_TICK)).round() as u8
+    /// Where `value` sits among the `stops`, 0 to the last: a slider's own f32 would round a large value.
+    pub fn position(self, value: f64) -> f32 {
+        ((value - self.min) / (self.max - self.min) * f64::from(self.stops() - 1)) as f32
     }
 
-    pub fn value(self, tick: u8) -> f64 {
-        self.snap(self.min + (self.max - self.min) * f64::from(tick) / f64::from(TOP_TICK))
+    /// The value at a position among the `stops`, snapped; endpoints stay exact even when `max - min` is not a multiple of `step`.
+    pub fn value(self, position: f32) -> f64 {
+        if position <= 0. {
+            return self.min;
+        }
+        if position >= f32::from(self.stops() - 1) {
+            return self.max;
+        }
+        self.snap(self.min + (self.max - self.min) * f64::from(position) / f64::from(self.stops() - 1))
     }
 
-    /// A wheel notch: at least one step, so a coarse step never rounds back to where it was.
-    pub fn nudge(self, value: f64, up: bool) -> f64 {
-        let by = self.step.max((self.max - self.min) / f64::from(TOP_TICK));
-        self.snap(if up { value + by } else { value - by })
+    /// A slider's stops, ends included: each step, at most ten, so a coarse step never rounds back to where it was.
+    pub fn stops(self) -> u8 {
+        ((self.max - self.min) / self.step).round().clamp(1., 9.) as u8 + 1
     }
 
-    /// Steps count from `min`, not from zero.
-    pub(crate) fn snap(self, value: f64) -> f64 {
+    /// Steps count from `min`, not from zero; values at or past the bounds keep the exact bound.
+    pub fn snap(self, value: f64) -> f64 {
+        if value >= self.max {
+            return self.max;
+        }
+        if value <= self.min {
+            return self.min;
+        }
         (self.min + ((value - self.min) / self.step).round() * self.step).clamp(self.min, self.max)
     }
 }

@@ -42,6 +42,9 @@ pub const PAGE_BINDING: Key = Key("page-binding");
 pub const PAGE_BINDING_UNBIND: Key = Key("page-binding-unbind");
 pub const PAGE_HOTKEYS_ON: Key = Key("page-hotkeys-on");
 pub const PAGE_HOTKEYS_OFF: Key = Key("page-hotkeys-off");
+pub const PAGE_MINIMIZE: Key = Key("page-minimize");
+pub const PAGE_MAXIMIZE: Key = Key("page-maximize");
+pub const PAGE_RESTORE: Key = Key("page-restore");
 
 pub const LIBRARY_FAVORITES: Key = Key("library-favorites");
 pub const LIBRARY_GAMES: Key = Key("library-games");

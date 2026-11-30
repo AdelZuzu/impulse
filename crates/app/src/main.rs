@@ -21,8 +21,8 @@ fn main() {
         std::process::exit(code);
     }
     // One Impulse at a time: a second start shows the first, which may sit in the tray. An update's restart
-    // waits for the one it replaces instead.
-    if !tray::claim(updater::restarted()) {
+    // waits for the one it replaces instead. A debug build claims nothing, so it runs beside an installed one.
+    if !cfg!(debug_assertions) && !tray::claim(updater::restarted()) {
         return;
     }
     let data_dir = PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set on Windows")).join("Impulse");

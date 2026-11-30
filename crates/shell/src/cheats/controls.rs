@@ -2,29 +2,57 @@
 
 use client::{
     library::GameId,
-    trainer::{Sheet, Span, TOP_TICK},
+    trainer::{Sheet, Span},
 };
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, IntoElement, MouseButton, MouseMoveEvent, ScrollEvent, SharedString, Stateful, Window,
+    AnyElement, App, Context, Entity, Hsla, IntoElement, SharedString, Stateful, TextAlign, Window,
+    base::Align,
     component::{
         h_flex,
-        input::{Input, InputEvent, InputState},
+        input::{InputEvent, InputState},
     },
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
 use i18n::{Arg, Key};
 use model::{Cheat, Kind};
-
-use super::{CheatList, Menu, Printed, number, open_menu};
-use crate::ui::{
-    dropdown::{dropdown, trigger},
-    key,
-    text::{t, tf},
-    theme::*,
-    widgets::{button, flash_button, mono, switch, tip, toggle},
+use tweak_ui::{
+    Role, Text, Tokens, tokens,
+    widgets::{
+        Dropdown, MenuEvent, Press, Size, Slider, Variant, WithTip, button, icon, pressable, separator, switch, text, text_field, tip,
+    },
 };
+
+use super::{CheatList, Menu, Printed, number};
+use crate::ui::{
+    assets::Icon,
+    key,
+    select::select_face,
+    text::{t, tf},
+};
+
+const TICKS: f32 = 90.;
+const READOUT: f32 = 38.;
+const FIELD: f32 = 72.;
+const SELECT: f32 = 112.;
+
+/// The control column's width: the widest control the sheet has, in the theme's sizes, so the caps stand level in every
+/// row. A button's width follows its text, a guess here: a longer text widens its own row instead.
+pub(super) fn column(printed: &Printed, tk: &Tokens) -> f32 {
+    let side = tk.character.controls[Size::Sm as usize].height;
+    let gap = f32::from(tk.u(2.));
+    let width = |&(kind, typed): &(Kind, bool)| match kind {
+        Kind::Toggle => 70.,
+        Kind::Slider => TICKS + f32::from(tk.u(1.25)) + READOUT,
+        Kind::Number if typed => FIELD + gap + 60.,
+        Kind::Number => 2. * side + FIELD + 2. * gap,
+        Kind::Button => 100.,
+        Kind::Selection => SELECT,
+        Kind::Unknown => 0.,
+    };
+    printed.shapes.iter().map(width).fold(0., f32::max)
+}
 
 impl CheatList {
     fn set_value(&mut self, index: usize, value: f64, cx: &mut Context<Self>) {
@@ -91,12 +119,15 @@ impl CheatList {
         live: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let tk = tokens(cx);
         let cheat = &sheet.cheats[index];
         let value = sheet.values[index];
-        let value_color = if live { rgb(accent(cx)) } else { rgb(DIM) };
+        let name = printed.rows[index].name.clone();
+        let value_color = if live { tk.color.accent.ink } else { tk.color.text_3 };
         match cheat.kind {
-            Kind::Toggle => switch(("toggle", index), live, cx)
-                .on_click({
+            Kind::Toggle => switch(("toggle", index), name, live, cx)
+                .disabled(!running)
+                .on_press({
                     let game = printed.game.clone();
                     cx.listener(move |list, _, _, cx| {
                         // Inverts the live value: two clicks before a repaint must not send the same one twice.
@@ -107,66 +138,95 @@ impl CheatList {
                 })
                 .into_any_element(),
             Kind::Slider => h_flex()
-                .gap(px(5.))
+                .gap(tk.u(1.25))
                 .child(self.ticks(&printed.game, sheet, index, running, live, cx))
-                .child(mono(number(value), TYPE_FIELD).w(px(38.)).flex().justify_end().text_color(value_color))
+                .child(
+                    text(Text::Field, number(value), cx)
+                        .w(px(READOUT))
+                        .flex()
+                        .justify_end()
+                        .text_color(value_color)
+                        .when(!running, |el| el.opacity(0.5)),
+                )
                 .into_any_element(),
             Kind::Number if cheat.args.button => h_flex()
-                .gap(px(8.))
-                .when_some(printed.inputs.get(&index), |control, input| control.child(field(input, running)))
+                .gap(tk.u(2.))
+                .when_some(printed.inputs.get(&index), |control, input| control.child(field(input, name, running, None, cx)))
                 .child(self.press(&printed.game, index, key::CHEATS_SET, key::CHEATS_SET_DONE, running, cx))
                 .into_any_element(),
             Kind::Number => {
                 let step = cheat.args.stride();
-                let nudge = |id: &'static str, label: &'static str, by: f64| {
+                let side = tk.character.controls[Size::Sm as usize].height;
+                let nudge = |id: &'static str, label: Key, glyph: Icon, by: f64| {
                     let game = printed.game.clone();
-                    button(label).id((id, index)).w(px(26.)).px_0().font_family(MONO).text_size(px(TYPE_LEAD)).on_click(cx.listener(
-                        move |list, _, _, cx| {
-                            if running {
+                    pressable((id, index), t(cx, label), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                        .w(px(side))
+                        .px_0()
+                        .child(icon(glyph.path(), 12., tk.color.text_2))
+                        .on_press_unless(
+                            !running,
+                            cx.listener(move |list, _, _, cx| {
                                 list.change_value(&game, index, |cheat, now| cheat.args.clamp(now + by), cx);
-                            }
-                        },
-                    ))
+                            }),
+                        )
                 };
                 h_flex()
-                    .gap(px(8.))
-                    .child(nudge("decrease", "−", -step))
-                    .when_some(printed.inputs.get(&index), |control, input| control.child(field(input, running).text_color(value_color)))
-                    .child(nudge("increase", "+", step))
+                    .gap(tk.u(2.))
+                    .child(nudge("decrease", key::DECREASE, Icon::Minus, -step))
+                    .when_some(printed.inputs.get(&index), |control, input| {
+                        control.child(field(input, name, running, Some(value_color), cx))
+                    })
+                    .child(nudge("increase", key::INCREASE, Icon::Plus, step))
                     .into_any_element()
             }
-            Kind::Button => {
-                self.press(&printed.game, index, key::CHEATS_EXECUTE, key::CHEATS_EXECUTE_DONE, running, cx).px(px(14.)).into_any_element()
-            }
+            Kind::Button => self
+                .press(&printed.game, index, key::CHEATS_EXECUTE, key::CHEATS_EXECUTE_DONE, running, cx)
+                .px(tk.u(3.5))
+                .into_any_element(),
             Kind::Selection => {
                 let options = printed.rows[index].options.clone();
                 let current = value as usize;
-                let width = px(112.);
-                let trigger = trigger(("select", index), options.get(current).cloned().unwrap_or_default()).w(width);
-                if !running {
-                    return trigger.into_any_element();
-                }
-                let menu = Menu::Cheat(index);
-                dropdown(trigger, menu, open_menu, self.menu == Some(menu), options, current, width, cx, move |list, option, _, cx| {
-                    // The menu is dropped when another game opens, so the open game is the one it was drawn for.
-                    if let Some(game) = list.selected(cx) {
-                        list.change_value(&game, index, |_, _| option as f64, cx);
-                    }
-                })
-                .into_any_element()
+                let width = px(SELECT);
+                let game = printed.game.clone();
+                let list_entity = cx.weak_entity();
+                let on_event = move |event, _: &mut Window, cx: &mut App| {
+                    list_entity
+                        .update(cx, |list, cx| {
+                            match event {
+                                MenuEvent::Pick(option) => {
+                                    list.menu = None;
+                                    // The menu is dropped when another game opens, so the open game is the one it was drawn for.
+                                    if list.selected(cx).as_ref() == Some(&game) && list.is_running(cx) {
+                                        list.change_value(&game, index, |_, _| option as f64, cx);
+                                    }
+                                }
+                                MenuEvent::Open(open) => {
+                                    list.menu = open.then_some(Menu::Cheat(index));
+                                }
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                };
+                Dropdown::new(move |label| select_face(("select", index), label, cx).w(width), name, options, current, on_event)
+                    .align(Align::End)
+                    .open(self.menu == Some(Menu::Cheat(index)))
+                    .disabled(!running)
+                    .into_any_element()
             }
             Kind::Unknown => div().into_any_element(),
         }
     }
 
     /// A button with no state of its own: it confirms the press for a moment.
-    fn press(&self, game: &GameId, index: usize, label: Key, done: Key, running: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn press(&self, game: &GameId, index: usize, label: Key, done: Key, running: bool, cx: &Context<Self>) -> Stateful<gpui_kit::Div> {
         let game = game.clone();
-        flash_button(&t(cx, label), &t(cx, done), self.is_flashed(index), cx).id(("press", index)).on_click(cx.listener(
-            move |list, _, _, cx| {
-                if !running {
-                    return;
-                }
+        let flashed = self.is_flashed(index);
+        let (caption, variant, role) =
+            if flashed { (t(cx, done), Variant::Outline, Role::Accent) } else { (t(cx, label), Variant::Outline, Role::Neutral) };
+        button(("press", index), caption, variant, role, Size::Sm, cx).on_press_unless(
+            !running,
+            cx.listener(move |list, _, _, cx| {
                 // A cheat with a text field takes its value from it; a button cheat sends its own and
                 // keeps no state. A control drawn for another game does nothing.
                 let Some((cheat, _)) = list.current(&game, index, cx) else { return };
@@ -182,46 +242,25 @@ impl CheatList {
                 } else {
                     list.flash(index, cx);
                 }
-            },
-        ))
+            }),
+        )
     }
 
-    /// Ten ticks: click or drag across them, or use the wheel.
+    /// The kit's slider in its stops; muted while the value is not in effect.
     fn ticks(&self, game: &GameId, sheet: &Sheet, index: usize, running: bool, live: bool, cx: &Context<Self>) -> impl IntoElement {
-        let (span, value) = (Span::of(&sheet.cheats[index].args), sheet.values[index]);
-        let lit = if live { accent(cx) } else { TICK_IDLE };
-        let level = span.tick(value);
-        let wheel = game.clone();
-        h_flex()
-            .when(running, |ticks| {
-                ticks.cursor_pointer().on_scroll(cx.listener(move |list, event: &ScrollEvent, window, cx| {
-                    let up = event.delta.pixel_delta(window.line_height()).y > px(0.);
-                    // From the live value: two notches before a render each move the slider.
-                    list.change_value(&wheel, index, |_, now| span.nudge(now, up), cx);
-                    // Keeps the pane from scrolling under the slider.
-                    cx.stop_propagation();
-                }))
-            })
-            .children((0..=TOP_TICK).map(|tick| {
-                let (pressed, dragged) = (game.clone(), game.clone());
-                // The 3 px gap belongs to the cell, so a drag never falls between ticks.
-                div()
-                    .pr(px(3.))
-                    .when(running, |cell| {
-                        cell.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |list, _, _, cx| {
-                                list.change_value(&pressed, index, |_, _| span.value(tick), cx);
-                            }),
-                        )
-                        .on_mouse_move(cx.listener(move |list, event: &MouseMoveEvent, _, cx| {
-                            if event.pressed_button == Some(MouseButton::Left) {
-                                list.change_value(&dragged, index, |_, _| span.value(tick), cx);
-                            }
-                        }))
-                    })
-                    .child(div().w(px(6.)).h(px(15.)).bg(rgb(if tick <= level { lit } else { TICK })))
-            }))
+        let (cheat, value) = (&sheet.cheats[index], sheet.values[index]);
+        let span = Span::of(&cheat.args);
+        let (list, game) = (cx.weak_entity(), game.clone());
+        let set = move |at: f32, _: &mut Window, cx: &mut App| {
+            list.update(cx, |list, cx| list.change_value(&game, index, |_, _| span.value(at), cx)).ok();
+        };
+        let last = f32::from(span.stops() - 1);
+        let slider = Slider::new(("cheat-slider", index), cheat.name.clone(), span.position(value), (0., last), set)
+            .steps(span.stops())
+            .muted(!live)
+            .disabled(!running);
+        // Ticks size themselves; a track takes the width.
+        div().w(px(TICKS)).flex().child(slider)
     }
 
     fn reset_mods(&mut self, cx: &mut Context<Self>) {
@@ -231,6 +270,7 @@ impl CheatList {
 
     /// The right of the filter row: the game's save switch and the reset.
     pub(super) fn saved_bar(&self, game: &GameId, sheet: &Sheet, running: bool, cx: &Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let profile = self.trainers.read(cx).trainer_profile(game);
         let (save, kept) = (profile.save_mods, profile.values.len());
         let resettable = if running { sheet.active() > 0 } else { kept > 0 };
@@ -245,27 +285,24 @@ impl CheatList {
         let save_tip = t(cx, key::CHEATS_SAVE_TIP);
         h_flex()
             .flex_none()
-            .gap(px(10.))
-            .child(div().w(px(1.)).h(px(16.)).bg(line(0.12)))
+            .gap(tk.u(2.5))
+            .child(separator(cx).h(tk.u(4.)).mx_0())
             .child(
                 h_flex()
-                    .id("save-mods")
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .tooltip(move |window, cx| tip(save_tip.clone(), window, cx))
-                    .on_click(cx.listener(move |list, _, _, cx| {
-                        let Some(game) = list.selected(cx) else { return };
-                        list.trainers.update(cx, |trainers, cx| trainers.set_save_mods(&game, !save, cx));
-                    }))
-                    .child(mono(label, TYPE_CAPTION).text_color(rgb(if save { MUTED } else { GHOST })))
-                    .child(toggle(save, cx)),
+                    .gap(tk.u(2.))
+                    .child(text(Text::Meta, label, cx).text_color(if save { tk.color.text_3 } else { tk.color.text_4 }))
+                    .child(
+                        switch("save-mods", t(cx, key::CHEATS_SAVE), save, cx)
+                            .on_press(cx.listener(move |list, _, _, cx| {
+                                let Some(game) = list.selected(cx) else { return };
+                                list.trainers.update(cx, |trainers, cx| trainers.set_save_mods(&game, !save, cx));
+                            }))
+                            .tip(tip(save_tip)),
+                    ),
             )
             .child(
-                button(&t(cx, key::CHEATS_RESET))
-                    .id("reset-mods")
-                    .h(px(24.))
-                    .when(!resettable, |button| button.opacity(0.4).cursor_default())
-                    .when(resettable, |button| button.on_click(cx.listener(|list, _, _, cx| list.reset_mods(cx)))),
+                button("reset-mods", t(cx, key::CHEATS_RESET), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                    .on_press_unless(!resettable, cx.listener(|list, _, _, cx| list.reset_mods(cx))),
             )
     }
 }
@@ -274,12 +311,13 @@ fn field_value(input: &Entity<InputState>, cheat: &Cheat, cx: &App) -> Option<f6
     input.read(cx).value().trim().parse().ok().map(|value| cheat.args.clamp(value))
 }
 
-fn field(input: &Entity<InputState>, running: bool) -> Div {
-    value_box("")
-        .w(px(72.))
-        .child(Input::new(input).appearance(false).disabled(!running).px(px(8.)).text_center().font_family(MONO).text_size(px(TYPE_FIELD)))
-}
-
-fn value_box(value: impl Into<SharedString>) -> Div {
-    mono(value, TYPE_FIELD).h(px(26.)).flex().items_center().border_1().border_color(line(0.14)).bg(rgb(SUNKEN))
+fn field(input: &Entity<InputState>, name: SharedString, running: bool, color: Option<Hsla>, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
+    let h = tk.character.controls[Size::Sm as usize].height;
+    text_field(input, name)
+        .w(px(FIELD))
+        .h(px(h))
+        .disabled(!running)
+        .when_some(color, |field, color| field.text_color(color))
+        .editor(|editor| editor.text_align(TextAlign::Center))
 }

@@ -35,7 +35,7 @@ export const SearchInput = ({ value, placeholder, className, onChange }: SearchI
             {value ? (
                 <button
                     type="button"
-                    aria-label={t('search-clear')}
+                    aria-label={t('panel-search-clear')}
                     className="flex size-6 items-center justify-center rounded-[7px] text-(--deck-fg-3) hover:bg-white/6 hover:text-(--deck-fg)"
                     onClick={handleClear}
                 >

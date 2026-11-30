@@ -11,11 +11,17 @@ use client::{
     library::{Game, GameId, Support, by_name},
 };
 use gpui_kit::{
-    Animation, AnimationExt, App, Context, Div, Entity, FontWeight, IntoElement, ObjectFit, Render, SharedString, Stateful, Window,
+    App, Context, Div, Entity, IntoElement, ObjectFit, Render, Role as Aria, SharedString, Stateful, Window,
     component::{h_flex, input::InputState, scroll::ScrollableElement, v_flex},
     div, img,
     prelude::*,
-    px, rgb,
+    px,
+};
+use tweak_ui::{
+    Radius, Role, Text,
+    motion::cycle,
+    tokens,
+    widgets::{Edge, Press, Size, Variant, bar, button, clipped, control, eyebrow, icon, list_row, panel, text, text_field},
 };
 
 use model::Ref;
@@ -25,10 +31,9 @@ use crate::{
     settings::{Lead, Settings},
     ui::{
         assets::Icon,
+        input::{filter_input, slash},
         key,
         text::{failed, t},
-        theme::*,
-        widgets::{filter, filter_input, icon, list_row, mono, notice, square},
     },
 };
 
@@ -103,7 +108,7 @@ impl Sidebar {
             .map(|record| Away {
                 id: GameId::of(&record.id),
                 record: record.id.clone(),
-                name: record.name.to_uppercase().into(),
+                name: record.name.clone().into(),
                 search: record.name.to_lowercase(),
                 thumbnail: record.thumbnail.clone(),
             })
@@ -112,66 +117,64 @@ impl Sidebar {
         self.away_of = (catalog, ids);
     }
 
-    fn game_row(&self, number: usize, game: &Game, cx: &mut Context<Self>) -> impl IntoElement {
+    fn game_row(&self, number: usize, game: &Game, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let warn = tokens(cx).color.warning.ink;
         let id = game.id.clone();
         self.row(number, &game.id, SharedString::from(&game.name), game.thumbnail.clone(), game.support == Support::NoTrainer, cx)
-            .on_click(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.open(id.clone(), cx))))
-            .when((self.marks)(&game.id, cx).live, |row| row.child(live_label(cx)))
-            .when(game.support == Support::UpdatePending, |row| row.child(icon(Icon::Warn, 14., rgb(WARN))))
+            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.open(id.clone(), cx))))
+            .when((self.marks)(&game.id, cx).live, |row| row.child(live_label(window, cx)))
+            .when(game.support == Support::UpdatePending, |row| row.child(icon(Icon::Warn.path(), 14., warn)))
     }
 
     fn away_row(&self, number: usize, away: &Away, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
         let record = away.record.clone();
         self.row(number, &away.id, away.name.clone(), away.thumbnail.clone(), true, cx)
-            .on_click(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.browse(record.clone(), cx))))
-            .child(mono(t(cx, key::TRAINER_NOT_INSTALLED), TYPE_CAPTION).flex_none().text_color(rgb(GHOST)))
+            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.browse(record.clone(), cx))))
+            .child(text(Text::Tag, t(cx, key::TRAINER_NOT_INSTALLED), cx).flex_none().text_color(tk.color.text_4))
     }
 
     /// A row's mark, lead and name; `faint`: no trainer, or not installed.
     fn row(&self, number: usize, game: &GameId, name: SharedString, thumbnail: Option<String>, faint: bool, cx: &App) -> Stateful<Div> {
-        let accent = rgb(accent(cx));
+        let tk = tokens(cx);
         let current = Some(game) == self.library.read(cx).open_id();
         let name_color = match (current, faint) {
-            (true, _) => accent,
-            (false, true) => rgb(FAINT),
-            (false, false) => rgb(TEXT_2),
+            (true, _) => tk.color.accent.ink,
+            (false, true) => tk.color.text_4,
+            (false, false) => tk.color.text_2,
         };
         let lead = match self.settings.read(cx).prefs().lead {
-            Lead::Number => mono(format!("{number:02}"), TYPE_LABEL)
+            Lead::Number => text(Text::Meta, format!("{number:02}"), cx)
                 .w(px(22.))
                 .flex_none()
-                .text_color(if current { accent } else { rgb(FAINT) })
+                .text_color(if current { tk.color.accent.ink } else { tk.color.text_4 })
                 .into_any_element(),
             Lead::Thumbnail => div()
                 .size(px(22.))
                 .flex_none()
-                .bg(rgb(AVATAR))
+                .rounded(tk.radius(Radius::Sm))
+                .overflow_hidden()
+                .bg(tk.color.hover)
                 .when_some(thumbnail, |lead, url| lead.child(img(url).size_full().object_fit(ObjectFit::Cover).grayscale(faint)))
                 .into_any_element(),
         };
-        list_row(("game", number), current)
+        let row = list_row(("game", number), current, cx)
             .h(px(36.))
             .flex_none()
-            .pl(px(16.))
-            .pr(px(14.))
-            .gap(px(10.))
-            .child(div().w(px(8.)).flex_none().when(current, |cell| cell.child(square(6., accent))))
+            .px(tk.u(2.))
+            .gap(tk.u(2.5))
+            .child(div().w(px(8.)).flex_none().when(current, |cell| cell.child(div().size(px(6.)).flex_none().bg(tk.color.accent.base))))
             .child(lead)
+            // 13 px, not the role's 14: a list of names reads tighter.
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(TYPE_BODY))
-                    .text_color(name_color)
-                    .child(name),
-            )
+                clipped(("game-name", number), Text::Name, name.clone()).text_size(tk.text(13.)).flex_1().min_w_0().text_color(name_color),
+            );
+        control(row, Aria::Button, name, cx)
     }
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.filter.read(cx).value().to_lowercase();
         let games = self.library.read(cx).games().to_vec();
         // Favorites first; the numbers follow that order and stay through the filter.
@@ -192,85 +195,100 @@ impl Render for Sidebar {
             let shown: Vec<_> = shown.into_iter().filter(|(_, game)| game.search.contains(&query)).collect();
             let away: Vec<_> = away.into_iter().filter(|(_, away)| away.search.contains(&query)).collect();
             if sectioned && shown.len() + away.len() > 0 {
-                rows.push(section_title(title, shown.len() + away.len()).into_any_element());
+                rows.push(section_title(title, shown.len() + away.len(), cx).into_any_element());
             }
-            rows.extend(shown.into_iter().map(|(number, game)| self.game_row(number, game, cx).into_any_element()));
+            rows.extend(shown.into_iter().map(|(number, game)| self.game_row(number, game, window, cx).into_any_element()));
             rows.extend(away.into_iter().map(|(number, away)| self.away_row(number, away, cx).into_any_element()));
         }
+        let tk = tokens(cx);
         if rows.is_empty() && !games.is_empty() {
-            rows.push(mono(t(cx, key::LIBRARY_NO_MATCH), TYPE_LABEL).px(px(16.)).py(px(10.)).text_color(rgb(FAINT)).into_any_element());
+            rows.push(
+                text(Text::Meta, t(cx, key::LIBRARY_NO_MATCH), cx)
+                    .px(tk.u(2.))
+                    .py(tk.u(2.5))
+                    .text_color(tk.color.text_4)
+                    .into_any_element(),
+            );
         }
-        v_flex()
+        let add = button("add", t(cx, key::LIBRARY_ADD), Variant::Ghost, Role::Neutral, Size::Lg, cx)
+            .justify_start()
+            .w_full()
+            .h(px(44.))
+            .px(tk.u(4.))
+            .rounded_none()
+            .border_t_1()
+            .border_color(tk.color.stroke_1)
+            .text_color(tk.color.text_3)
+            .on_press(cx.listener(|view, _, window, cx| view.picker.update(cx, |picker, cx| picker.add(window, cx))));
+        bar(Edge::Right, cx)
+            .flex()
+            .flex_col()
             .w(px(WIDTH))
             .flex_none()
             .h_full()
-            .border_r_1()
-            .border_color(line(0.09))
-            .bg(alpha(BG, 0.82))
-            .child(
-                h_flex().h(px(44.)).flex_none().pl(px(16.)).pr(px(10.)).justify_between().border_b_1().border_color(line(0.07)).child(
-                    h_flex()
-                        .gap(px(7.))
-                        .child(mono(t(cx, key::LIBRARY_GAMES), TYPE_LABEL).text_color(rgb(DIM)))
-                        .child(mono("/", TYPE_LABEL).text_color(rgb(GHOST)))
-                        .child(mono(games.len().to_string(), TYPE_LABEL).text_color(rgb(TEXT_2))),
-                ), // Hidden until reordering works (needs `icon_button`): .child(icon_button("sort", Icon::Sort, 30., 15.))
-            )
-            .child(
-                filter(&self.filter, cx)
-                    .h(px(34.))
-                    .flex_none()
-                    .mx(px(12.))
-                    .mt(px(10.))
-                    .mb(px(6.))
-                    .px(px(10.))
-                    .border_1()
-                    .border_color(line(0.1)),
-            )
-            .child(v_flex().id("games").flex_1().min_h_0().pt(px(4.)).pb(px(12.)).children(rows).overflow_y_scrollbar())
             .child(
                 h_flex()
-                    .id("add")
                     .h(px(44.))
                     .flex_none()
-                    .px(px(16.))
-                    .border_t_1()
-                    .border_color(line(0.07))
-                    .cursor_pointer()
-                    .text_color(rgb(DIM))
-                    .hover(|style| style.text_color(rgb(TEXT)))
-                    .on_click(cx.listener(|view, _, window, cx| view.picker.update(cx, |picker, cx| picker.add(window, cx))))
-                    .child(mono(t(cx, key::LIBRARY_ADD), TYPE_LABEL)),
+                    .pl(tk.u(4.))
+                    .pr(tk.u(2.5))
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(tk.color.stroke_1)
+                    .child(
+                        h_flex()
+                            .gap(tk.u(1.75))
+                            .child(text(Text::Meta, t(cx, key::LIBRARY_GAMES), cx).text_color(tk.color.text_3))
+                            .child(text(Text::Meta, "/", cx).text_color(tk.color.text_4))
+                            .child(text(Text::Meta, games.len().to_string(), cx).text_color(tk.color.text_2)),
+                    ), // Hidden until reordering works (needs `icon_button`): .child(icon_button("sort", ...))
             )
+            .child(
+                text_field(&self.filter, t(cx, key::LIBRARY_FILTER))
+                    .flex_none()
+                    .mx(tk.u(3.))
+                    .mt(tk.u(2.5))
+                    .mb(tk.u(1.5))
+                    .leading(slash(cx)),
+            )
+            .child(v_flex().id("games").flex_1().min_h_0().px(tk.u(2.)).pt(tk.u(1.)).pb(tk.u(3.)).children(rows).overflow_y_scrollbar())
+            .child(add)
     }
 }
 
-fn live_label(cx: &App) -> impl IntoElement {
-    let label = mono(t(cx, key::LIBRARY_LIVE), TYPE_CAPTION).font_weight(FontWeight::BOLD).text_color(rgb(accent(cx)));
-    label
-        .with_animation("live", Animation::new(Duration::from_millis(1200)).repeat(), |label, t| {
-            label.opacity(if t < 0.5 { 1. } else { 0.35 })
-        })
-        .into_any_element()
+/// Blinks while motion is full: the kit's loop is still at a lower level or under the system's reduced motion.
+fn live_label(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let dim = cycle("live", Duration::from_millis(1200), window, cx).is_some_and(|at| at >= 0.5);
+    text(Text::Tag, t(cx, key::LIBRARY_LIVE), cx).text_color(tokens(cx).color.accent.ink).opacity(if dim { 0.35 } else { 1. })
 }
 
-fn section_title(title: SharedString, count: usize) -> impl IntoElement {
+fn section_title(title: SharedString, count: usize, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
     h_flex()
         .h(px(26.))
         .flex_none()
-        .px(px(16.))
-        .gap(px(7.))
-        .child(mono(title, TYPE_CAPTION).text_color(rgb(DIM)))
-        .child(mono(format!("{count:02}"), TYPE_CAPTION).text_color(rgb(GHOST)))
+        .px(tk.u(2.))
+        .gap(tk.u(1.75))
+        .child(eyebrow(title, cx))
+        .child(text(Text::Eyebrow, format!("{count:02}"), cx).text_color(tk.color.text_4))
 }
 
 /// The pane before there is a game to open.
 pub fn vacant(library: &Library, cx: &App) -> impl IntoElement {
-    match library.list() {
-        Load::Pending => notice(t(cx, key::LIBRARY_SCANNING_TAG), t(cx, key::LIBRARY_SCANNING), t(cx, key::LIBRARY_SCANNING_BODY)),
-        Load::Failed(failure) => {
-            notice(t(cx, key::CATALOG_FAILED_TAG), t(cx, key::CATALOG_FAILED), failed(cx, key::CATALOG_FAILED_BODY, failure))
-        }
-        Load::Ready(_) => notice(t(cx, key::LIBRARY_EMPTY_TAG), t(cx, key::LIBRARY_EMPTY), t(cx, key::LIBRARY_EMPTY_BODY)),
-    }
+    let (tag, heading, body) = match library.list() {
+        Load::Pending => (key::LIBRARY_SCANNING_TAG, t(cx, key::LIBRARY_SCANNING), t(cx, key::LIBRARY_SCANNING_BODY)),
+        Load::Failed(failure) => (key::CATALOG_FAILED_TAG, t(cx, key::CATALOG_FAILED), failed(cx, key::CATALOG_FAILED_BODY, failure)),
+        Load::Ready(_) => (key::LIBRARY_EMPTY_TAG, t(cx, key::LIBRARY_EMPTY), t(cx, key::LIBRARY_EMPTY_BODY)),
+    };
+    let tk = tokens(cx);
+    panel(cx)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(tk.u(3.5))
+        .px(tk.u(6.))
+        .py(tk.u(14.))
+        .child(text(Text::Eyebrow, t(cx, tag), cx).text_color(tk.color.text_3))
+        .child(text(Text::Title, heading, cx).text_center().text_color(tk.color.text_1))
+        .child(text(Text::Body, body, cx).max_w(px(420.)).text_center().text_color(tk.color.text_3))
 }

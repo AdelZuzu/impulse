@@ -1,24 +1,37 @@
-//! The window's content: the page, replayed as drawn while the open map over it moves. Over a game the page
-//! is the overlay's HUD, with the map in a dock of its own.
+//! The window's content: the kit's stage under the page, replayed as drawn while the open map over it moves, and the
+//! window's dialogs, toasts and tooltips. Over a game the page is the overlay's HUD, with no stage behind it.
 
 use std::{path::PathBuf, sync::Arc};
 
 use client::{Registry, storage::Paths};
-use gpui_kit::{Context, Entity, IntoElement, Render, StyleRefinement, Window, div, prelude::*, px, rgb};
+use gpui_kit::{App, Context, Entity, FocusHandle, IntoElement, Render, StyleRefinement, Window, deferred, div, prelude::*, px};
+use tweak_ui::{
+    Stage, Text, tokens,
+    widgets::{Dialogs, TipLayer, Toasts, dim, navigable, root_context, styled},
+};
 
 use crate::{
     map::{MapEvent, MapView},
+    overlay::Layer,
     page::Page,
     placement::Keeper,
     remote::Serve,
-    ui::{dialog::backdrop, theme::*},
 };
 
 const MAP_INSET: f32 = 40.;
+/// Under the kit's dialogs (8 to 10) and over the page: LINK A MAP, or a notice that comes up, opens over the map.
+const MAP_LAYER: usize = 7;
 
 pub struct Root {
     page: Entity<Page>,
     map: Entity<MapView>,
+    layer: Entity<Layer>,
+    stage: Entity<Stage>,
+    dialogs: Dialogs,
+    toasts: Toasts,
+    tips: TipLayer,
+    /// The focus when nothing else has it: the kit's keys reach the root only through a focused element.
+    focus: FocusHandle,
     _placement: Entity<Keeper>,
 }
 
@@ -35,41 +48,58 @@ impl Root {
     ) -> Self {
         let paths = Paths::new(data_dir);
         let placement = cx.new(|cx| Keeper::new(&paths, window, cx));
+        // Before the page: it opens the disclaimer as it is made.
+        let dialogs = Dialogs::new(window, cx);
+        // The page opens the look (its settings): the kit's hosts and the stage read it.
         let page = cx.new(|cx| Page::new(registry, plugins, paths, serve, elevated, window, cx));
-        let map = page.read(cx).map().clone();
+        let (toasts, tips) = (Toasts::new(window, cx), TipLayer::new(window, cx));
+        let stage = cx.new(|cx| Stage::new(window, cx));
+        let (map, layer) = (page.read(cx).map().clone(), page.read(cx).layer().clone());
         cx.observe(&map, |_, _, cx| cx.notify()).detach();
-        // LINK A MAP opens from the page or the map's toolbar: it is drawn over both.
-        let linker = map.read(cx).linker().clone();
-        cx.observe(&linker, |_, _, cx| cx.notify()).detach();
-        Self { page, map, _placement: placement }
+        cx.observe(&layer, |_, _, cx| cx.notify()).detach();
+        let focus = cx.focus_handle();
+        // A dialog the page opened (the disclaimer) keeps its focus.
+        if window.focused(cx).is_none() {
+            focus.focus(window, cx);
+        }
+        cx.on_focus_lost(window, |root, window, cx| root.focus.focus(window, cx)).detach();
+        Self { page, map, layer, stage, dialogs, toasts, tips, focus, _placement: placement }
     }
 
     /// The map over the dimmed page; a click beside it closes it.
-    fn modal(&self) -> impl IntoElement {
+    fn modal(&self, cx: &App) -> impl IntoElement {
         let map = self.map.clone();
-        backdrop("map-backdrop").p(px(MAP_INSET)).on_click(move |_, _, cx| map.update(cx, |_, cx| cx.emit(MapEvent::Close))).child(
-            div()
-                .id("map-modal")
-                .size_full()
-                .border_1()
-                .border_color(line(0.14))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(self.map.clone()),
-        )
+        div()
+            .id("map-backdrop")
+            .occlude()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(dim(cx))
+            .p(px(MAP_INSET))
+            .on_click(move |_, _, cx| map.update(cx, |_, cx| cx.emit(MapEvent::Close)))
+            .child(div().id("map-modal").size_full().border_1().border_color(tokens(cx).color.stroke_2).occlude().child(self.map.clone()))
     }
 }
 
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = tokens(cx);
         let modal = self.page.read(cx).map_modal(cx);
-        div()
+        let full = || StyleRefinement::default().absolute().top_0().left_0().size_full();
+        navigable(styled(div(), Text::Body, t))
+            .track_focus(&self.focus)
+            .key_context(root_context("Impulse"))
             .relative()
             .size_full()
-            .font(ui_font_of(cx))
-            .text_size(px(TYPE_LEAD))
-            .text_color(rgb(TEXT))
-            .child(self.page.clone().cached(StyleRefinement::default().size_full()))
-            .when(modal, |root| root.child(self.modal()))
-            .children(Some(self.map.read(cx).linker().clone()).filter(|linker| linker.read(cx).is_open()))
+            .font(t.ui_font())
+            .text_color(t.color.text_1)
+            .when(!self.layer.read(cx).is_over(), |root| root.child(self.stage.clone().cached(full())))
+            .child(div().absolute().size_full().child(self.page.clone().cached(StyleRefinement::default().size_full())))
+            .child(self.dialogs.clone())
+            .when(modal, |root| root.child(deferred(self.modal(cx)).with_priority(MAP_LAYER)))
+            .child(self.toasts.clone())
+            .child(self.tips.clone())
     }
 }

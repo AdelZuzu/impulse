@@ -3,7 +3,7 @@ use std::{fs, sync::Arc, time::Duration};
 use futures::future::BoxFuture;
 use model::{Args, Attach, Cheat, Failure, FailureKind, Kind, Launch, Pick, Plan, Ref, Runner, Target, Trainer};
 
-use super::{PINNED, Sheet, Shelf, Span, Step, TOP_TICK, Values, changes, round_to, step};
+use super::{PINNED, Sheet, Shelf, Span, Step, Values, changes, round_to, step};
 use crate::{
     Load,
     library::{GameId, Stamp},
@@ -75,20 +75,15 @@ fn hotkey_steps_keep_the_origin_and_do_not_drift() {
 }
 
 #[test]
-fn steps_count_from_min() {
+fn steps_count_from_min_and_a_coarse_one_is_every_stop() {
     let span = Span { min: 3., max: 21., step: 2. };
-    assert_eq!(span.value(0), 3.);
-    assert_eq!(span.value(TOP_TICK), 21.);
-    assert!((0..=TOP_TICK).all(|tick| (span.value(tick) - 3.) % 2. == 0.));
-}
-
-#[test]
-fn wheel_moves_a_coarse_step() {
-    let span = Span { min: 0., max: 10., step: 5. };
-    assert_eq!(span.nudge(0., true), 5.);
-    assert_eq!(span.nudge(5., true), 10.);
-    assert_eq!(span.nudge(10., true), 10.);
-    assert_eq!(span.nudge(5., false), 0.);
+    assert_eq!((span.snap(4.2), span.snap(30.), span.stops()), (5., 21., 10));
+    assert_eq!(Span { min: 0., max: 10., step: 5. }.stops(), 3);
+    assert_eq!(Span { min: 0., max: 100., step: 0.1 }.stops(), 10);
+    let large = Span { min: 1e8, max: 1e8 + 4., step: 1. };
+    assert_eq!((large.position(1e8 + 2.), large.value(4.), large.value(1.)), (2., 1e8 + 4., 1e8 + 1.));
+    let odd = Span { min: 0., max: 10., step: 3. };
+    assert_eq!((odd.stops(), odd.value(3.), odd.snap(10.)), (4, 10., 10.));
 }
 
 struct Idle;

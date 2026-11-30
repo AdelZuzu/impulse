@@ -4,18 +4,17 @@ use std::sync::Arc;
 
 use client::library::{Game, GameId, titles::likeness};
 use gpui_kit::{
-    Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
-    component::{
-        h_flex,
-        input::{Input, InputState},
-        scroll::ScrollableElement,
-        v_flex,
-    },
+    App, Context, Entity, IntoElement, Render, ScrollHandle, Subscription, Window,
+    component::{h_flex, input::InputState, scroll::ScrollableElement, v_flex},
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
 use model::Ref;
+use tweak_ui::{
+    Text, tokens,
+    widgets::{DialogHandle, ListBox, Press, clipped, list_option, text as draw_text, text_field},
+};
 
 use super::{
     Maps,
@@ -24,11 +23,10 @@ use super::{
 use crate::{
     library::Library,
     ui::{
-        dialog::dialog,
+        dialog::{show, titled},
+        input::filter_input,
         key,
         text::{t, text},
-        theme::*,
-        widgets::{filter_input, list_row, mono},
     },
 };
 
@@ -42,33 +40,45 @@ struct Open {
     order: Vec<usize>,
     names: Vec<String>,
     filter: Entity<InputState>,
+    scroll: ScrollHandle,
     _typed: Subscription,
 }
 
 pub struct TitlePicker {
     titles: Entity<Titles>,
     library: Entity<Library>,
+    /// What the last dialog showed: it stays for the card's exit, and the next one replaces it.
     open: Option<Open>,
-    focus: FocusHandle,
+    dialog: Option<DialogHandle>,
 }
 
 impl TitlePicker {
     pub fn new(maps: Entity<Maps>, library: Entity<Library>, cx: &mut Context<Self>) -> Self {
         let titles = maps.read(cx).titles().clone();
         cx.subscribe(&titles, |picker, _, _: &TitlesEvent, cx| picker.order(cx)).detach();
-        Self { titles, library, open: None, focus: cx.focus_handle() }
+        Self { titles, library, open: None, dialog: None }
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
+    pub fn is_open(&self, cx: &App) -> bool {
+        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
     }
 
     /// Opens for `game`; the sources are asked for their titles again.
     pub fn open(&mut self, game: &Game, window: &mut Window, cx: &mut Context<Self>) {
         let (filter, typed) = filter_input(key::PICKER_FILTER, window, cx);
-        filter.update(cx, |filter, cx| filter.focus(window, cx));
         let (game, name) = (game.id.clone(), game.name.clone());
-        self.open = Some(Open { game, name, order: Vec::new(), names: Vec::new(), filter, _typed: typed });
+        self.open = Some(Open {
+            game,
+            name,
+            order: Vec::new(),
+            names: Vec::new(),
+            filter: filter.clone(),
+            scroll: ScrollHandle::new(),
+            _typed: typed,
+        });
+        self.dialog = show(titled(key::MAP_LINK_TITLE, 520., cx.entity(), cx), window, cx);
+        // After the dialog took the focus for its card.
+        filter.update(cx, |filter, cx| filter.focus(window, cx));
         self.order(cx);
         self.titles.update(cx, |titles, cx| titles.refresh(cx));
     }
@@ -81,15 +91,11 @@ impl TitlePicker {
         cx.notify();
     }
 
-    fn choose(&mut self, title: &Ref, cx: &mut Context<Self>) {
-        let Some(open) = self.open.take() else { return };
+    fn choose(&mut self, title: &Ref, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open.as_ref().filter(|_| self.is_open(cx)) else { return };
         self.library.update(cx, |library, cx| library.set_link(&open.game, title, cx));
-        cx.notify();
-    }
-
-    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.open.take().is_some() {
-            cx.notify();
+        if let Some(handle) = &self.dialog {
+            handle.close(window, cx);
         }
     }
 }
@@ -97,6 +103,7 @@ impl TitlePicker {
 impl Render for TitlePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(open) = self.open.as_ref() else { return div().into_any_element() };
+        let tk = tokens(cx);
         let query = open.filter.read(cx).value().trim().to_lowercase();
         let titles_of = self.titles.read(cx);
         let titles = titles_of.all();
@@ -107,44 +114,52 @@ impl Render for TitlePicker {
             .filter_map(|&at| titles.get(at).map(|title| (at, title)))
             .take(SHOWN)
             .map(|(at, title)| {
-                let store = title.stores.first().map_or(String::new(), |id| id.store().to_uppercase());
-                let source = titles_of.name(title.id.source()).map(|name| text(cx, name).to_uppercase());
+                let store = title.stores.first().map_or(String::new(), |id| id.store().to_owned());
+                let source = titles_of.name(title.id.source()).map(|name| text(cx, name));
                 let id = title.id.clone();
-                list_row(("title", at), false)
+                list_option(("title", at), title.name.clone(), false, cx)
                     .h(px(32.))
                     .flex_none()
-                    .px(px(10.))
-                    .gap(px(12.))
+                    .px(tk.u(2.5))
+                    .gap(tk.u(3.))
                     .justify_between()
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose(&id, cx)))
-                    .child(mono(title.name.to_uppercase(), TYPE_SMALL).text_color(rgb(TEXT_2)).overflow_hidden().text_ellipsis())
+                    .on_activate(cx.listener(move |view, _, window, cx| view.choose(&id, window, cx)))
+                    .child(clipped(("title-name", at), Text::Body, title.name.clone()).min_w_0().text_color(tk.color.text_2))
                     .child(
                         h_flex()
                             .flex_none()
-                            .gap(px(8.))
-                            .child(mono(store, TYPE_CAPTION).text_color(rgb(FAINT)))
-                            .children(source.map(|source| mono(source, TYPE_CAPTION).text_color(rgb(MUTED)))),
+                            .gap(tk.u(2.))
+                            .child(draw_text(Text::Meta, store, cx).text_color(tk.color.text_4))
+                            .children(source.map(|source| draw_text(Text::Meta, source, cx).text_color(tk.color.text_3))),
                     )
             })
             .collect();
-        let field = h_flex()
-            .h(px(36.))
-            .px(px(10.))
-            .border_1()
-            .border_color(line(0.14))
-            .bg(rgb(SUNKEN))
-            .child(Input::new(&open.filter).appearance(false).px_0().font_family(MONO).text_size(px(TYPE_FIELD)));
+        let field = text_field(&open.filter, t(cx, key::PICKER_FILTER));
         let list = match rows.is_empty() {
-            true => div().py(px(8.)).child(mono(t(cx, key::MAP_LINK_EMPTY), TYPE_LABEL).text_color(rgb(FAINT))).into_any_element(),
-            false => div().id("titles").max_h(px(320.)).flex().flex_col().children(rows).overflow_y_scrollbar().into_any_element(),
+            true => div()
+                .py(tk.u(2.))
+                .child(draw_text(Text::Hint, t(cx, key::MAP_LINK_EMPTY), cx).text_color(tk.color.text_4))
+                .into_any_element(),
+            false => div()
+                .relative()
+                .child(
+                    ListBox::new(
+                        div().id("titles").max_h(px(320.)).overflow_y_scroll().track_scroll(&open.scroll).flex().flex_col(),
+                        t(cx, key::MAP_LINK_TITLE),
+                        None,
+                    )
+                    .rows(rows),
+                )
+                .vertical_scrollbar(&open.scroll)
+                .into_any_element(),
         };
-        let body = v_flex()
-            .p(px(16.))
-            .gap(px(12.))
-            .child(mono(open.name.clone(), TYPE_LABEL).text_color(rgb(MUTED)).overflow_hidden().text_ellipsis())
-            .child(mono(t(cx, key::MAP_LINK_CAPTION), TYPE_CAPTION).text_color(rgb(DIM)))
+        v_flex()
+            .p(tk.u(4.))
+            .gap(tk.u(3.))
+            .child(clipped("link-subject", Text::Name, open.name.clone()).text_color(tk.color.text_2))
+            .child(draw_text(Text::Hint, t(cx, key::MAP_LINK_CAPTION), cx).text_color(tk.color.text_3))
             .child(field)
-            .child(list);
-        dialog("link", t(cx, key::MAP_LINK_TITLE), 520., &self.focus, Self::close, body, cx).into_any_element()
+            .child(list)
+            .into_any_element()
     }
 }

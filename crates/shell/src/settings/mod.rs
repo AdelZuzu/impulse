@@ -1,8 +1,12 @@
-//! The user's preferences in `settings.json`, kept here alone, and the SETTINGS dialog. The accent and
-//! reduce motion apply to every window.
+//! The user's preferences in `settings.json` and the look in `theme.json`, kept here alone, and the Settings dialog.
 
+mod advanced;
+mod appearance;
 mod folder_rows;
 mod folders;
+mod fonts;
+mod look;
+mod look_fields;
 mod view;
 
 use std::{
@@ -15,10 +19,13 @@ use gpui_kit::{App, Context, Entity};
 use i18n::Language;
 use serde::{Deserialize, Serialize};
 use sound::Cue;
+use tweak_theme::{Knobs, Overrides, Patch};
+use tweak_ui::{Words, set_words};
 
 use client::{
     Registry,
     library::GameId,
+    looks::{Looks, Refused},
     storage::{Paths, Stored},
 };
 pub(super) use folders::Folders;
@@ -28,10 +35,11 @@ pub(super) use view::{Looked, SettingsView, Tabs, label, row};
 use super::{
     sources::{Sources, SourcesChanged},
     ui::{
-        text::Texts,
-        theme::{ACCENTS, set_look},
+        Look as Drawn, key,
+        text::{Texts, t},
     },
 };
+use look::Look;
 
 /// The leading item of a sidebar row.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -96,11 +104,13 @@ impl Sounds {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// A name of `ACCENTS`; an unknown one means the first.
+    /// The accent an older build kept by name, until it is in `theme.json`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     accent: String,
     pub lead: Lead,
     pub panels: Panels,
-    pub reduce_motion: bool,
+    /// Off, the default: the game's art shows behind its title.
+    pub no_banner: bool,
     pub game: Option<GameId>,
     /// Off, the default: the close button hides Impulse in the tray.
     pub quit_on_close: bool,
@@ -127,14 +137,6 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    pub fn accent(&self) -> u32 {
-        ACCENTS.iter().find(|(name, ..)| *name == self.accent).unwrap_or(&ACCENTS[0]).1
-    }
-
-    pub fn set_accent(&mut self, color: u32) {
-        self.accent = ACCENTS.iter().find(|(_, other, _)| *other == color).map_or_else(String::new, |(name, ..)| (*name).to_owned());
-    }
-
     /// The language the user picked, if it ships.
     pub fn chosen(&self) -> Option<Language> {
         self.language.as_deref().and_then(Language::find)
@@ -147,6 +149,7 @@ impl Prefs {
 
 pub struct Settings {
     prefs: Stored<Prefs>,
+    look: Look,
     /// The sources' catalogs, for each language's `Texts`.
     registry: Arc<Registry>,
 }
@@ -159,7 +162,12 @@ impl Settings {
             cx.refresh_windows();
         })
         .detach();
-        let settings = Self { prefs: Stored::load(paths.settings()), registry };
+        let mut prefs = Stored::<Prefs>::load(paths.settings());
+        let (look, moved) = Look::open(paths, &prefs.accent, cx);
+        if moved && !prefs.accent.is_empty() {
+            prefs.edit(|prefs| prefs.accent.clear());
+        }
+        let settings = Self { prefs, look, registry };
         settings.apply(cx);
         settings
     }
@@ -175,20 +183,95 @@ impl Settings {
         cx.notify();
     }
 
+    /// A knob changed: drawn at once, written once it settles.
+    pub fn tweak(&mut self, edit: impl FnOnce(&mut Knobs), cx: &mut Context<Self>) {
+        self.look.tweak(edit, cx);
+        Self::looked(cx);
+    }
+
+    /// A built-in preset, the user's keys dropped.
+    pub fn pick(&mut self, preset: &str, cx: &mut Context<Self>) {
+        self.look.pick(preset, cx);
+        Self::looked(cx);
+    }
+
+    /// A theme file pasted; anything but one changes nothing.
+    pub fn paste(&mut self, json: &str, cx: &mut Context<Self>) {
+        self.look.paste(json, cx);
+        Self::looked(cx);
+    }
+
+    pub fn colors(&self, cx: &App) -> Overrides {
+        self.look.colors(cx)
+    }
+
+    /// A color set by hand (`overrides`' `slot`), or `None` back to the derived one.
+    pub fn recolor(&mut self, slot: &str, color: Option<u32>, cx: &mut Context<Self>) {
+        self.look.recolor(slot, color, cx);
+        Self::looked(cx);
+    }
+
+    /// A knob back to what its preset and language give.
+    pub fn forget(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.look.forget(key, cx);
+        Self::looked(cx);
+    }
+
+    pub fn looks(&self) -> &Looks {
+        self.look.looks()
+    }
+
+    /// The look on screen kept as `name`.
+    pub fn save_look(&mut self, name: &str, cx: &mut Context<Self>) -> Result<(), Refused> {
+        let saved = self.look.save(name, cx);
+        cx.notify();
+        saved
+    }
+
+    pub fn load_look(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.look.load(id, cx);
+        Self::looked(cx);
+    }
+
+    pub fn remove_look(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.look.remove(id);
+        cx.notify();
+    }
+
+    pub fn rename_look(&mut self, id: u32, name: &str, cx: &mut Context<Self>) -> Result<(), Refused> {
+        let renamed = self.look.rename(id, name);
+        cx.notify();
+        renamed
+    }
+
+    fn looked(cx: &mut Context<Self>) {
+        cx.set_global(Drawn);
+        cx.notify();
+    }
+
     fn apply(&self, cx: &mut App) {
-        let (accent, language) = (self.prefs.accent(), self.prefs.language());
-        let look = set_look(cx, accent, language);
-        let texts = cx.try_global::<Texts>().is_none_or(|texts| texts.language() != language);
-        if texts {
+        let language = self.prefs.language();
+        if cx.try_global::<Texts>().is_none_or(|texts| texts.language() != language) {
             cx.set_global(Texts::new(language, &self.registry.texts()));
             gpui_kit::component::set_locale(language.tag);
-        }
-        if look || texts {
+            let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
+            set_words(cx, words);
+            tweak_ui::look::set_defaults(cx, fonts(language));
+            cx.set_global(Drawn);
             // Cached views draw again only when refreshed.
             cx.refresh_windows();
         }
-        cx.set_reduce_motion(self.prefs.reduce_motion);
     }
+}
+
+/// The language's fallbacks, and its font where the presets' fonts lack its script: a font the user chose still wins.
+fn fonts(language: Language) -> Patch {
+    let mut patch = Patch::new();
+    patch.insert("fallbacks".into(), language.fallbacks.to_vec().into());
+    if let Some(font) = language.fonts.first().filter(|_| language.is_cyrillic() || language.is_cjk()) {
+        patch.insert("font".into(), (*font).into());
+    }
+    patch
 }
 
 #[cfg(test)]
@@ -196,13 +279,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_fields_and_unknown_accents_mean_the_defaults() {
-        let prefs: Prefs = serde_json::from_str(r#"{"accent":"PINK","lead":"number"}"#).unwrap();
-        assert!(prefs.accent() == ACCENTS[0].1 && prefs.lead == Lead::Number && prefs.panels == Panels::Top);
-        let mut cyan: Prefs = serde_json::from_str(r#"{"accent":"CYAN"}"#).unwrap();
-        assert!(cyan.accent() == ACCENTS[2].1 && cyan.lead == Lead::Thumbnail);
-        cyan.set_accent(ACCENTS[1].1);
-        assert_eq!(cyan.accent, "AMBER");
+    fn missing_fields_mean_the_defaults_and_a_moved_accent_is_no_longer_written() {
+        let mut prefs: Prefs = serde_json::from_str(r#"{"accent":"CYAN","lead":"number"}"#).unwrap();
+        assert!(prefs.accent == "CYAN" && prefs.lead == Lead::Number && prefs.panels == Panels::Top);
+        assert!(serde_json::to_string(&prefs).unwrap().contains("CYAN"), "kept until the theme holds it");
+        prefs.accent.clear();
+        assert!(!serde_json::to_string(&prefs).unwrap().contains("accent"));
     }
 
     #[test]

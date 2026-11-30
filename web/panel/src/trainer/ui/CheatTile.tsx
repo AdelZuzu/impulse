@@ -113,7 +113,9 @@ const CheatTileBase = ({ sheet, cheat, row, value, disabled, first }: CheatTileP
             className={cn(stacked && 'ml-auto', 'border-transparent bg-transparent')}
             icon={pinned ? 'pin-off' : 'pin'}
             label={
-                pinned ? t('cheat-unpin', { name: row.name }) : t('cheat-pin', { name: row.name })
+                pinned
+                    ? t('panel-cheat-unpin', { name: row.name })
+                    : t('panel-cheat-pin', { name: row.name })
             }
             active={pinned}
             size="sm"

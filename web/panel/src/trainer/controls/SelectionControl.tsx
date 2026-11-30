@@ -56,7 +56,9 @@ export const SelectionControl = ({
     }, [disabled]);
 
     if (options.length === 0) {
-        return <span className="text-[12px] text-(--deck-fg-4)">{t('control-no-options')}</span>;
+        return (
+            <span className="text-[12px] text-(--deck-fg-4)">{t('panel-control-no-options')}</span>
+        );
     }
 
     const selected = Math.min(Math.max(Math.round(shown ?? 0), 0), options.length - 1);

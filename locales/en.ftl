@@ -1,0 +1,759 @@
+## Shared
+
+off = Off
+on = On
+decrease = Decrease
+increase = Increase
+close = Close
+# A number's marks: between thousands, before decimals.
+number-group = ,
+number-decimal = .
+
+## Tray: Windows menu words
+
+tray-open = Open Impulse
+tray-stop = Stop trainer
+tray-overlay = Overlay
+tray-quit = Quit
+
+## Failures: a kind's words fit after "It could not be loaded:"
+
+failure-offline = no connection
+failure-signed-out = signed out
+failure-not-found = not found
+failure-unsupported = not supported yet
+failure-setup-needed = a setting is missing: see Settings, App
+failure-game-not-found = the game was not found
+failure-launch-failed = the launcher could not start the game: the log has the details
+failure-not-started = the game did not start in time: check its launcher, then try again
+failure-not-running = the game was not started in time: start it yourself, then try again
+failure-game-exited = the game closed before the trainer got in
+failure-refused = refused
+failure-elevation = the game runs as administrator: accept the prompt to attach
+failure-protected = the game's protection keeps trainers out
+failure-needs-64 = the trainer needs the game's 64-bit build: start that one
+failure-needs-32 = the trainer needs the game's 32-bit build: start that one
+failure-load-failed = the trainer could not get into the game: the log has the details
+failure-trainer-failed = the trainer did not start in the game: the log has the details
+failure-restart = the game is already running: close it, then start it from here
+failure-internal = something went wrong: the log has the details
+failure-place = { $why }: see Settings, App
+
+## Page
+
+catalog-failed-tag = [ No catalog ]
+catalog-failed = The game catalog is unavailable
+catalog-failed-body = It could not be downloaded: { $why }. Impulse tries again on the next start.
+library-filter = filter
+picker-filter = game name
+# Optional selector: $count
+page-search = search { $trainers } trainers
+page-search-none = search trainers
+page-search-key = Ctrl K
+page-add-game = Add game
+page-get-on = Get on { $store }
+page-add-manually = Add game manually...
+page-signed-out = Not signed in
+page-elevated = Running as administrator: games run as administrator attach without a prompt
+page-overlay = Overlay
+page-star = Star
+page-folder = Open the game's folder
+page-launcher = Open in { $launcher }
+page-source = Game source
+page-custom = Custom
+page-live = Live
+page-active = { $active }/{ $total } active
+page-idle = Idle
+page-log = Log
+page-binding = Press keys · Esc cancel · Bksp default
+page-binding-unbind = Press keys · Esc cancel · Bksp default · Del unbind
+page-hotkeys-on = Hotkeys on
+page-hotkeys-off = Hotkeys off
+disclaimer-title = Before you start
+disclaimer-body = Impulse is an unofficial client for your own { $sources } account and install. It signs in through the session that app already has on this PC, uses the files in its folder and asks the service for your games and trainers on your behalf. It never asks for your password, and your account data stays on this PC apart from those requests. Impulse is not affiliated with or endorsed by the service. Trainers can get you banned in online games: use them at your own risk.
+disclaimer-accept = I agree
+disclaimer-exit = Exit
+signed-out-title = Sign-in failed
+signed-out-body = Impulse could not sign in to { $sources }. Make sure it is installed and signed in on this PC and that you are online, then try again. Trainers cannot load until it works.
+signed-out-retry = Try again
+signed-out-why = Reason: { $why }
+signed-out-trying = Signing in…
+signed-out-close = Close
+page-minimize = Minimize
+page-maximize = Maximize
+page-restore = Restore
+
+## Library
+
+library-favorites = Favorites
+library-games = Games
+library-no-match = No games match
+library-add = + Add
+library-live = Live
+library-scanning-tag = [ Scanning ]
+library-scanning = Looking for installed games
+library-scanning-body = Reading the game catalog and your launchers.
+library-empty-tag = [ No games ]
+library-empty = No installed games found
+library-empty-body = Impulse looks in Steam, Epic, GOG, Ubisoft, Xbox, Rockstar and EA for games it has trainers for.
+library-source-exe = EXE  { $file }
+library-source-add = + Add .exe
+library-source-change = Change .exe
+library-source-remove = Remove .exe
+library-source-trainer = Change trainer...
+library-source-own-trainer = Its own trainer
+
+## Picker
+
+picker-title = Add a game
+picker-owned = More than one game matches: which one is it?
+picker-unowned = No catalog game matches: find it by name
+picker-in-library = { $store }  In library
+picker-prompt = Select the game's .exe
+picker-trainer-title = Choose a trainer
+picker-trainer = Its other stores first, then by name: a trainer for another build may not fit
+picker-in-use = In use
+picker-find-title = Find a game
+picker-find = Every trainer by name · ↑ ↓ to choose, Enter to open
+
+## Cheats
+
+cheats-failed-tag = [ No data ]
+cheats-failed = The cheat list is not downloaded
+cheats-failed-body = It could not be downloaded: { $why }. Impulse tries again when you open the game.
+cheats-filter = filter mods
+cheats-pinned = Pinned
+cheats-kept = It is kept on disk after the first download.
+cheats-notes = Read before playing
+cheats-no-trainer-tag = [ No trainer ]
+cheats-no-trainer = No trainer for { $game } yet
+cheats-no-trainer-body = There is no trainer for this game yet. Impulse will flag it in your library as soon as one ships.
+cheats-other-store = There is none for this store yet, but its { $store } release has one. Builds can differ between stores, so it may not fit yours.
+cheats-use-trainer = Use the { $store } trainer
+cheats-other-trainer = Other trainer...
+cheats-not-installed = Not installed · add the game to use its mods
+cheats-loading-tag = [ Loading ]
+cheats-loading = Loading the cheat list
+# Optional selector: $count
+cheats-shown = { $shown } mods
+cheats-no-match = No mods match the filter
+cheats-updated = Game updated
+cheats-updated-body = This build is newer than the trainer supports. Mods may not work until the trainer is updated.
+cheats-set = Set
+cheats-set-done = OK
+cheats-execute = Execute
+cheats-execute-done = Applied
+cheats-save = Save
+# Optional selector: $count
+cheats-saved = Saved { $saved }
+cheats-save-tip = The mods a run leaves on come back on at the next one.
+cheats-reset = Reset
+cheats-no-collections = No collections
+cheats-collect-tip = Keeps the mods that are on now as a collection.
+cheats-edit = Edit
+cheats-delete = Delete
+cheats-name-field = name
+cheats-cancel = Cancel
+cheats-name = Name
+cheats-icon = Icon
+# Optional selector: $count
+cheats-collection-mods = { $mods } mods
+cheats-edit-collection = Edit collection
+cheats-new-collection = New collection
+cheats-pin = Pin
+cheats-unpin = Unpin
+
+## Hotkeys
+
+hotkeys-press-keys = Press keys
+hotkeys-off = Off
+hotkeys-in-game = In game
+hotkeys-global = Global
+hotkeys-enabled = Hotkeys
+hotkeys-enabled-hint = trainer hotkeys during a run
+hotkeys-works-in = Works in
+hotkeys-works-in-hint = in game: only while the game is in front
+hotkeys-bind-hint = Esc cancel · Bksp default · Del unbind
+hotkeys-clash = { $keys } is used by { $name }
+hotkeys-clash-overlay = { $keys } is reserved for the overlay
+hotkeys-keep = Keep both
+hotkeys-rebind = Rebind
+hotkeys-shared-tip = another cheat has this hotkey too: both fire
+
+## Trainer
+
+trainer-none = No trainer
+trainer-mods = { $count } mods
+trainer-from = { $store } trainer
+trainer-version = v{ $version }
+trainer-version-unknown = Version unknown
+trainer-not-installed = Not installed
+trainer-update-pending = Update pending
+trainer-sessions = { $count ->
+    [one] { $count } session
+   *[other] { $count } sessions
+}
+trainer-played-min = { $count } min played
+# Optional selector: $count
+trainer-played-hours = { $hours } h played
+
+## Run
+
+run-no-cheats = the cheat list is not loaded
+run-preparing = Preparing the trainer
+run-launching = Starting the game
+run-waiting = Waiting for the game
+run-attaching = Loading the trainer
+run-stopping = Stopping the trainer
+run-stop = Stop
+run-launch = Launch + attach
+run-enter = Enter
+run-session = Session
+run-last-session = Last session
+run-active = Active
+run-hotkeys = Hotkeys
+run-idle = Trainer idle · controls unlock after launch
+run-unconfirmed-title = Game updated
+run-unconfirmed-body = This build is newer than the trainer supports, so some mods may not work until the trainer is updated. Play anyway?
+run-unconfirmed-skip = Always play
+run-unconfirmed-cancel = Cancel
+run-unconfirmed-play = Play anyway
+run-unconfirmed-ask = Ask on a game update
+run-unconfirmed-ask-hint = ask before a launch when the game's build is newer than the trainer supports
+
+## Map
+
+teleport-failed = Teleport failed: { $why }
+map-failed-tag = [ No map ]
+map-failed = The map is unavailable
+map-failed-body = It could not be loaded: { $why }.
+map-title = Map
+map-none = No interactive map for this game
+map-link = Link a map
+map-unlink = Unlink map
+map-link-title = Link a map
+map-link-caption = Which of these titles is this game?
+map-link-empty = No map source has a title by that name.
+map-refresh = Refresh
+map-loading-tag = [ Loading ]
+map-loading = Loading the map
+map-loading-body = Pins and tiles are kept on disk after the first time.
+map-search = find a place, a group, a word
+map-unfinished = Still being mapped: pins may be missing or move.
+map-found = Found
+map-found-count = Found
+map-mark-found = Mark found
+map-unfound = Unfound
+map-show-all = Show all
+map-hide-all = Hide all
+map-teleport = Teleport
+map-filter-teleport = Teleport
+map-teleport-here = Teleport here
+map-confirm = Confirm
+map-delete = Delete
+map-add-pin = Add my pin
+map-my-pin = My pin
+map-my-pins = My pins
+# Optional selector: $count
+map-pin-name = My pin { $number }
+map-name-field = name this pin
+map-note-field = a note
+map-no-pins = Right click the map to add one.
+map-regions = Regions
+map-layer-regions = Regions
+# Optional selector: $count
+map-places = { $places } places
+map-no-matches = Nothing matches. Try a group or a shorter word.
+map-nearby = Nearby
+map-copy = Copy
+map-copied = Copied
+map-hide-group = Hide { $group } on the map
+map-video = Video
+map-photo = Photo
+map-layer-labels = Place names
+map-layer-clusters = Group close pins
+map-axis-x = X
+map-axis-y = Y
+map-axis-z = Z
+map-open = Open map
+map-sidebar = Toggle sidebar
+map-media = Media
+map-follow = Follow player
+map-zoom-in = Zoom in
+map-zoom-out = Zoom out
+map-layers = Layers
+
+## Overlay
+
+overlay-dock-mods = Mods
+overlay-dock-map = Map
+overlay-dock-session = Session
+overlay-dock-minimap = Minimap
+overlay-minimap-tag = [ Minimap ]
+overlay-no-live-map = No live map
+overlay-no-live-map-hint = It follows the player while a trainer that can place them runs in a game with a map.
+overlay-mode = Mode
+overlay-mode-hint = in-game, the overlay is drawn inside the game's picture where the game allows it, and the game keeps the focus
+overlay-mode-over = Over the game
+overlay-mode-in-game = In-game
+overlay-hotkey = Hotkey
+overlay-hotkey-hint = modifiers and one key, free in other apps and mods; held only while the game is in front
+overlay-minimap-hotkey = Minimap hotkey
+overlay-minimap-hotkey-hint = shows or hides the minimap; held only while the game is in front
+overlay-zoom-in-hotkey = Minimap zoom in
+overlay-zoom-in-hotkey-hint = brings the minimap closer; held only while the game is in front
+overlay-zoom-out-hotkey = Minimap zoom out
+overlay-zoom-out-hotkey-hint = moves the minimap further; held only while the game is in front
+overlay-exclusive-title = Exclusive fullscreen
+overlay-exclusive-body = This game runs in exclusive fullscreen, where the overlay may not show and the game may minimize. For the best result, switch the game to borderless windowed in its video settings.
+overlay-exclusive-chip = Exclusive fullscreen: switch the game to borderless
+overlay-exclusive-skip = Don't show again
+overlay-exclusive-ok = OK
+overlay-exclusive-ask-hint = ask when the overlay opens over a game in exclusive fullscreen
+
+## Settings
+
+settings = Settings
+settings-appearance = Appearance
+settings-overlay = Overlay
+settings-hotkeys = Hotkeys
+settings-app = App
+settings-resources = Resources
+settings-plugins = Plugins
+settings-about = About
+accent = Accent
+accent-hint = Marks live state only
+sidebar = Sidebar
+sidebar-hint = Leading item of a game row
+sidebar-number = Number
+sidebar-thumbnail = Thumbnail
+panels = Panels
+panels-hint = Map and session over the mods, or beside them
+panels-top = Top
+panels-side = Side
+banner = Game banner
+banner-hint = The game's art behind its title
+language = Language
+language-hint = the language of Impulse's own texts
+language-system = System
+close-to-tray = Close to tray
+close-to-tray-hint = the close button hides Impulse; quit from the tray icon
+hide-from-capture = Hide from capture
+hide-from-capture-hint = screenshots, recordings and streams show no Impulse window
+hide-from-capture-inside = In-game overlay is on: it is still captured, only the window is hidden
+folder-path = path to the folder
+folder-select = Select the folder
+folder-choices = Found folders
+settings-sounds = Sounds
+sounds-toggle-on = Switched on
+sounds-toggle-on-hint = a rising tone when a mod turns on
+sounds-toggle-off = Switched off
+sounds-toggle-off-hint = a falling tone when a mod turns off
+sounds-slider = Sliders
+sounds-slider-hint = a tick for each step; plays often while you drag
+sounds-number = Numbers
+sounds-number-hint = a tick when a value changes
+sounds-button = Buttons
+sounds-button-hint = a click when a button mod is applied
+sounds-selection = Choices
+sounds-selection-hint = a tone when another option is picked
+sounds-listen = Listen
+sounds-choose = Pick a WAV file to play instead
+sounds-reset = Back to the built-in sound
+sounds-refused = not a WAV file, or over 1 MB
+sounds-prompt = Pick a WAV file
+
+## Look
+
+look-preset = Presets
+look-preset-hint = Load or save a look
+look-preset-default = Default
+look-preset-web = Web
+look-name = Name
+look-save = Save
+look-rename = Rename
+look-delete = Delete
+look-refused-name = Give it a name
+look-refused-full = Too many saved looks: delete one
+look-refused-big = Too large to save
+look-accent-auto = Auto
+look-mode = Mode
+look-mode-hint = Dark or light
+look-mode-dark = Dark
+look-mode-light = Light
+look-style = Style
+look-style-hint = Soft, or a HUD's capitals and frames
+look-style-soft = Soft
+look-style-hud = HUD
+look-surface = Surface
+look-surface-hint = How panels sit over the page
+look-surface-flat = Flat
+look-surface-subtle = Subtle
+look-surface-glass = Glass
+look-stage = Background
+look-stage-hint = What lies behind everything
+look-stage-plain = Plain
+look-stage-clean = Clean
+look-stage-noisy = Noisy
+look-stage-grid = Grid
+look-stage-image = Image
+look-stage-video = Video
+look-media = File
+look-media-none = No file
+look-media-choose = Choose file
+look-blur = Blur
+look-blur-hint = Over the picture, in px
+look-fps = Max fps
+look-fps-hint = Frames a second the video draws
+look-dim = Dim
+look-dim-hint = How much of the page's color covers it
+look-density = Density
+look-density-hint = How much room a control takes
+look-density-compact = Compact
+look-density-comfortable = Comfortable
+look-density-spacious = Spacious
+look-motion = Motion
+look-motion-hint = How much of the interface moves
+look-motion-none = None
+look-motion-reduced = Reduced
+look-motion-full = Full
+look-theme = Theme
+look-layout = Layout
+look-color = Color
+look-details = Details
+look-advanced = Advanced
+look-lightness = Accent lightness
+look-lightness-hint = How light the picked color is
+look-chroma = Accent chroma
+look-chroma-hint = How vivid it is
+look-hue = Accent hue
+look-hue-hint = Where it sits on the color wheel
+look-contrast = Contrast
+look-contrast-hint = How strongly text and strokes stand off
+look-ground = Ground
+look-ground-hint = The page's lightness
+look-lift = Lift
+look-lift-hint = How far panels stand off the page
+look-pop-lift = Pop lift
+look-pop-lift-hint = The same for menus and dialogs
+look-tint = Tint
+look-tint-hint = The accent's hue in the greys
+look-veil = Veil
+look-veil-hint = Its own color over what is behind it
+look-frost = Frost
+look-frost-hint = The blur behind it, in px
+look-pop-veil = Pop veil
+look-pop-veil-hint = The same for menus and dialogs
+look-pop-frost = Pop frost
+look-pop-frost-hint = And their blur
+look-lens = Lens
+look-lens-hint = How far the edge bends what is behind
+look-radius = Radius
+look-radius-hint = How round the corners are, in px
+look-text = Text size
+look-text-hint = Body text, in px
+look-nose = Nose
+look-nose-hint = A pop points at its target
+look-font = Interface font
+look-mono = Mono font
+look-font-default = Default
+look-font-list = Installed fonts
+look-colors = Colors
+look-colors-hint = #RRGGBB, empty to derive
+look-color-page = Page
+look-color-text = Text
+look-color-success = Success
+look-color-warning = Warning
+look-color-danger = Danger
+look-color-info = Info
+look-color-unset = Derived
+look-file = Theme file
+look-file-hint = The look as JSON
+look-copy = Copy JSON
+look-paste = Paste JSON
+look-reset = Reset
+
+## Remote
+
+remote = Remote panel
+remote-open = Remote panel: control Impulse from a phone
+remote-switch = Phone access
+remote-hint = control Impulse from a phone on this network
+remote-address = Address
+remote-address-hint = scan it with the phone's camera: the code pairs once and renews every five minutes
+remote-failed = no network address to listen on
+remote-devices = Devices
+remote-devices-hint = paired phones and browsers; a revoked one is signed out at once
+remote-no-devices = no device yet
+remote-device = device { $number }
+remote-unknown-device = Browser
+remote-revoke = Revoke
+remote-trust = plain HTTP: anyone on this network can watch it. Trusted networks only.
+remote-tips = If the phone does not connect
+remote-tip-network = The phone must be on this PC's network: not on mobile data, a guest Wi-Fi or a VPN.
+remote-tip-firewall = Windows Firewall can block Impulse without asking, mostly on a Public network: make this network Private, or allow Impulse in Windows Security > Firewall & network protection > Allow an app through firewall.
+remote-tip-isolation = Some routers keep Wi-Fi devices apart (AP or client isolation): turn it off, or try another network.
+remote-note-changed = The list changed: try again.
+remote-note-not-live = Start the game first.
+remote-note-busy = Another run is on, or the trainer is not there yet.
+remote-note-nothing-on = Turn some mods on first.
+remote-note-name = Name the collection first.
+remote-note-full = Too many collections for this trainer.
+
+## Plugins
+
+plugins-install = Install
+plugins-install-hint = a folder or a .zip holding a manifest.json; you approve what it may reach first
+plugins-folder = Folder
+plugins-zip = ZIP
+plugins-pick-folder = Select the plugin's folder
+plugins-pick-zip = Select the plugin's .zip
+plugins-none = no plugin installed
+plugins-approve-title = Install { $name } { $version }?
+plugins-replaces = replaces version { $version }
+plugins-hosts = Fetches from
+plugins-links = Opens links to
+plugins-no-hosts = nothing
+plugins-new = New
+plugins-sandbox = It runs in a sandbox and reaches only these hosts. Install only plugins you trust.
+plugins-approve = Approve
+plugins-cancel = Cancel
+plugins-version = version { $version }, keeps { $size }
+plugins-remove = Remove
+plugins-value = value
+
+## Resources
+
+media-pictures = Pictures
+media-pictures-hint = game art and pin pictures
+media-tiles = Map tiles
+media-tiles-hint = the ground of the maps you opened
+media-videos = Videos
+media-videos-hint = pin clips
+resources-reading = Reading sizes...
+resources-in-use = In use
+resources-in-use-hint = everything Impulse keeps on this PC
+resources-clear = Clear
+resources-on-restart = On restart
+resources-clears-on-restart = Clears on restart
+resources-clear-caches = Clear all caches
+resources-clear-caches-hint = your data below stays
+resources-clear-all = Clear all
+resources-limit = Media limit
+resources-limit-hint = past it, the media unused longest goes
+resources-limit-500m = 500 MB
+resources-limit-1g = 1 GB
+resources-limit-2g = 2 GB
+resources-limit-5g = 5 GB
+resources-limit-none = None
+resources-kept = Kept
+resources-progress = Map progress
+resources-progress-hint = found pins and your own pins
+resources-hotkeys = Hotkeys
+resources-hotkeys-hint = the keys you bound
+resources-logs = Logs
+resources-logs-hint = two files at most, read by Log
+resources-bytes = { $size } B
+resources-kilobytes = { $size } KB
+resources-megabytes = { $size } MB
+resources-gigabytes = { $size } GB
+
+## Log
+
+log-title = Log
+log-error = Error
+log-warn = Warn
+log-info = Info
+log-debug = Debug
+log-filter = filter log
+log-follow = Follow
+log-copy-all = Copy all
+log-copy = Copy { $count }
+log-copied = Copied
+log-clear = Clear
+log-folder = Folder
+log-detail-empty = Click a row to read and select the full record
+
+## About
+
+about-version = Version { $version }
+about-tagline = Free and open source
+about-intro = Impulse is built by one person in their spare time. It is free and open source. A star, a bug report or a coffee is what keeps it going.
+about-github = GitHub
+about-github-hint = read the code, follow the releases, leave a star so others find it
+about-star = Star
+about-discord = Discord
+about-discord-hint = ask a question, ask for a game or a feature, chat with other users
+about-join = Join
+about-bug = Found a bug?
+about-bug-hint = open an issue with what happened and what you expected; the Log in the status bar helps
+about-report = Report
+about-support = Support Impulse
+about-support-hint = free and open source; a coffee pays for the time behind each update
+about-coffee = Buy a coffee
+about-contact = Contact
+about-contact-hint = anything else, or something private: { $address }
+about-email = Email
+alpha = Alpha
+plugins-alpha-hint = Plugins are experimental. The format may change, and a plugin may stop working after an update.
+remote-copy = copy the address
+
+## Updates
+
+update-title = Updates
+update-state-idle = version { $version }
+update-state-current = you are on the latest version, { $version }
+update-state-skipped = version { $version } is skipped: Check now offers it again
+update-state-checking = checking for updates...
+update-state-available = version { $version } is available
+update-state-downloading = downloading { $version }...
+update-state-ready = { $version } is ready: restart Impulse to install it
+update-check-failed = could not reach the release feed
+update-install-failed = the update could not be installed
+update-check = Check now
+update-changelog = Changelog
+update-channel = Update channel
+update-channel-hint = pre-releases come earlier and may be unstable; going back to stable never downgrades
+update-channel-stable = Stable
+update-channel-pre = Pre-release
+update-auto = Check for updates
+update-auto-hint = at start and every few hours; only the release list is requested, nothing about you is sent
+update-title-available = Update available
+update-title-new = What's new in { $version }
+update-from-to = from { $current } to { $latest }
+update-later = Later
+update-skip = Skip this version
+update-restart = Restart now
+update-close = Close
+update-busy = a trainer is running: the update installs when you quit Impulse
+update-no-notes = no release notes
+update-chip-available = Update { $version }
+update-chip-downloading = Downloading...
+update-chip-ready = Restart to update
+update-changelog-hint = what changed in every release
+update-open = Open
+
+## Wand
+
+wand-store-maps = Maps
+wand-store-maps-hint = pins, regions and icons
+wand-store-catalog = Catalog
+wand-store-catalog-hint = the games and your account name
+wand-store-trainers = Trainers
+wand-store-trainers-hint = cheat lists
+wand-store-trainer-files = Trainer files
+wand-store-trainer-files-hint = trainer DLLs from the CDN
+wand-store-browser = Browser
+wand-store-browser-hint = WebView2 cache
+wand-folder = Wand folder
+wand-folder-hint = where the trainer binaries are read from
+wand-folder-empty = no Wand trainer files in this folder
+wand-folder-unset = Wand's folder is not set
+wand-category-challenge = Challenge mods
+wand-category-enemies = Enemies
+wand-category-game = Game
+wand-category-inventory = Inventory
+wand-category-physics = Physics
+wand-category-player = Player
+wand-category-stats = Stats
+wand-category-teleport = Teleport
+wand-category-vehicles = Vehicles
+wand-category-weapons = Weapons
+wand-signed-out = Wand is signed out: open Wand and sign in
+wand-not-installed = Wand is not set up on this PC: install it, open it and sign in
+wand-probe-failed = the connection check to Wand also failed. Check your connection, VPN or proxy settings
+wand-probe-ok = the connection check to Wand passed, but the API request failed for an unknown reason
+wand-proxy-missing = Wand's folder has no GameLauncher.exe, update Wand or set its current folder
+wand-proxy-failed = could not prepare the game to start without its anti-cheat
+wand-proxy-restart = the game's anti-cheat is running: close the game and start it with the trainer
+wand-service-silent = Wand's service did not answer, update Wand or set its current folder
+wand-activate-unsupported = this trainer needs Wand's own way of loading it, which is not supported yet
+wand-trainer-file-missing = the trainer file was not found (404): open the game again or run the trainer once in Wand
+
+## Panel
+
+panel-brand = Impulse · Remote
+panel-no-game = No game open
+panel-dock-no-run = Not playing
+panel-drawer-close = Close
+panel-search-clear = Clear the search
+panel-link-open = Online
+panel-link-connecting = Linking
+panel-link-lost = Offline
+panel-connection-title = Connection
+panel-connection-close = Close the connection panel
+panel-connection-pairing = To pair another device, click the phone button in Impulse's title bar and scan the QR code with it.
+panel-connection-follows = The language and the accent follow Impulse.
+panel-placeholder-refused = Pairing failed
+panel-placeholder-refused-body = The code was used, expired or tried too often. Scan the QR code in Impulse again.
+panel-placeholder-outdated = Reload needed
+panel-placeholder-outdated-body = Impulse was updated: this page is older than it.
+panel-placeholder-reload = Reload
+panel-placeholder-offline = Not connected
+panel-placeholder-offline-body = Open Impulse on your PC, click the phone button in its title bar, turn phone access on and scan the QR code. This device must be on the same network.
+panel-placeholder-connecting = Connecting to Impulse
+panel-placeholder-pick = Pick a game
+panel-placeholder-pick-body = No game is open. Open the library and choose one.
+panel-placeholder-browse = Open the library
+panel-library-title = Library
+panel-library-close = Close the library
+panel-library-count = { $count ->
+    [one] { $count } game
+   *[other] { $count } games
+}
+panel-library-search = Search games
+panel-library-playing = Now playing
+panel-library-favorites = Favorites
+panel-library-all = All games
+panel-library-open = Open
+panel-library-no-match = No game matches “{ $query }”
+panel-library-empty = The library is empty.
+panel-game-start = Start the game and the trainer
+panel-game-stop = Stop the trainer
+panel-game-favorite = Add to favorites
+panel-game-unfavorite = Remove from favorites
+panel-run-idle = Not running
+panel-run-starting = Starting
+panel-run-live = Trainer on
+panel-run-stopping = Stopping
+panel-run-failed = Did not start
+panel-sheet-none = No trainer yet
+panel-sheet-none-body = There is no trainer for this game yet. Impulse flags it in the library as soon as one ships.
+panel-sheet-pending = Loading the cheat list
+panel-sheet-failed = The cheat list is not downloaded
+panel-sheet-search = Search mods
+panel-sheet-start-first = Start the game to use the mods.
+panel-sheet-no-match = No mod matches “{ $query }”
+panel-sheet-matches = { $count ->
+    [one] { $count } match
+   *[other] { $count } matches
+}
+panel-sheet-end = End · { $count ->
+    [one] { $count } mod
+   *[other] { $count } mods
+}
+panel-section-mods = { $count ->
+    [one] { $count } mod
+   *[other] { $count } mods
+}
+panel-section-mods-on = { $count ->
+    [one] { $count } mod
+   *[other] { $count } mods
+} · { $on }/{ $toggles } on
+panel-cheat-pin = Pin { $name }
+panel-cheat-unpin = Unpin { $name }
+panel-actions-reset = Reset
+panel-actions-collect = Collection
+panel-actions-forget = Delete the collection { $name }
+panel-collect-title = New collection
+panel-collect-tip = Keeps the mods that are on now as a collection.
+panel-collect-name = Name
+panel-collect-cancel = Cancel
+panel-collect-save = Save
+panel-collect-close = Close
+panel-control-press = Activate
+panel-control-apply = Apply
+panel-control-value = { $name }: value
+panel-control-decrease = Decrease { $name }
+panel-control-increase = Increase { $name }
+panel-control-no-options = No options

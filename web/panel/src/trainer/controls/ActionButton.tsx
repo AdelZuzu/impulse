@@ -22,7 +22,7 @@ export const ActionButton = ({ disabled, onPress }: ActionButtonProps) => {
             onClick={handleClick}
         >
             <Icon className="size-3.5" name="bolt" stroke={2} />
-            {t('control-press')}
+            {t('panel-control-press')}
         </button>
     );
 };

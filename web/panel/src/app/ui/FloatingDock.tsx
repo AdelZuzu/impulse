@@ -28,7 +28,11 @@ export const FloatingDock = ({
                 hidden ? 'translate-y-20 opacity-0' : 'translate-y-0 opacity-100',
             )}
         >
-            <DockButton icon="plug" label={t('connection-title')} onClick={onOpenConnection} />
+            <DockButton
+                icon="plug"
+                label={t('panel-connection-title')}
+                onClick={onOpenConnection}
+            />
             <div className="flex h-9.5 items-center gap-2 border-x border-white/10 px-3">
                 <span
                     className={cn(
@@ -39,10 +43,10 @@ export const FloatingDock = ({
                     )}
                 />
                 <span className="max-w-30 truncate text-[11px] font-semibold text-(--deck-fg-2)">
-                    {playing ?? t('dock-no-run')}
+                    {playing ?? t('panel-dock-no-run')}
                 </span>
             </div>
-            <DockButton icon="list" label={t('library-title')} onClick={onOpenLibrary} />
+            <DockButton icon="list" label={t('panel-library-title')} onClick={onOpenLibrary} />
         </div>
     );
 };

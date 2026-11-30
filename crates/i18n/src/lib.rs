@@ -1,56 +1,26 @@
-//! The languages the app ships and its catalogs: Fluent messages by domain, over English.
+//! The languages we ship and the catalogs. The app's own messages (`locales/`, embedded) answer its core domains as one
+//! stack: the user's overrides, the language's file, English. Any other domain (a plugin's) answers only from its own
+//! files, never from the app's.
 
+mod check;
+mod languages;
 mod pseudo;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
+use rust_embed::RustEmbed;
 use unic_langid::LanguageIdentifier;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Language {
-    /// A BCP 47 tag, also the name of a domain's file.
-    pub tag: &'static str,
-    /// In itself, as a menu shows it.
-    pub name: &'static str,
-}
+pub use check::{Count, Coverage, PANEL, WAND, coverage, panel_projection};
+pub use languages::{LANGUAGES, Language};
 
-pub const ENGLISH: Language = Language { tag: "en", name: "ENGLISH" };
-pub const CHINESE: Language = Language { tag: "zh-CN", name: "简体中文" };
-pub const FRENCH: Language = Language { tag: "fr", name: "FRANÇAIS" };
-pub const GERMAN: Language = Language { tag: "de", name: "DEUTSCH" };
-pub const SPANISH: Language = Language { tag: "es", name: "ESPAÑOL" };
-pub const ITALIAN: Language = Language { tag: "it", name: "ITALIANO" };
-pub const PORTUGUESE: Language = Language { tag: "pt-BR", name: "PORTUGUÊS (BRASIL)" };
-pub const POLISH: Language = Language { tag: "pl", name: "POLSKI" };
-pub const TURKISH: Language = Language { tag: "tr", name: "TÜRKÇE" };
-pub const RUSSIAN: Language = Language { tag: "ru", name: "РУССКИЙ" };
-pub const UKRAINIAN: Language = Language { tag: "uk", name: "УКРАЇНСЬКА" };
+/// `locales/`: `languages.json` and a `<tag>.ftl` per language.
+#[derive(RustEmbed)]
+#[folder = "../../locales/"]
+struct Bundled;
 
-pub const LANGUAGES: &[Language] = &[ENGLISH, CHINESE, FRENCH, GERMAN, SPANISH, ITALIAN, PORTUGUESE, POLISH, TURKISH, RUSSIAN, UKRAINIAN];
-
-impl Language {
-    /// Written in Cyrillic: the UI's Latin font has no letters for it.
-    pub fn is_cyrillic(&self) -> bool {
-        matches!(self.tag, "ru" | "uk")
-    }
-
-    /// Written in han: the UI's Latin font has none of the characters.
-    pub fn is_cjk(&self) -> bool {
-        matches!(self.tag, "zh-CN")
-    }
-
-    pub fn find(tag: &str) -> Option<Self> {
-        LANGUAGES.iter().copied().find(|language| language.tag == tag)
-    }
-
-    /// The first of the system's preferences we ship, matched by language alone; else English.
-    pub fn system() -> Self {
-        sys_locale::get_locales().find_map(|tag| closest(&tag)).unwrap_or(ENGLISH)
-    }
-}
-
-fn closest(tag: &str) -> Option<Language> {
-    let language = |tag: &str| tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
-    LANGUAGES.iter().copied().find(|ours| language(ours.tag) == language(tag))
+/// The shipped Fluent source of `tag`, English's for `en`.
+pub fn bundled(tag: &str) -> Option<String> {
+    Bundled::get(&format!("{tag}.ftl")).map(|file| String::from_utf8_lossy(&file.data).replace("\r\n", "\n"))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -79,21 +49,33 @@ macro_rules! numbers {
 
 numbers!(f64, u32, u64, usize, i64);
 
+type Bundle = FluentBundle<FluentResource>;
+
 pub struct Catalog {
     language: Language,
-    /// Each domain's bundles, the language's first, then English.
-    domains: Vec<(String, Vec<FluentBundle<FluentResource>>)>,
+    /// The domains the app's catalogs answer.
+    core: Vec<String>,
+    /// The overrides, then the language's file, then English.
+    stack: Vec<Bundle>,
+    /// Every other domain's bundles, the language's first, then English.
+    domains: Vec<(String, Vec<Bundle>)>,
 }
 
 impl Catalog {
-    /// Each domain's files: a language tag and its Fluent source. `pseudo` accents and stretches every message's own
-    /// text, to find cuts and literals left.
+    /// `core`: the app's domain and each built-in source's, answered by the embedded `locales/`; `overrides`: Fluent
+    /// sources over them, read by the caller, the first winning. `domains`: every other domain's files, a language tag
+    /// and its source each. `pseudo` accents and stretches every message's own text, to find cuts and literals left.
     pub fn new<'a, S: AsRef<str> + 'a>(
         language: Language,
         pseudo: bool,
+        core: impl IntoIterator<Item = &'a str>,
+        overrides: &[&str],
         domains: impl IntoIterator<Item = (&'a str, &'a [(S, S)])>,
     ) -> Self {
-        let tags = if language == ENGLISH { vec![ENGLISH.tag] } else { vec![language.tag, ENGLISH.tag] };
+        let english = Language::english().tag;
+        let tags = if language.tag == english { vec![english] } else { vec![language.tag, english] };
+        let shipped = tags.iter().filter_map(|tag| bundled(tag).map(|source| bundle(tag, &source, pseudo)));
+        let stack = overrides.iter().map(|source| bundle(language.tag, source, pseudo)).chain(shipped).collect();
         let domains = domains
             .into_iter()
             .map(|(name, files)| {
@@ -103,22 +85,26 @@ impl Catalog {
                 (name.to_owned(), tags.iter().filter_map(source).collect())
             })
             .collect();
-        Self { language, domains }
+        Self { language, core: core.into_iter().map(str::to_owned).collect(), stack, domains }
     }
 
     pub fn language(&self) -> Language {
         self.language
     }
 
-    /// A domain's message: in English when the language lacks it or cannot format it (a missing variable), else its key.
+    /// A domain's message from the first layer that formats it whole (one lacking it or a variable it names falls to
+    /// the next), else its key.
     pub fn text(&self, domain: &str, key: &str, args: &[(&str, Arg)]) -> String {
         let args: Option<FluentArgs> = (!args.is_empty()).then(|| args.iter().map(|(name, arg)| (*name, value(arg))).collect());
-        let bundles = self.domains.iter().find(|(name, _)| name == domain).map_or(&[][..], |(_, bundles)| bundles);
+        let bundles = if self.core.iter().any(|core| core == domain) {
+            &self.stack[..]
+        } else {
+            self.domains.iter().find(|(name, _)| name == domain).map_or(&[][..], |(_, bundles)| bundles)
+        };
         for bundle in bundles {
             let Some(pattern) = bundle.get_message(key).and_then(|message| message.value()) else { continue };
             let mut errors = Vec::new();
             let text = bundle.format_pattern(pattern, args.as_ref(), &mut errors);
-            // A plugin's text may name a variable it is not given: English answers instead of a broken text.
             if errors.is_empty() {
                 return text.into_owned();
             }
@@ -134,7 +120,7 @@ fn value<'a>(arg: &Arg<'a>) -> FluentValue<'a> {
     }
 }
 
-fn bundle(tag: &str, source: &str, pseudo: bool) -> FluentBundle<FluentResource> {
+fn bundle(tag: &str, source: &str, pseudo: bool) -> Bundle {
     let id: LanguageIdentifier = tag.parse().unwrap_or_default();
     let mut bundle = FluentBundle::new(vec![id]);
     // GPUI draws the isolation marks as boxes; no language we ship runs right to left.

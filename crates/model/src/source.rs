@@ -14,6 +14,11 @@ pub trait Source: Send + Sync {
         Files::default()
     }
 
+    /// Built in with the app: its messages are the app's own catalogs, under its id's prefix, not files of its own.
+    fn bundled(&self) -> bool {
+        false
+    }
+
     /// What the user calls it, where sources are told apart.
     fn name(&self) -> Text {
         Text::Plain(self.id().as_str().to_owned())

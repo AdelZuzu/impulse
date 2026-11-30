@@ -4,28 +4,19 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    Context, Div, Entity, PathPromptOptions, SharedString, Stateful, Window,
-    component::{
-        h_flex,
-        input::{Input, InputEvent},
-        v_flex,
-    },
-    div,
-    prelude::*,
-    px, rgb,
+    App, Context, Div, Entity, Focusable, PathPromptOptions, SharedString, Window, component::input::InputEvent, div, prelude::*,
+};
+use tweak_ui::{
+    Text, tokens,
+    widgets::{Dropdown, MenuEvent, Press, icon, icon_button, text as drawn},
 };
 
-use super::{
-    Folders, SettingsView, label,
-    view::{Menu, open_menu},
-};
+use super::{Folders, SettingsView, label, view::Menu};
 use crate::ui::{
     assets::Icon,
-    dropdown::dropdown,
+    input::{field, input},
     key,
     text::{said, t, text},
-    theme::*,
-    widgets::{icon_button, input, mono},
 };
 
 impl SettingsView {
@@ -78,45 +69,57 @@ impl SettingsView {
         (0..self.fields.len()).map(|at| self.folder_row(at, cx)).collect()
     }
 
+    /// The field is the list's trigger: typing is the field's, the chevron and Down open the picks.
     fn folder_row(&self, at: usize, cx: &mut Context<Self>) -> Div {
-        let (folder, input) = (self.folders.read(cx).get(at), &self.fields[at]);
+        let (folder, state) = (self.folders.read(cx).get(at), &self.fields[at]);
+        let tk = tokens(cx);
         let choices: Vec<SharedString> = folder.choices.iter().map(|(label, _)| label.clone().into()).collect();
         let current = folder.choices.iter().position(|(_, path)| Some(path) == folder.selected.as_ref()).unwrap_or(usize::MAX);
-        let edge = |button: Stateful<Div>| button.border_l_1().border_color(line(0.14));
-        let field = h_flex()
-            .id(("folder", at))
-            .h(px(32.))
-            .border_1()
-            .border_color(line(0.14))
-            .bg(rgb(SUNKEN))
+        let open = self.menu == Some(Menu::Folder(at));
+        let glyph = |path, side| icon(path, side, tk.color.text_3);
+        let name = text(cx, &folder.label);
+        let buttons = div()
+            .flex()
+            .h_full()
+            .when(!choices.is_empty(), |buttons| {
+                buttons.child(
+                    icon_button(("folder-choices", at), t(cx, key::FOLDER_CHOICES), glyph(Icon::ChevronDown.path(), 11.), 20., cx)
+                        .h_full()
+                        .on_press(cx.listener(move |view, _, _, cx| {
+                            view.menu = (!open).then_some(Menu::Folder(at));
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
-                div()
-                    .id(("folder-text", at))
-                    .flex_1()
-                    .min_w_0()
-                    .px(px(10.))
-                    // The field is inside the list's trigger: clicking into it must not open the list.
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(Input::new(input).appearance(false).px_0().font_family(MONO).text_size(px(TYPE_FIELD))),
-            )
-            .when(!choices.is_empty(), |field| field.child(edge(icon_button(("folder-choices", at), Icon::ChevronDown, 30., 12.))))
-            .child(edge(icon_button(("folder-browse", at), Icon::Folder, 30., 14.)).on_click(cx.listener(move |view, _, window, cx| {
-                cx.stop_propagation();
-                view.browse_folder(at, window, cx);
-            })));
-
-        let menu = Menu::Folder(at);
-        let field =
-            dropdown(field, menu, open_menu, self.menu == Some(menu), choices, current, px(200.), cx, move |view, pick, window, cx| {
-                let path = view.folders.read(cx).get(at).choices.get(pick).map(|(_, path)| path.clone());
-                if let Some(path) = path {
-                    view.pick_folder(at, path, window, cx);
+                icon_button(("folder-browse", at), t(cx, key::FOLDER_SELECT), glyph(Icon::Folder.path(), 14.), 20., cx)
+                    .h_full()
+                    .on_press(cx.listener(move |view, _, window, cx| view.browse_folder(at, window, cx))),
+            );
+        let face = div().id(("folder", at)).child(field(state, name.clone(), cx).w_full().trailing(buttons));
+        let view = cx.weak_entity();
+        let on_event = move |event, window: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| {
+                match event {
+                    MenuEvent::Pick(pick) => {
+                        view.menu = None;
+                        let path = view.folders.read(cx).get(at).choices.get(pick).map(|(_, path)| path.clone());
+                        if let Some(path) = path {
+                            view.pick_folder(at, path, window, cx);
+                        }
+                    }
+                    MenuEvent::Open(open) => view.menu = open.then_some(Menu::Folder(at)),
                 }
-            });
-        let status = match &folder.status {
-            Ok(found) => mono(text(cx, found), TYPE_LABEL).text_color(rgb(accent(cx))),
-            Err(failure) => mono(said(cx, failure), TYPE_LABEL).text_color(rgb(WARN)),
+                cx.notify();
+            })
+            .ok();
         };
-        v_flex().gap(px(8.)).py(px(12.)).child(label(text(cx, &folder.label), text(cx, &folder.hint))).child(field).child(status)
+        let select = Dropdown::new(move |_| face, name.clone(), choices, current, on_event).editable(&state.focus_handle(cx)).open(open);
+        let status = match &folder.status {
+            Ok(found) => drawn(Text::Code, text(cx, found), cx).text_color(tk.color.accent.ink),
+            Err(failure) => drawn(Text::Code, said(cx, failure), cx).text_color(tk.color.warning.ink),
+        };
+        let tk = tokens(cx);
+        div().flex().flex_col().gap(tk.u(2.)).py(tk.u(3.)).child(label(name, text(cx, &folder.hint), cx)).child(select).child(status)
     }
 }

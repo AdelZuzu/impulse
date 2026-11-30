@@ -1,4 +1,4 @@
-//! The open game's trainer as the cheat list prints it: its rows, its number fields and the control column's width.
+//! The open game's trainer as the cheat list prints it: its rows, its number fields and the controls it has.
 
 use std::collections::HashMap;
 
@@ -31,9 +31,8 @@ pub struct Printed {
     pub inputs: HashMap<usize, Entity<InputState>>,
     /// What the fields of numbers without a button send on Enter or blur.
     pub typed: Vec<Subscription>,
-    /// The control column's least width: the widest control here, so the caps sit next to it. A longer button text widens
-    /// its own row instead of running over the caps.
-    pub control_width: f32,
+    /// Each kind of control here once (a number with a button is its own): the control column is as wide as the widest.
+    pub shapes: Vec<(Kind, bool)>,
     /// The trainer's notes, markdown.
     pub notes: Option<SharedString>,
 }
@@ -64,7 +63,12 @@ impl Printed {
                 .zip(shared)
                 .map(|((cheat, slots), shared)| row(cheat, slots, shared, cx))
                 .collect(),
-            control_width: sheet.cheats.iter().map(control_width).fold(0., f32::max),
+            shapes: sheet.cheats.iter().map(|cheat| (cheat.kind, cheat.args.button)).fold(Vec::new(), |mut shapes, shape| {
+                if !shapes.contains(&shape) {
+                    shapes.push(shape);
+                }
+                shapes
+            }),
             inputs,
             typed: Vec::new(),
             notes: sheet.notes.clone().map(SharedString::from),
@@ -87,18 +91,6 @@ impl Printed {
     }
 }
 
-/// What `CheatList::control` draws for the cheat, across.
-fn control_width(cheat: &Cheat) -> f32 {
-    match cheat.kind {
-        Kind::Toggle => 70.,
-        Kind::Slider => 134.,
-        Kind::Number => 140.,
-        Kind::Button => 100.,
-        Kind::Selection => 112.,
-        Kind::Unknown => 0.,
-    }
-}
-
 const UNBOUND: &str = "-";
 
 fn caps(kind: Kind, slots: &[Option<Chord>]) -> Vec<SharedString> {
@@ -108,18 +100,18 @@ fn caps(kind: Kind, slots: &[Option<Chord>]) -> Vec<SharedString> {
 
 /// A cheat's section as printed: the source's worded name, else its id.
 pub fn category(cheat: &Cheat, cx: &App) -> SharedString {
-    cheat.category_name.as_ref().map_or_else(|| cheat.category.to_uppercase().into(), |name| text(cx, name))
+    cheat.category_name.as_ref().map_or_else(|| cheat.category.clone().into(), |name| text(cx, name))
 }
 
 fn row(cheat: &Cheat, slots: &[Option<Chord>], shared: Vec<bool>, cx: &App) -> Row {
     Row {
-        name: cheat.name.to_uppercase().into(),
+        name: cheat.name.clone().into(),
         search: cheat.name.to_lowercase(),
         category: category(cheat, cx),
         keys: caps(cheat.kind, slots),
         shared,
         tip: cheat.instructions.clone().or_else(|| cheat.description.clone()).filter(|text| !text.is_empty()).map(SharedString::from),
-        options: cheat.args.options.iter().map(|option| option.to_uppercase().into()).collect(),
+        options: cheat.args.options.iter().cloned().map(SharedString::from).collect(),
     }
 }
 
