@@ -152,7 +152,11 @@ pub fn mount(stand_in: &Path, install: &Path, proxy: &Proxy, check: impl Fn(&Pat
     let launcher = real_parent.join(file_name);
     let backup = beside(&launcher, BACKUP);
     let lease = Lease::take(&launcher)?;
-
+    // A start that died after moving the launcher aside left no launcher at all: its backup is the launcher.
+    if !launcher.exists() && backup.exists() {
+        remove(&beside(&launcher, LEFT)).ok();
+        fs::rename(&backup, &launcher).with_context(|| format!("cannot put {} back", launcher.display()))?;
+    }
     let ours = fs::read(stand_in).with_context(|| format!("cannot read {}", stand_in.display()))?;
     let theirs = fs::read(&launcher).with_context(|| format!("cannot read {}", launcher.display()))?;
     let stood_in = theirs == ours || check(&launcher).is_ok();
@@ -295,6 +299,22 @@ mod tests {
         assert_eq!(fs::read(beside(&launcher, BACKUP)).unwrap(), ORIGINAL);
         let config: Value = serde_json::from_slice(&fs::read(beside(&launcher, CONFIG)).unwrap()).unwrap();
         assert_eq!(config, json!({"exe": "Game\\Binaries\\Win64\\AceCombat8.exe", "flags": 0}));
+        mounted.unmount_sync();
+        assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
+        assert_eq!(files(&game), ["start_protected_game.exe"]);
+        fs::remove_dir_all(stand_in.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_start_that_died_with_the_launcher_aside_recovers_its_backup() {
+        let (stand_in, game) = install("crashed");
+        let launcher = game.join("start_protected_game.exe");
+        // What a crash between moving the launcher aside and placing the stand-in leaves.
+        fs::rename(&launcher, beside(&launcher, BACKUP)).unwrap();
+        fs::write(beside(&launcher, LEFT), b"half a stand-in").unwrap();
+        let mounted = mount(&stand_in, &game, &ace_combat(), signed).unwrap();
+        assert_eq!(fs::read(&launcher).unwrap(), STAND_IN);
+        assert!(!beside(&launcher, LEFT).exists());
         mounted.unmount_sync();
         assert_eq!(fs::read(&launcher).unwrap(), ORIGINAL);
         assert_eq!(files(&game), ["start_protected_game.exe"]);
