@@ -2,6 +2,9 @@
 
 off = ปิด
 on = เปิด
+# decrease = Decrease
+# increase = Increase
+# close = Close
 # A number's marks: between thousands, before decimals.
 number-group = ,
 number-decimal = .
@@ -16,6 +19,7 @@ tray-quit = ออก
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = ไม่มีการเชื่อมต่อ
+# failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = ออกจากระบบแล้ว
 failure-not-found = ไม่พบ
 failure-unsupported = ยังไม่รองรับ
@@ -27,6 +31,7 @@ failure-not-running = เกมไม่ได้เริ่มทันเว�
 failure-external-launch = เทรนเนอร์นี้ใช้ได้กับเกมที่เปิดเองเท่านั้น เปิดเกมก่อน แล้วกด เปิด + เชื่อม
 failure-game-exited = เกมปิดก่อนที่เทรนเนอร์จะเข้าได้
 failure-refused = ถูกปฏิเสธ
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = ระบบป้องกันของเกมไม่ให้เทรนเนอร์เข้า
 failure-needs-64 = เทรนเนอร์ต้องใช้เกมบิลด์ 64 บิต เปิดบิลด์นั้น
 failure-needs-32 = เทรนเนอร์ต้องใช้เกมบิลด์ 32 บิต เปิดบิลด์นั้น
@@ -43,6 +48,7 @@ catalog-failed = ไม่มีแคตตาล็อกเกม
 catalog-failed-body = ดาวน์โหลดไม่ได้: { $why } Impulse จะลองใหม่ตอนเริ่มครั้งหน้า
 library-filter = กรอง
 picker-filter = ชื่อเกม
+# Optional selector: $count
 page-search = ค้นหาจาก { $trainers } เทรนเนอร์
 page-search-none = ค้นหาเทรนเนอร์
 page-search-key = Ctrl K
@@ -50,6 +56,7 @@ page-add-game = เพิ่มเกม
 page-get-on = รับบน { $store }
 page-add-manually = เพิ่มเกมเอง...
 page-signed-out = ยังไม่ได้ลงชื่อเข้าใช้
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = โอเวอร์เลย์
 page-star = ปักดาว
 page-folder = เปิดโฟลเดอร์เกม
@@ -73,10 +80,15 @@ disclaimer-accept = ยอมรับ
 disclaimer-exit = ออก
 signed-out-title = ลงชื่อเข้าใช้ไม่สำเร็จ
 signed-out-body = Impulse ลงชื่อเข้าใช้ { $sources } ไม่ได้ ตรวจสอบว่าติดตั้งและลงชื่อเข้าใช้บนพีซีเครื่องนี้แล้ว และออนไลน์อยู่ แล้วลองใหม่ เทรนเนอร์จะโหลดไม่ได้จนกว่าจะใช้งานได้
+# signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+# signed-out-get-browser = Get WebView2
 signed-out-retry = ลองใหม่
 signed-out-why = สาเหตุ: { $why }
 signed-out-trying = กำลังลงชื่อเข้าใช้…
 signed-out-close = ปิด
+# page-minimize = Minimize
+# page-maximize = Maximize
+# page-restore = Restore
 
 ## Library
 
@@ -97,6 +109,11 @@ library-source-change = เปลี่ยน .exe
 library-source-remove = ลบ .exe
 library-source-trainer = เปลี่ยนเทรนเนอร์...
 library-source-own-trainer = เทรนเนอร์ของตัวเอง
+# library-source-version = Version
+# library-version-row = { $date } · { $count } mods
+# library-version-latest = { $date } · { $count } mods · latest
+# library-version-loading = Loading...
+# library-version-none = No versions listed
 
 ## Picker
 
@@ -129,6 +146,7 @@ cheats-other-trainer = เทรนเนอร์อื่น...
 cheats-not-installed = ยังไม่ได้ติดตั้ง · เพิ่มเกมเพื่อใช้ม็อด
 cheats-loading-tag = [ กำลังโหลด ]
 cheats-loading = กำลังโหลดรายการสูตรโกง
+# Optional selector: $count
 cheats-shown = { $shown } ม็อด
 cheats-no-match = ไม่มีม็อดที่ตรงกับตัวกรอง
 cheats-updated = เกมอัปเดตแล้ว
@@ -138,6 +156,7 @@ cheats-set-done = OK
 cheats-execute = ใช้งาน
 cheats-execute-done = ใช้แล้ว
 cheats-save = บันทึก
+# Optional selector: $count
 cheats-saved = บันทึกแล้ว { $saved }
 cheats-save-tip = ม็อดที่เปิดค้างไว้ตอนจบ จะเปิดอีกครั้งในรอบถัดไป
 cheats-reset = รีเซ็ต
@@ -149,9 +168,12 @@ cheats-name-field = ชื่อ
 cheats-cancel = ยกเลิก
 cheats-name = ชื่อ
 cheats-icon = ไอคอน
+# Optional selector: $count
 cheats-collection-mods = { $mods } ม็อด
 cheats-edit-collection = แก้ไขชุด
 cheats-new-collection = ชุดใหม่
+# cheats-pin = Pin
+# cheats-unpin = Unpin
 
 ## Hotkeys
 
@@ -184,6 +206,7 @@ trainer-sessions = { $count ->
    *[other] { $count } เซสชัน
 }
 trainer-played-min = เล่น { $count } นาที
+# Optional selector: $count
 trainer-played-hours = เล่น { $hours } ชม.
 
 ## Run
@@ -212,6 +235,12 @@ run-unconfirmed-ask-hint = ถามก่อนเปิดเมื่อบ�
 run-outside-title = เปิดเกมเอง
 run-outside-body = เทรนเนอร์นี้เชื่อมกับเกมที่เปิดนอก Impulse เท่านั้น และตอนนี้เกมไม่ได้รันอยู่ เปิดเกม รอจนโหลดเสร็จ แล้วกด เปิด + เชื่อม
 run-outside-start = เปิดเกม
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -249,12 +278,14 @@ map-delete = ลบ
 map-add-pin = เพิ่มหมุดของฉัน
 map-my-pin = หมุดของฉัน
 map-my-pins = หมุดของฉัน
+# Optional selector: $count
 map-pin-name = หมุดของฉัน { $number }
 map-name-field = ตั้งชื่อหมุดนี้
 map-note-field = บันทึก
 map-no-pins = คลิกขวาที่แผนที่เพื่อเพิ่ม
 map-regions = ภูมิภาค
 map-layer-regions = ภูมิภาค
+# Optional selector: $count
 map-places = { $places } สถานที่
 map-no-matches = ไม่พบ ลองกลุ่มหรือคำที่สั้นลง
 map-nearby = ใกล้เคียง
@@ -276,6 +307,13 @@ map-layer-rises = ที่สูงใกล้เคียง
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+# map-open = Open map
+# map-sidebar = Toggle sidebar
+# map-media = Media
+# map-follow = Follow player
+# map-zoom-in = Zoom in
+# map-zoom-out = Zoom out
+# map-layers = Layers
 
 ## Overlay
 
@@ -327,9 +365,19 @@ panels = แผง
 panels-hint = แผนที่และเซสชันอยู่เหนือม็อด หรือข้างม็อด
 panels-top = บน
 panels-side = ข้าง
+# banner = Game banner
+# banner-hint = The game's art behind its title
 language = ภาษา
 language-hint = ภาษาของข้อความใน Impulse เอง
 language-system = ตามระบบ
+# language-option = { $name } ({ $percent }%)
+# language-override = Override
+# language-folder = Open folder
+# language-folder-tip = Open the locales folder for translation files
+# language-export = Export
+# language-export-tip = Write this language's file to translate what it lacks, without overwriting
+# language-reload = Reload
+# language-reload-tip = Reload translation files from disk
 close-to-tray = ปิดไปที่ถาด
 close-to-tray-hint = ปุ่มปิดจะซ่อน Impulse ออกได้จากไอคอนในถาด
 hide-from-capture = ซ่อนจากการจับภาพ
@@ -337,6 +385,7 @@ hide-from-capture-hint = ภาพหน้าจอ การบันทึก
 hide-from-capture-inside = โอเวอร์เลย์ในเกมเป็นส่วนหนึ่งของภาพเกม: ซ่อนเฉพาะหน้าต่างของ Impulse ไม่ใช่สิ่งที่วาดในเกม
 folder-path = เส้นทางโฟลเดอร์
 folder-select = เลือกโฟลเดอร์
+# folder-choices = Found folders
 settings-sounds = เสียง
 sounds-toggle-on = เปิดใช้
 sounds-toggle-on-hint = เสียงสูงขึ้นเมื่อเปิดม็อด
@@ -355,6 +404,116 @@ sounds-choose = เลือกไฟล์ WAV มาเล่นแทน
 sounds-reset = กลับไปใช้เสียงในตัว
 sounds-refused = ไม่ใช่ไฟล์ WAV หรือใหญ่เกิน 1 MB
 sounds-prompt = เลือกไฟล์ WAV
+
+## Look
+
+# look-preset = Presets
+# look-preset-hint = Load or save a look
+# look-preset-default = Default
+# look-preset-web = Web
+# look-name = Name
+# look-save = Save
+# look-rename = Rename
+# look-delete = Delete
+# look-refused-name = Give it a name
+# look-refused-full = Too many saved looks: delete one
+# look-refused-big = Too large to save
+# look-accent-auto = Auto
+# look-mode = Mode
+# look-mode-hint = Dark or light
+# look-mode-dark = Dark
+# look-mode-light = Light
+# look-style = Style
+# look-style-hint = Soft, or a HUD's capitals and frames
+# look-style-soft = Soft
+# look-style-hud = HUD
+# look-surface = Surface
+# look-surface-hint = How panels sit over the page
+# look-surface-flat = Flat
+# look-surface-subtle = Subtle
+# look-surface-glass = Glass
+# look-stage = Background
+# look-stage-hint = What lies behind everything
+# look-stage-plain = Plain
+# look-stage-clean = Clean
+# look-stage-noisy = Noisy
+# look-stage-grid = Grid
+# look-stage-image = Image
+# look-stage-video = Video
+# look-media = File
+# look-media-none = No file
+# look-media-choose = Choose file
+# look-blur = Blur
+# look-blur-hint = Over the picture, in px
+# look-fps = Max fps
+# look-fps-hint = Frames a second the video draws
+# look-dim = Dim
+# look-dim-hint = How much of the page's color covers it
+# look-density = Density
+# look-density-hint = How much room a control takes
+# look-density-compact = Compact
+# look-density-comfortable = Comfortable
+# look-density-spacious = Spacious
+# look-motion = Motion
+# look-motion-hint = How much of the interface moves
+# look-motion-none = None
+# look-motion-reduced = Reduced
+# look-motion-full = Full
+# look-theme = Theme
+# look-layout = Layout
+# look-color = Color
+# look-details = Details
+# look-advanced = Advanced
+# look-lightness = Accent lightness
+# look-lightness-hint = How light the picked color is
+# look-chroma = Accent chroma
+# look-chroma-hint = How vivid it is
+# look-hue = Accent hue
+# look-hue-hint = Where it sits on the color wheel
+# look-contrast = Contrast
+# look-contrast-hint = How strongly text and strokes stand off
+# look-ground = Ground
+# look-ground-hint = The page's lightness
+# look-lift = Lift
+# look-lift-hint = How far panels stand off the page
+# look-pop-lift = Pop lift
+# look-pop-lift-hint = The same for menus and dialogs
+# look-tint = Tint
+# look-tint-hint = The accent's hue in the greys
+# look-veil = Veil
+# look-veil-hint = Its own color over what is behind it
+# look-frost = Frost
+# look-frost-hint = The blur behind it, in px
+# look-pop-veil = Pop veil
+# look-pop-veil-hint = The same for menus and dialogs
+# look-pop-frost = Pop frost
+# look-pop-frost-hint = And their blur
+# look-lens = Lens
+# look-lens-hint = How far the edge bends what is behind
+# look-radius = Radius
+# look-radius-hint = How round the corners are, in px
+# look-text = Text size
+# look-text-hint = Body text, in px
+# look-nose = Nose
+# look-nose-hint = A pop points at its target
+# look-font = Interface font
+# look-mono = Mono font
+# look-font-default = Default
+# look-font-list = Installed fonts
+# look-colors = Colors
+# look-colors-hint = #RRGGBB, empty to derive
+# look-color-page = Page
+# look-color-text = Text
+# look-color-success = Success
+# look-color-warning = Warning
+# look-color-danger = Danger
+# look-color-info = Info
+# look-color-unset = Derived
+# look-file = Theme file
+# look-file-hint = The look as JSON
+# look-copy = Copy JSON
+# look-paste = Paste JSON
+# look-reset = Reset
 
 ## Remote
 
@@ -381,6 +540,7 @@ remote-note-not-live = เปิดเกมก่อน
 remote-note-busy = มีการรันอื่นอยู่ หรือเทรนเนอร์ยังไม่พร้อม
 remote-note-nothing-on = เปิดม็อดก่อน
 remote-note-name = ตั้งชื่อชุดก่อน
+# remote-note-full = Too many collections for this trainer.
 
 ## Plugins
 
@@ -515,7 +675,7 @@ update-chip-ready = รีสตาร์ทเพื่ออัปเดต
 update-changelog-hint = สิ่งที่เปลี่ยนในแต่ละรุ่น
 update-open = เปิด
 
-## Caches
+## Wand
 
 wand-store-maps = แผนที่
 wand-store-maps-hint = หมุด พื้นที่ และไอคอน
@@ -527,16 +687,10 @@ wand-store-trainer-files = ไฟล์เทรนเนอร์
 wand-store-trainer-files-hint = DLL เทรนเนอร์จาก CDN
 wand-store-browser = เบราว์เซอร์
 wand-store-browser-hint = แคช WebView2
-
-## The folder
-
 wand-folder = โฟลเดอร์ Wand
 wand-folder-hint = ตำแหน่งที่อ่านไฟล์ไบนารีของเทรนเนอร์
 wand-folder-empty = ไม่มีไฟล์เทรนเนอร์ Wand ในโฟลเดอร์นี้
 wand-folder-unset = ยังไม่ได้ตั้งโฟลเดอร์ของ Wand
-
-## Categories
-
 wand-category-challenge = ม็อดชาเลนจ์
 wand-category-enemies = ศัตรู
 wand-category-game = เกม
@@ -547,9 +701,6 @@ wand-category-stats = ค่าสถานะ
 wand-category-teleport = เทเลพอร์ต
 wand-category-vehicles = ยานพาหนะ
 wand-category-weapons = อาวุธ
-
-## Failures
-
 wand-signed-out = Wand ออกจากระบบแล้ว: เปิด Wand แล้วเข้าสู่ระบบ
 wand-not-installed = ยังไม่ได้ตั้งค่า Wand บนพีซีเครื่องนี้: ติดตั้ง เปิด แล้วเข้าสู่ระบบ
 wand-probe-failed = การตรวจสอบการเชื่อมต่อไปยัง Wand ล้มเหลวด้วย ตรวจสอบอินเทอร์เน็ต VPN หรือการตั้งค่าพร็อกซี
@@ -561,7 +712,7 @@ wand-service-silent = บริการของ Wand ไม่ตอบสน�
 wand-activate-unsupported = เทรนเนอร์นี้ต้องใช้วิธีโหลดของ Wand เอง ซึ่งยังไม่รองรับ
 wand-trainer-file-missing = ไม่พบไฟล์เทรนเนอร์ (404): เปิดเกมอีกครั้ง หรือรันเทรนเนอร์ใน Wand หนึ่งครั้ง
 
-## Frame
+## Panel
 
 panel-brand = Impulse · รีโมท
 panel-no-game = ไม่มีเกมที่เปิดอยู่
@@ -571,16 +722,10 @@ panel-search-clear = ล้างการค้นหา
 panel-link-open = ออนไลน์
 panel-link-connecting = กำลังเชื่อมต่อ
 panel-link-lost = ออฟไลน์
-
-## Connection
-
 panel-connection-title = การเชื่อมต่อ
 panel-connection-close = ปิดแผงการเชื่อมต่อ
 panel-connection-pairing = หากต้องการจับคู่อุปกรณ์อื่น ให้กดปุ่มโทรศัพท์ในแถบชื่อของ Impulse แล้วสแกนคิวอาร์โค้ดด้วยอุปกรณ์นั้น
 panel-connection-follows = ภาษาและสีเน้นจะตามค่าของ Impulse
-
-## Placeholders
-
 panel-placeholder-refused = จับคู่ไม่สำเร็จ
 panel-placeholder-refused-body = รหัสถูกใช้แล้ว หมดอายุ หรือลองบ่อยเกินไป สแกนคิวอาร์โค้ดใน Impulse อีกครั้ง
 panel-placeholder-outdated = ต้องโหลดใหม่
@@ -592,9 +737,6 @@ panel-placeholder-connecting = กำลังเชื่อมต่อกั�
 panel-placeholder-pick = เลือกเกม
 panel-placeholder-pick-body = ไม่มีเกมที่เปิดอยู่ เปิดคลังเกมแล้วเลือกหนึ่งเกม
 panel-placeholder-browse = เปิดคลังเกม
-
-## Library
-
 panel-library-title = คลังเกม
 panel-library-close = ปิดคลังเกม
 panel-library-count = { $count ->
@@ -608,9 +750,6 @@ panel-library-all = เกมทั้งหมด
 panel-library-open = เปิด
 panel-library-no-match = ไม่พบเกมที่ตรงกับ “{ $query }”
 panel-library-empty = คลังเกมว่างเปล่า
-
-## Game
-
 panel-game-start = เริ่มเกมและเทรนเนอร์
 panel-game-stop = หยุดเทรนเนอร์
 panel-game-favorite = เพิ่มในรายการโปรด
@@ -620,9 +759,6 @@ panel-run-starting = กำลังเริ่ม
 panel-run-live = เทรนเนอร์เปิดอยู่
 panel-run-stopping = กำลังหยุด
 panel-run-failed = เริ่มไม่สำเร็จ
-
-## Trainer
-
 panel-sheet-none = ยังไม่มีเทรนเนอร์
 panel-sheet-none-body = เกมนี้ยังไม่มีเทรนเนอร์ Impulse จะแสดงป้ายในคลังเกมทันทีที่มี
 panel-sheet-pending = กำลังโหลดรายการโกง
@@ -648,9 +784,6 @@ panel-section-mods-on = { $count ->
 } · เปิด { $on }/{ $toggles }
 panel-cheat-pin = ปักหมุด { $name }
 panel-cheat-unpin = เลิกปักหมุด { $name }
-
-## Collections
-
 panel-actions-reset = รีเซ็ต
 panel-actions-collect = ชุด
 panel-actions-forget = ลบชุด { $name }
@@ -660,9 +793,6 @@ panel-collect-name = ชื่อ
 panel-collect-cancel = ยกเลิก
 panel-collect-save = บันทึก
 panel-collect-close = ปิด
-
-## Controls
-
 panel-control-press = เปิดใช้
 panel-control-apply = ใช้
 panel-control-value = { $name }: ค่า

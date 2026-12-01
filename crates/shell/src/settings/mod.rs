@@ -251,7 +251,7 @@ impl Settings {
         cx.spawn(async move |_cx| {
             let write = move || {
                 let (english, ours) = (i18n::bundled("en").unwrap_or_default(), i18n::bundled(tag).unwrap_or_default());
-                client::locales::export(&dir, tag, &i18n::template(&english, &ours))
+                client::locales::export(&dir, tag, &i18n::sync(&english, &ours, &Default::default()))
             };
             match unblock(write).await {
                 Ok(true) => log::info!("exported {tag}.ftl to locales folder"),

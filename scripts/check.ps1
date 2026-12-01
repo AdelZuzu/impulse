@@ -7,6 +7,15 @@ and tests once it is installed (scripts\panel.ps1). Stops at the first failure.
 Set-Location (Join-Path $PSScriptRoot '..')
 # A missing cargo leaves $LASTEXITCODE at 0, so it would pass.
 Get-Command cargo -ErrorAction Stop | Out-Null
+# Translations follow English: what they lack shows as English to translate, a changed English text marks them.
+if (-not $env:CI) {
+    '> sync locales/ to en.ftl'
+    $env:IMPULSE_BLESS = '1'
+    & cargo test --quiet -p checks locales_follow_english
+    $synced = $LASTEXITCODE
+    Remove-Item Env:IMPULSE_BLESS
+    if ($synced -ne 0) { exit $synced }
+}
 $steps = @(
     @('fmt', '--all', '--', '--check'),
     @('clippy', '--all-targets', '--', '-D', 'warnings'),

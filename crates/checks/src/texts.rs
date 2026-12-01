@@ -1,7 +1,8 @@
 //! The one dictionary, `locales/`: the code's ids match English's (the shell's unprefixed, wand's `wand-*`, the
-//! panel's `panel-*`), every translation passes `i18n`'s validator, and `languages.json` names the files shipped.
+//! panel's `panel-*`), every translation passes `i18n`'s validator and follows English (`i18n::sync`), and
+//! `languages.json` names the files shipped.
 
-use std::{collections::BTreeSet, fs};
+use std::{collections::BTreeSet, env, fs};
 
 use i18n::{LANGUAGES, PANEL, WAND, coverage, panel_projection};
 
@@ -85,6 +86,32 @@ fn every_translation_passes_the_validator() {
     }
     verdict(complaints);
 }
+
+/// `IMPULSE_BLESS=1 cargo test -p checks locales` syncs them; `scripts\check.ps1` does it first.
+#[test]
+fn locales_follow_english() {
+    let lock = fs::read_to_string(root().join(LOCK)).unwrap_or_default().replace("\r\n", "\n");
+    let english = read("locales/en.ftl");
+    let changed = i18n::changed(&english, &lock);
+    let mut made: Vec<(String, String, String)> = LANGUAGES
+        .iter()
+        .filter(|language| language.tag != "en")
+        .map(|language| format!("locales/{}.ftl", language.tag))
+        .map(|path| (read(&path), path))
+        .map(|(kept, path)| (i18n::sync(&english, &kept, &changed), kept, path))
+        .collect();
+    // Last: a lock written before the files would lose what changed.
+    made.push((i18n::lock(&english), lock, LOCK.into()));
+    let stale: Vec<_> = made.into_iter().filter(|(made, kept, _)| made != kept).collect();
+    if env::var("IMPULSE_BLESS").is_ok_and(|bless| bless == "1") {
+        stale.iter().for_each(|(made, _, path)| fs::write(root().join(path), made).unwrap());
+        return;
+    }
+    let paths: Vec<_> = stale.iter().map(|(_, _, path)| path.as_str()).collect();
+    assert!(paths.is_empty(), "{paths:?} do not follow locales/en.ftl: IMPULSE_BLESS=1 cargo test -p checks locales");
+}
+
+const LOCK: &str = "locales/en.lock";
 
 #[test]
 fn languages_json_names_the_files_shipped_and_the_panel_gets_only_its_own() {

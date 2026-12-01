@@ -12,6 +12,8 @@ use fluent_syntax::{
 pub const PANEL: &str = "panel-";
 /// The built-in source's messages in the app's catalogs.
 pub const WAND: &str = "wand-";
+/// A comment's line over a translation made from an English text that changed since (`sync` writes it).
+pub const OUTDATED: &str = "outdated, English now:";
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Count {
@@ -24,6 +26,8 @@ pub struct Count {
     /// Present but unusable: empty, repeated, a reference that does not resolve, an English `$variable` dropped or one
     /// English neither takes nor names as optional.
     pub broken: usize,
+    /// Valid but marked `OUTDATED`: not counted as translated.
+    pub outdated: usize,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -63,6 +67,7 @@ struct Message {
     /// Each as written, `id` or `id.attribute`.
     references: BTreeSet<String>,
     attributes: BTreeSet<String>,
+    outdated: bool,
 }
 
 /// Each id's messages (a repeated id has two), and the syntax errors.
@@ -78,11 +83,14 @@ fn read(ftl: &str) -> (BTreeMap<String, Vec<Message>>, Vec<String>) {
             Entry::Term(term) => (format!("-{}", term.id.name), Some(term.value), term.attributes, term.comment),
             _ => continue,
         };
-        let named = comment.iter().flat_map(|comment| comment.content.iter()).flat_map(|line| line.split('$').skip(1));
+        let lines = || comment.iter().flat_map(|comment| comment.content.iter());
+        // Only a note names one: English commented out above a message is not its note.
+        let named = lines().filter(|line| line.starts_with("Optional")).flat_map(|line| line.split('$').skip(1));
         let optional = named.map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_')).next().unwrap_or_default());
         let optional = optional.filter(|name| !name.is_empty()).map(str::to_owned).collect();
         let own = attributes.iter().map(|attribute| attribute.id.name.to_owned()).collect();
-        let mut message = Message { empty: value.as_ref().is_none_or(blank), optional, attributes: own, ..Message::default() };
+        let outdated = lines().any(|line| line.starts_with(OUTDATED));
+        let mut message = Message { empty: value.as_ref().is_none_or(blank), optional, attributes: own, outdated, ..Message::default() };
         for pattern in value.iter().chain(attributes.iter().map(|attribute| &attribute.value)) {
             walk_pattern(pattern, &mut message);
         }
@@ -172,6 +180,7 @@ pub fn coverage(english: &str, ftl: &str) -> Coverage {
                 coverage.problems.push(format!("{id}: {why}"));
                 coverage.tally(id, |count| count.broken += 1);
             }
+            None if found[0].outdated => coverage.tally(id, |count| count.outdated += 1),
             None => coverage.tally(id, |count| count.valid += 1),
         }
     }
@@ -212,64 +221,19 @@ fn unresolved(id: &str, message: &Message, given: &BTreeMap<String, Vec<Message>
     outside.map(|outside| format!("names {outside}, outside the panel"))
 }
 
-/// A language's `ftl`, then what it lacks of `english` as comments: a translator takes the leading `# ` off a message
-/// and translates it. What is there already, even broken, stays as it is.
-pub fn template(english: &str, ftl: &str) -> String {
-    let (given, _) = read(ftl);
-    let mut out = ftl.to_owned();
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-    let mut started = false;
-    for (_, lines) in entries(english).into_iter().filter(|(id, _)| !given.contains_key(*id)) {
-        if !std::mem::replace(&mut started, true) {
-            out.push_str("\n# Not translated yet: take the leading \"# \" off a message and translate it.\n\n");
-        }
-        for line in lines {
-            out.push_str("# ");
-            out.push_str(line);
-            out.push('\n');
-        }
-        out.push('\n');
-    }
-    out
+/// An entry starts with its id in the first column (a term's after `-`): a value's variants, attributes and `}` may
+/// sit there too.
+pub(crate) fn starts_entry(line: &str) -> bool {
+    line.strip_prefix('-').unwrap_or(line).starts_with(|c: char| c.is_ascii_alphabetic())
 }
 
-/// A file's entries as written, `(id, lines)`, the comment right above one going with it; cut as `panel_projection` cuts.
-fn entries(ftl: &str) -> Vec<(&str, Vec<&str>)> {
-    let mut found: Vec<(&str, Vec<&str>)> = Vec::new();
-    let mut notes: Vec<&str> = Vec::new();
-    let mut open = false;
-    for line in ftl.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            open = false;
-            match line.is_empty() {
-                true => notes.clear(),
-                false => notes.push(line),
-            }
-        } else if starts_entry(line) {
-            let id = line.split('=').next().unwrap_or_default().trim();
-            found.push((id, notes.drain(..).chain([line]).collect()));
-            open = true;
-        } else if let (true, Some((_, lines))) = (open, found.last_mut()) {
-            lines.push(line);
-        }
-    }
-    found
-}
-
-/// An entry starts in the first column; a select's `}` there closes the one above.
-fn starts_entry(line: &str) -> bool {
-    line.starts_with(|c: char| !c.is_whitespace() && c != '}')
-}
-
-/// A Fluent file's `panel-*` messages and `-panel-*` terms, as written: an entry starts in the first column, a select's
-/// `}` closes the one above. The panel's build makes the same cut (`web/panel/locales.ts`).
+/// A Fluent file's `panel-*` messages and `-panel-*` terms, as written: an entry starts with its id in the first column,
+/// a comment ends it. The panel's build makes the same cut (`web/panel/locales.ts`).
 pub fn panel_projection(ftl: &str) -> String {
     let mut keep = false;
     let mut kept = String::with_capacity(ftl.len() / 8);
     for line in ftl.lines() {
-        if starts_entry(line) {
+        if line.starts_with('#') || starts_entry(line) {
             keep = line.starts_with(PANEL) || line.starts_with(&format!("-{PANEL}"));
         }
         if keep {

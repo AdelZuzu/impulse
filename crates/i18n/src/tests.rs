@@ -116,7 +116,7 @@ fn coverage_counts_what_a_translation_lacks_breaks_and_adds() {
     let english = "a = A\nb = B { $n }\npanel-c = C\nwand-d = D\n-term = T\n";
     let ftl = "a = Ä\nb = B { $m }\npanel-c = { a }\nx = X\n";
     let coverage = coverage(english, ftl);
-    assert_eq!(coverage.all, Count { total: 4, valid: 1, missing: 1, extra: 1, broken: 2 });
+    assert_eq!(coverage.all, Count { total: 4, valid: 1, missing: 1, extra: 1, broken: 2, outdated: 0 });
     assert_eq!(coverage.panel, Count { total: 1, broken: 1, ..Count::default() });
     assert_eq!(coverage.wand, Count { total: 1, missing: 1, ..Count::default() });
     assert_eq!(coverage.percent(), 25);
@@ -155,20 +155,6 @@ fn the_shipped_files_are_whole_against_english() {
         let coverage = coverage(&english, &bundled(language.tag).unwrap());
         assert!(coverage.problems.is_empty(), "{}: {:?}", language.tag, coverage.problems);
     }
-}
-
-#[test]
-fn a_template_is_the_file_then_what_it_lacks_as_comments_and_counts_the_same() {
-    let english = "# Optional selector: $count\nitems = { $count } items\nbye = Bye\n    .tip = Leave\n\n-brand = Impulse\nhello = Hi\n";
-    let ours = "hello = Salut\nbye = Au revoir\n";
-    let made = template(english, ours);
-    assert!(made.starts_with(ours) && !made.contains("# hello"), "{made}");
-    for lacking in ["# # Optional selector: $count", "# items = { $count } items", "# -brand = Impulse"] {
-        assert!(made.contains(lacking), "{lacking} in {made}");
-    }
-    assert!(!made.contains("Leave"), "a message it has comes whole or not at all: {made}");
-    assert_eq!(coverage(english, &made), coverage(english, ours));
-    assert_eq!(template(english, english), english, "nothing lacks: the file as it is");
 }
 
 #[test]

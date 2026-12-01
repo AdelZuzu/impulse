@@ -2,6 +2,10 @@
 
 off = Off
 on = On
+# decrease = Decrease
+# increase = Increase
+# close = Close
+# A number's marks: between thousands, before decimals.
 number-group = { " " }
 number-decimal = ,
 
@@ -15,6 +19,7 @@ tray-quit = Quitter
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = pas de connexion
+# failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = déconnecté
 failure-not-found = introuvable
 failure-unsupported = pas encore pris en charge
@@ -26,6 +31,7 @@ failure-not-running = le jeu n'a pas été lancé à temps : lancez-le vous-mêm
 failure-external-launch = ce trainer ne fonctionne qu'avec un jeu que vous lancez vous-même : lancez-le, puis appuyez sur Jouer + trainer
 failure-game-exited = le jeu s'est fermé avant que le trainer n'y entre
 failure-refused = refusé
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = la protection du jeu bloque les trainers
 failure-needs-64 = le trainer demande la version 64 bits du jeu : lancez celle-ci
 failure-needs-32 = le trainer demande la version 32 bits du jeu : lancez celle-ci
@@ -42,6 +48,7 @@ catalog-failed = Catalogue indisponible
 catalog-failed-body = Téléchargement impossible : { $why }. Impulse réessaiera au prochain démarrage.
 library-filter = filtrer
 picker-filter = nom du jeu
+# Optional selector: $count
 page-search = { $count ->
     [one] rechercher parmi { $trainers } trainer
    *[other] rechercher parmi { $trainers } trainers
@@ -52,6 +59,7 @@ page-add-game = Ajouter un jeu
 page-get-on = Obtenir sur { $store }
 page-add-manually = Ajouter le jeu manuellement...
 page-signed-out = Non connecté
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = Overlay
 page-star = Favori
 page-folder = Ouvrir le dossier du jeu
@@ -78,10 +86,15 @@ disclaimer-accept = J'accepte
 disclaimer-exit = Quitter
 signed-out-title = Connexion impossible
 signed-out-body = Impulse n'a pas pu se connecter à { $sources }. Vérifiez que l'appli est installée sur ce PC, que vous êtes connecté à votre compte et que vous avez accès à Internet, puis réessayez. Les trainers ne seront disponibles qu'une fois la connexion rétablie.
+# signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+# signed-out-get-browser = Get WebView2
 signed-out-retry = Réessayer
 signed-out-why = Raison : { $why }
 signed-out-trying = Connexion…
 signed-out-close = Fermer
+# page-minimize = Minimize
+# page-maximize = Maximize
+# page-restore = Restore
 
 ## Library
 
@@ -102,6 +115,11 @@ library-source-change = Changer .exe
 library-source-remove = Retirer .exe
 library-source-trainer = Changer de trainer...
 library-source-own-trainer = Son propre trainer
+# library-source-version = Version
+# library-version-row = { $date } · { $count } mods
+# library-version-latest = { $date } · { $count } mods · latest
+# library-version-loading = Loading...
+# library-version-none = No versions listed
 
 ## Picker
 
@@ -134,6 +152,7 @@ cheats-other-trainer = Autre trainer...
 cheats-not-installed = Non installé · ajoutez le jeu pour utiliser ses mods
 cheats-loading-tag = [ Chargement ]
 cheats-loading = Chargement des mods
+# Optional selector: $count
 cheats-shown = { $count ->
     [one] { $shown } mod
    *[other] { $shown } mods
@@ -146,6 +165,7 @@ cheats-set-done = OK
 cheats-execute = Lancer
 cheats-execute-done = Fait
 cheats-save = Garder
+# Optional selector: $count
 cheats-saved = { $count ->
     [one] { $saved } gardé
    *[other] { $saved } gardés
@@ -160,12 +180,15 @@ cheats-name-field = nom
 cheats-cancel = Annuler
 cheats-name = Nom
 cheats-icon = Icône
+# Optional selector: $count
 cheats-collection-mods = { $count ->
     [one] { $mods } mod
    *[other] { $mods } mods
 }
 cheats-edit-collection = Modifier la collection
 cheats-new-collection = Nouvelle collection
+# cheats-pin = Pin
+# cheats-unpin = Unpin
 
 ## Hotkeys
 
@@ -201,6 +224,7 @@ trainer-sessions = { $count ->
    *[other] { $count } sessions
 }
 trainer-played-min = { $count } min de jeu
+# Optional selector: $count
 trainer-played-hours = { $hours } h de jeu
 
 ## Run
@@ -229,6 +253,12 @@ run-unconfirmed-ask-hint = demander avant de lancer quand le jeu est plus récen
 run-outside-title = Lancez le jeu vous-même
 run-outside-body = Ce trainer ne s'attache qu'à un jeu lancé en dehors d'Impulse, et le jeu n'est pas lancé. Lancez-le, attendez qu'il charge, puis appuyez sur Jouer + trainer.
 run-outside-start = Lancer le jeu
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -266,12 +296,14 @@ map-delete = Supprimer
 map-add-pin = Nouveau repère
 map-my-pin = Mon repère
 map-my-pins = Mes repères
+# Optional selector: $count
 map-pin-name = Mon repère { $number }
 map-name-field = nom du repère
 map-note-field = note
 map-no-pins = Clic droit sur la carte pour en ajouter.
 map-regions = Régions
 map-layer-regions = Régions
+# Optional selector: $count
 map-places = { $count ->
     [one] { $places } lieu
    *[other] { $places } lieux
@@ -296,6 +328,13 @@ map-layer-rises = Hauteurs à proximité
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+# map-open = Open map
+# map-sidebar = Toggle sidebar
+# map-media = Media
+# map-follow = Follow player
+# map-zoom-in = Zoom in
+# map-zoom-out = Zoom out
+# map-layers = Layers
 
 ## Overlay
 
@@ -347,9 +386,19 @@ panels = Panneaux
 panels-hint = place la carte et la session au-dessus ou à côté des mods
 panels-top = Haut
 panels-side = Côté
+# banner = Game banner
+# banner-hint = The game's art behind its title
 language = Langue
 language-hint = la langue des textes d'Impulse
 language-system = Système
+# language-option = { $name } ({ $percent }%)
+# language-override = Override
+# language-folder = Open folder
+# language-folder-tip = Open the locales folder for translation files
+# language-export = Export
+# language-export-tip = Write this language's file to translate what it lacks, without overwriting
+# language-reload = Reload
+# language-reload-tip = Reload translation files from disk
 close-to-tray = Masquer en fermant
 close-to-tray-hint = fermer la fenêtre masque Impulse. Pour quitter, passez par son icône dans la zone de notification
 hide-from-capture = Exclure des captures
@@ -357,6 +406,7 @@ hide-from-capture-hint = Impulse n'apparaît ni dans les captures d'écran, ni d
 hide-from-capture-inside = l'overlay dans le jeu fait partie de l'image du jeu : seule la fenêtre d'Impulse est masquée, pas ce qu'Impulse dessine dans le jeu
 folder-path = chemin du dossier
 folder-select = Choisir le dossier
+# folder-choices = Found folders
 settings-sounds = Sons
 sounds-toggle-on = Activation
 sounds-toggle-on-hint = une note montante quand un mod s'active
@@ -375,6 +425,116 @@ sounds-choose = Remplacer par un fichier WAV
 sounds-reset = Rétablir le son par défaut
 sounds-refused = fichier non WAV ou de plus de 1 Mo
 sounds-prompt = Choisir un fichier WAV
+
+## Look
+
+# look-preset = Presets
+# look-preset-hint = Load or save a look
+# look-preset-default = Default
+# look-preset-web = Web
+# look-name = Name
+# look-save = Save
+# look-rename = Rename
+# look-delete = Delete
+# look-refused-name = Give it a name
+# look-refused-full = Too many saved looks: delete one
+# look-refused-big = Too large to save
+# look-accent-auto = Auto
+# look-mode = Mode
+# look-mode-hint = Dark or light
+# look-mode-dark = Dark
+# look-mode-light = Light
+# look-style = Style
+# look-style-hint = Soft, or a HUD's capitals and frames
+# look-style-soft = Soft
+# look-style-hud = HUD
+# look-surface = Surface
+# look-surface-hint = How panels sit over the page
+# look-surface-flat = Flat
+# look-surface-subtle = Subtle
+# look-surface-glass = Glass
+# look-stage = Background
+# look-stage-hint = What lies behind everything
+# look-stage-plain = Plain
+# look-stage-clean = Clean
+# look-stage-noisy = Noisy
+# look-stage-grid = Grid
+# look-stage-image = Image
+# look-stage-video = Video
+# look-media = File
+# look-media-none = No file
+# look-media-choose = Choose file
+# look-blur = Blur
+# look-blur-hint = Over the picture, in px
+# look-fps = Max fps
+# look-fps-hint = Frames a second the video draws
+# look-dim = Dim
+# look-dim-hint = How much of the page's color covers it
+# look-density = Density
+# look-density-hint = How much room a control takes
+# look-density-compact = Compact
+# look-density-comfortable = Comfortable
+# look-density-spacious = Spacious
+# look-motion = Motion
+# look-motion-hint = How much of the interface moves
+# look-motion-none = None
+# look-motion-reduced = Reduced
+# look-motion-full = Full
+# look-theme = Theme
+# look-layout = Layout
+# look-color = Color
+# look-details = Details
+# look-advanced = Advanced
+# look-lightness = Accent lightness
+# look-lightness-hint = How light the picked color is
+# look-chroma = Accent chroma
+# look-chroma-hint = How vivid it is
+# look-hue = Accent hue
+# look-hue-hint = Where it sits on the color wheel
+# look-contrast = Contrast
+# look-contrast-hint = How strongly text and strokes stand off
+# look-ground = Ground
+# look-ground-hint = The page's lightness
+# look-lift = Lift
+# look-lift-hint = How far panels stand off the page
+# look-pop-lift = Pop lift
+# look-pop-lift-hint = The same for menus and dialogs
+# look-tint = Tint
+# look-tint-hint = The accent's hue in the greys
+# look-veil = Veil
+# look-veil-hint = Its own color over what is behind it
+# look-frost = Frost
+# look-frost-hint = The blur behind it, in px
+# look-pop-veil = Pop veil
+# look-pop-veil-hint = The same for menus and dialogs
+# look-pop-frost = Pop frost
+# look-pop-frost-hint = And their blur
+# look-lens = Lens
+# look-lens-hint = How far the edge bends what is behind
+# look-radius = Radius
+# look-radius-hint = How round the corners are, in px
+# look-text = Text size
+# look-text-hint = Body text, in px
+# look-nose = Nose
+# look-nose-hint = A pop points at its target
+# look-font = Interface font
+# look-mono = Mono font
+# look-font-default = Default
+# look-font-list = Installed fonts
+# look-colors = Colors
+# look-colors-hint = #RRGGBB, empty to derive
+# look-color-page = Page
+# look-color-text = Text
+# look-color-success = Success
+# look-color-warning = Warning
+# look-color-danger = Danger
+# look-color-info = Info
+# look-color-unset = Derived
+# look-file = Theme file
+# look-file-hint = The look as JSON
+# look-copy = Copy JSON
+# look-paste = Paste JSON
+# look-reset = Reset
 
 ## Remote
 
@@ -401,6 +561,7 @@ remote-note-not-live = Lancez d'abord le jeu.
 remote-note-busy = Une autre session est en cours ou le trainer n'est pas encore prêt.
 remote-note-nothing-on = Activez d'abord des mods.
 remote-note-name = Nommez d'abord la collection.
+# remote-note-full = Too many collections for this trainer.
 
 ## Plugins
 

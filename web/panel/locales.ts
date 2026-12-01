@@ -5,14 +5,14 @@ import type { Plugin } from 'vite';
 
 const ID = 'virtual:panel-locales';
 
-/** `i18n::panel_projection`'s cut: the `panel-*` messages and `-panel-*` terms; an entry starts in the first column. */
+/** `i18n::panel_projection`'s cut: the `panel-*` messages and `-panel-*` terms; an entry starts with its id in the first column, a comment ends it. */
 export function project(source: string): string {
     let keep = false;
     const kept = source
         .replace(/\r\n/g, '\n')
         .split('\n')
         .filter((line) => {
-            if (/^[^\s}]/.test(line)) keep = /^-?panel-/.test(line);
+            if (/^(#|-?[a-zA-Z])/.test(line)) keep = /^-?panel-/.test(line);
             return keep;
         });
     return `${kept.join('\n')}\n`;

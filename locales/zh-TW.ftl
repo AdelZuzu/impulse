@@ -19,8 +19,8 @@ tray-quit = 結束
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = 無網路連線
-failure-signed-out = 未登入
 failure-no-browser = 未安裝 Microsoft Edge WebView2 Runtime
+failure-signed-out = 未登入
 failure-not-found = 找不到
 failure-unsupported = 尚未支援
 failure-setup-needed = 缺少必要設定：請見「設定 · 應用程式」
@@ -31,6 +31,7 @@ failure-not-running = 遊戲未在時限內啟動：請自行啟動後重試
 failure-external-launch = 此修改器僅適用於您自行啟動的遊戲：請先啟動遊戲，再按下「啟動 + 附加」
 failure-game-exited = 遊戲在修改器載入前就已關閉
 failure-refused = 遭到拒絕
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = 遊戲的保護機制阻擋了修改器
 failure-needs-64 = 修改器需要 64 位元版本的遊戲：請啟動該版本
 failure-needs-32 = 修改器需要 32 位元版本的遊戲：請啟動該版本
@@ -47,6 +48,7 @@ catalog-failed = 遊戲目錄無法使用
 catalog-failed-body = 無法下載：{ $why }。Impulse 會在下次啟動時重試。
 library-filter = 篩選
 picker-filter = 遊戲名稱
+# Optional selector: $count
 page-search = 搜尋 { $trainers } 個修改器
 page-search-none = 搜尋修改器
 page-search-key = Ctrl K
@@ -54,6 +56,7 @@ page-add-game = 新增遊戲
 page-get-on = 前往 { $store } 取得
 page-add-manually = 手動新增遊戲…
 page-signed-out = 未登入
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = 重疊介面
 page-star = 加入最愛
 page-folder = 開啟遊戲資料夾
@@ -132,8 +135,6 @@ cheats-failed = 修改項目清單尚未下載
 cheats-failed-body = 無法下載：{ $why }。開啟遊戲時 Impulse 會再重試。
 cheats-filter = 篩選修改項目
 cheats-pinned = 已釘選
-cheats-pin = 釘選
-cheats-unpin = 取消釘選
 cheats-kept = 首次下載後會儲存在本機硬碟。
 cheats-notes = 遊玩前請詳閱
 cheats-no-trainer-tag = [ 無修改器 ]
@@ -145,6 +146,7 @@ cheats-other-trainer = 其他修改器…
 cheats-not-installed = 未安裝 · 新增遊戲後即可使用修改項目
 cheats-loading-tag = [ 載入中 ]
 cheats-loading = 正在載入修改項目清單
+# Optional selector: $count
 cheats-shown = { $shown } 個修改項目
 cheats-no-match = 沒有符合篩選條件的修改項目
 cheats-updated = 遊戲已更新
@@ -154,6 +156,7 @@ cheats-set-done = 確定
 cheats-execute = 執行
 cheats-execute-done = 已套用
 cheats-save = 儲存
+# Optional selector: $count
 cheats-saved = 已儲存 { $saved }
 cheats-save-tip = 結束時仍保持開啟的修改項目，會在下次執行時自動恢復開啟。
 cheats-reset = 重設
@@ -165,9 +168,12 @@ cheats-name-field = 名稱
 cheats-cancel = 取消
 cheats-name = 名稱
 cheats-icon = 圖示
+# Optional selector: $count
 cheats-collection-mods = { $mods } 個修改項目
 cheats-edit-collection = 編輯組合
 cheats-new-collection = 新增組合
+cheats-pin = 釘選
+cheats-unpin = 取消釘選
 
 ## Hotkeys
 
@@ -199,6 +205,7 @@ trainer-sessions = { $count ->
     *[other] { $count } 次執行
 }
 trainer-played-min = 已遊玩 { $count } 分鐘
+# Optional selector: $count
 trainer-played-hours = 已遊玩 { $hours } 小時
 
 ## Run
@@ -227,6 +234,12 @@ run-unconfirmed-ask-hint = 當遊戲版本比修改器支援的版本更新時�
 run-outside-title = 請自行啟動遊戲
 run-outside-body = 此修改器只會附加到在 Impulse 之外啟動的遊戲，而遊戲目前未在執行。請先啟動遊戲，等待載入完成，再按下「啟動 + 附加」。
 run-outside-start = 啟動遊戲
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -264,12 +277,14 @@ map-delete = 刪除
 map-add-pin = 新增我的標記
 map-my-pin = 我的標記
 map-my-pins = 我的標記
+# Optional selector: $count
 map-pin-name = 我的標記 { $number }
 map-name-field = 為標記命名
 map-note-field = 備註
 map-no-pins = 在地圖上按右鍵即可新增標記。
 map-regions = 區域
 map-layer-regions = 區域
+# Optional selector: $count
 map-places = { $places } 個地點
 map-no-matches = 找不到相符項目，請改試分類名稱或更短的關鍵字。
 map-nearby = 附近
@@ -659,7 +674,7 @@ update-chip-ready = 重新啟動以更新
 update-changelog-hint = 檢視各版本的變更內容
 update-open = 開啟
 
-## Caches
+## Wand
 
 wand-store-maps = 地圖
 wand-store-maps-hint = 標記、區域與圖示
@@ -671,16 +686,10 @@ wand-store-trainer-files = 修改器檔案
 wand-store-trainer-files-hint = 來自 CDN 的修改器 DLL
 wand-store-browser = 瀏覽器
 wand-store-browser-hint = WebView2 快取
-
-## The folder
-
 wand-folder = Wand 資料夾
 wand-folder-hint = 讀取修改器二進位檔的位置
 wand-folder-empty = 此資料夾中沒有 Wand 修改器檔案
 wand-folder-unset = 尚未設定 Wand 資料夾
-
-## Categories
-
 wand-category-challenge = 挑戰修改
 wand-category-enemies = 敵人
 wand-category-game = 遊戲
@@ -691,9 +700,6 @@ wand-category-stats = 屬性
 wand-category-teleport = 傳送
 wand-category-vehicles = 載具
 wand-category-weapons = 武器
-
-## Failures
-
 wand-signed-out = Wand 已登出：請開啟 Wand 並重新登入
 wand-not-installed = 這台電腦尚未設定 Wand：請安裝、開啟並登入
 wand-probe-failed = 與 Wand 的連線檢查也失敗，請確認網路、VPN 或 Proxy 設定
@@ -705,7 +711,7 @@ wand-service-silent = Wand 服務沒有回應，請更新 Wand 或重新設定�
 wand-activate-unsupported = 此修改器需要 Wand 專屬的載入方式，目前尚未支援
 wand-trainer-file-missing = 找不到修改器檔案（404）：請重新開啟遊戲，或先在 Wand 中執行一次此修改器
 
-## Frame
+## Panel
 
 panel-brand = Impulse · 遠端面板
 panel-no-game = 未開啟任何遊戲
@@ -715,16 +721,10 @@ panel-search-clear = 清除搜尋
 panel-link-open = 已連線
 panel-link-connecting = 連線中
 panel-link-lost = 已斷線
-
-## Connection
-
 panel-connection-title = 連線狀態
 panel-connection-close = 關閉連線面板
 panel-connection-pairing = 若要配對其他裝置，請點選 Impulse 標題列中的手機按鈕，並以該裝置掃描 QR Code。
 panel-connection-follows = 語言與強調色會跟隨 Impulse 設定。
-
-## Placeholders
-
 panel-placeholder-refused = 配對失敗
 panel-placeholder-refused-body = 配對碼已使用、已過期或嘗試次數過多，請重新掃描 Impulse 上的 QR Code。
 panel-placeholder-outdated = 需要重新載入
@@ -736,9 +736,6 @@ panel-placeholder-connecting = 正在連線至 Impulse
 panel-placeholder-pick = 選擇遊戲
 panel-placeholder-pick-body = 目前沒有開啟任何遊戲，請開啟收藏庫並選擇一款遊戲。
 panel-placeholder-browse = 開啟收藏庫
-
-## Library
-
 panel-library-title = 收藏庫
 panel-library-close = 關閉收藏庫
 panel-library-count = { $count ->
@@ -751,9 +748,6 @@ panel-library-all = 所有遊戲
 panel-library-open = 開啟
 panel-library-no-match = 找不到符合「{ $query }」的遊戲
 panel-library-empty = 收藏庫目前是空的。
-
-## Game
-
 panel-game-start = 啟動遊戲與修改器
 panel-game-stop = 停止修改器
 panel-game-favorite = 加入最愛
@@ -763,9 +757,6 @@ panel-run-starting = 啟動中
 panel-run-live = 修改器已開啟
 panel-run-stopping = 停止中
 panel-run-failed = 無法啟動
-
-## Trainer
-
 panel-sheet-none = 尚無修改器
 panel-sheet-none-body = 這款遊戲目前還沒有修改器。一旦推出，Impulse 會在收藏庫中標示出來。
 panel-sheet-pending = 正在載入修改項目清單
@@ -787,9 +778,6 @@ panel-section-mods-on = { $count ->
 } · { $on }/{ $toggles } 已開啟
 panel-cheat-pin = 釘選 { $name }
 panel-cheat-unpin = 取消釘選 { $name }
-
-## Collections
-
 panel-actions-reset = 重設
 panel-actions-collect = 組合
 panel-actions-forget = 刪除組合 { $name }
@@ -799,9 +787,6 @@ panel-collect-name = 名稱
 panel-collect-cancel = 取消
 panel-collect-save = 儲存
 panel-collect-close = 關閉
-
-## Controls
-
 panel-control-press = 啟用
 panel-control-apply = 套用
 panel-control-value = { $name }：數值

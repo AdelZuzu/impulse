@@ -5,6 +5,7 @@
 mod check;
 mod languages;
 mod pseudo;
+mod sync;
 
 use std::sync::LazyLock;
 
@@ -12,8 +13,9 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use rust_embed::RustEmbed;
 use unic_langid::LanguageIdentifier;
 
-pub use check::{Count, Coverage, PANEL, WAND, coverage, panel_projection, template};
+pub use check::{Count, Coverage, OUTDATED, PANEL, WAND, coverage, panel_projection};
 pub use languages::{LANGUAGES, Language};
+pub use sync::{changed, lock, sync};
 
 /// Whole percent of English's messages that a shipped language has valid, worked out for all of them at the first
 /// call: parsing each file is too much for a frame.
@@ -26,9 +28,10 @@ pub fn percent(tag: &str) -> Option<u32> {
     PERCENTS.iter().find(|(shipped, _)| *shipped == tag).map(|&(_, percent)| percent)
 }
 
-/// `locales/`: `languages.json` and a `<tag>.ftl` per language.
+/// `locales/`: `languages.json` and a `<tag>.ftl` per language; `en.lock` is the sync's.
 #[derive(RustEmbed)]
 #[folder = "../../locales/"]
+#[exclude = "*.lock"]
 struct Bundled;
 
 /// The shipped Fluent source of `tag`, English's for `en`.

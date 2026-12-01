@@ -2,6 +2,9 @@
 
 off = Kapalı
 on = Açık
+# decrease = Decrease
+# increase = Increase
+# close = Close
 # A number's marks: between thousands, before decimals.
 number-group = .
 number-decimal = ,
@@ -16,6 +19,7 @@ tray-quit = Çık
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = bağlantı yok
+# failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = giriş yapılmadı
 failure-not-found = bulunamadı
 failure-unsupported = henüz desteklenmiyor
@@ -27,6 +31,7 @@ failure-not-running = oyun zamanında başlatılmadı: oyunu kendiniz başlatıp
 failure-external-launch = bu trainer yalnızca kendiniz başlattığınız bir oyunla çalışır: oyunu başlatın, sonra Oyun + trainer düğmesine basın
 failure-game-exited = oyun, trainer bağlanmadan kapandı
 failure-refused = reddedildi
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = oyunun koruması trainer'lara izin vermiyor
 failure-needs-64 = trainer oyunun 64 bit sürümünü istiyor: o sürümü başlatın
 failure-needs-32 = trainer oyunun 32 bit sürümünü istiyor: o sürümü başlatın
@@ -43,6 +48,7 @@ catalog-failed = Oyun kataloğu açılamadı
 catalog-failed-body = İndirilemedi: { $why }. Impulse bir sonraki açılışta tekrar dener.
 library-filter = filtrele
 picker-filter = oyun adı
+# Optional selector: $count
 page-search = { $trainers } trainer içinde ara
 page-search-none = trainer ara
 page-search-key = Ctrl K
@@ -50,6 +56,7 @@ page-add-game = Oyun ekle
 page-get-on = { $store } üzerinden al
 page-add-manually = Oyunu elle ekle...
 page-signed-out = Oturum yok
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = Overlay
 page-star = Favori
 page-folder = Oyunun klasörünü aç
@@ -73,10 +80,15 @@ disclaimer-accept = Kabul ediyorum
 disclaimer-exit = Çık
 signed-out-title = Giriş yapılamadı
 signed-out-body = Impulse { $sources } hesabına giriş yapamadı. Uygulamanın bu bilgisayarda kurulu olduğunu, oturumunun açık olduğunu ve internete bağlı olduğunu kontrol edip tekrar dene. Giriş yapmadan trainerlar yüklenmez.
+# signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+# signed-out-get-browser = Get WebView2
 signed-out-retry = Yeniden dene
 signed-out-why = Neden: { $why }
 signed-out-trying = Giriş yapılıyor…
 signed-out-close = Kapat
+# page-minimize = Minimize
+# page-maximize = Maximize
+# page-restore = Restore
 
 ## Library
 
@@ -97,6 +109,11 @@ library-source-change = .exe değiştir
 library-source-remove = .exe kaldır
 library-source-trainer = Trainer değiştir...
 library-source-own-trainer = Kendi trainer'ı
+# library-source-version = Version
+# library-version-row = { $date } · { $count } mods
+# library-version-latest = { $date } · { $count } mods · latest
+# library-version-loading = Loading...
+# library-version-none = No versions listed
 
 ## Picker
 
@@ -129,6 +146,7 @@ cheats-other-trainer = Başka trainer...
 cheats-not-installed = Kurulu değil · hileleri kullanmak için oyunu ekle
 cheats-loading-tag = [ Yükleniyor ]
 cheats-loading = Hile listesi yükleniyor
+# Optional selector: $count
 cheats-shown = { $shown } hile
 cheats-no-match = Eşleşen hile yok
 cheats-updated = Oyun güncellendi
@@ -138,6 +156,7 @@ cheats-set-done = OK
 cheats-execute = Uygula
 cheats-execute-done = Tamam
 cheats-save = Kaydet
+# Optional selector: $count
 cheats-saved = { $saved } kayıtlı
 cheats-save-tip = Oturumu bitirirken açık bıraktığın hileler sonraki oturumda yeniden açılır.
 cheats-reset = Sıfırla
@@ -149,9 +168,12 @@ cheats-name-field = ad
 cheats-cancel = İptal
 cheats-name = Ad
 cheats-icon = Simge
+# Optional selector: $count
 cheats-collection-mods = { $mods } hile
 cheats-edit-collection = Koleksiyonu düzenle
 cheats-new-collection = Yeni koleksiyon
+# cheats-pin = Pin
+# cheats-unpin = Unpin
 
 ## Hotkeys
 
@@ -184,6 +206,7 @@ trainer-sessions = { $count ->
    *[other] { $count } oturum
 }
 trainer-played-min = { $count } dk
+# Optional selector: $count
 trainer-played-hours = { $hours } sa
 
 ## Run
@@ -212,6 +235,12 @@ run-unconfirmed-ask-hint = oyunun sürümü trainerın desteklediğinden yeniyse
 run-outside-title = Oyunu kendiniz başlatın
 run-outside-body = Bu trainer yalnızca Impulse dışında başlatılan bir oyuna bağlanır ve oyun çalışmıyor. Oyunu başlatın, yüklenmesini bekleyin, sonra Oyun + trainer düğmesine basın.
 run-outside-start = Oyunu başlat
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -249,12 +278,14 @@ map-delete = Sil
 map-add-pin = İşaret ekle
 map-my-pin = İşaretim
 map-my-pins = İşaretlerim
+# Optional selector: $count
 map-pin-name = İşaret { $number }
 map-name-field = işaret adı
 map-note-field = not
 map-no-pins = İşaret eklemek için haritaya sağ tıkla.
 map-regions = Bölgeler
 map-layer-regions = Bölgeler
+# Optional selector: $count
 map-places = { $places } yer
 map-no-matches = Sonuç yok. Bir grup adı veya daha kısa bir kelimeyle ara.
 map-nearby = Yakında
@@ -276,6 +307,13 @@ map-layer-rises = Yakındaki yükseklikler
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+# map-open = Open map
+# map-sidebar = Toggle sidebar
+# map-media = Media
+# map-follow = Follow player
+# map-zoom-in = Zoom in
+# map-zoom-out = Zoom out
+# map-layers = Layers
 
 ## Overlay
 
@@ -327,9 +365,19 @@ panels = Paneller
 panels-hint = harita ve oturum panelleri hilelerin üstünde mi, yanında mı?
 panels-top = Üst
 panels-side = Yan
+# banner = Game banner
+# banner-hint = The game's art behind its title
 language = Dil
 language-hint = Impulse'un arayüz dili
 language-system = Sistem
+# language-option = { $name } ({ $percent }%)
+# language-override = Override
+# language-folder = Open folder
+# language-folder-tip = Open the locales folder for translation files
+# language-export = Export
+# language-export-tip = Write this language's file to translate what it lacks, without overwriting
+# language-reload = Reload
+# language-reload-tip = Reload translation files from disk
 close-to-tray = Tepsiye küçült
 close-to-tray-hint = Kapat düğmesi Impulse'u gizler. Çıkmak için sistem tepsisi simgesini kullan.
 hide-from-capture = Kayıtta gizle
@@ -337,6 +385,7 @@ hide-from-capture-hint = ekran görüntüleri, kayıtlar ve yayınlarda Impulse 
 hide-from-capture-inside = oyun içi overlay oyunun görüntüsünün bir parçasıdır: yalnızca Impulse penceresi gizlenir, oyunun içine çizdikleri gizlenmez
 folder-path = klasör yolu
 folder-select = Klasörü seç
+# folder-choices = Found folders
 settings-sounds = Sesler
 sounds-toggle-on = Açma
 sounds-toggle-on-hint = hile açıldığında yükselen bir ses
@@ -355,6 +404,116 @@ sounds-choose = Özel ses için bir WAV dosyası seç
 sounds-reset = Varsayılan sese dön
 sounds-refused = WAV dosyası değil ya da 1 MB'tan büyük
 sounds-prompt = Bir WAV dosyası seç
+
+## Look
+
+# look-preset = Presets
+# look-preset-hint = Load or save a look
+# look-preset-default = Default
+# look-preset-web = Web
+# look-name = Name
+# look-save = Save
+# look-rename = Rename
+# look-delete = Delete
+# look-refused-name = Give it a name
+# look-refused-full = Too many saved looks: delete one
+# look-refused-big = Too large to save
+# look-accent-auto = Auto
+# look-mode = Mode
+# look-mode-hint = Dark or light
+# look-mode-dark = Dark
+# look-mode-light = Light
+# look-style = Style
+# look-style-hint = Soft, or a HUD's capitals and frames
+# look-style-soft = Soft
+# look-style-hud = HUD
+# look-surface = Surface
+# look-surface-hint = How panels sit over the page
+# look-surface-flat = Flat
+# look-surface-subtle = Subtle
+# look-surface-glass = Glass
+# look-stage = Background
+# look-stage-hint = What lies behind everything
+# look-stage-plain = Plain
+# look-stage-clean = Clean
+# look-stage-noisy = Noisy
+# look-stage-grid = Grid
+# look-stage-image = Image
+# look-stage-video = Video
+# look-media = File
+# look-media-none = No file
+# look-media-choose = Choose file
+# look-blur = Blur
+# look-blur-hint = Over the picture, in px
+# look-fps = Max fps
+# look-fps-hint = Frames a second the video draws
+# look-dim = Dim
+# look-dim-hint = How much of the page's color covers it
+# look-density = Density
+# look-density-hint = How much room a control takes
+# look-density-compact = Compact
+# look-density-comfortable = Comfortable
+# look-density-spacious = Spacious
+# look-motion = Motion
+# look-motion-hint = How much of the interface moves
+# look-motion-none = None
+# look-motion-reduced = Reduced
+# look-motion-full = Full
+# look-theme = Theme
+# look-layout = Layout
+# look-color = Color
+# look-details = Details
+# look-advanced = Advanced
+# look-lightness = Accent lightness
+# look-lightness-hint = How light the picked color is
+# look-chroma = Accent chroma
+# look-chroma-hint = How vivid it is
+# look-hue = Accent hue
+# look-hue-hint = Where it sits on the color wheel
+# look-contrast = Contrast
+# look-contrast-hint = How strongly text and strokes stand off
+# look-ground = Ground
+# look-ground-hint = The page's lightness
+# look-lift = Lift
+# look-lift-hint = How far panels stand off the page
+# look-pop-lift = Pop lift
+# look-pop-lift-hint = The same for menus and dialogs
+# look-tint = Tint
+# look-tint-hint = The accent's hue in the greys
+# look-veil = Veil
+# look-veil-hint = Its own color over what is behind it
+# look-frost = Frost
+# look-frost-hint = The blur behind it, in px
+# look-pop-veil = Pop veil
+# look-pop-veil-hint = The same for menus and dialogs
+# look-pop-frost = Pop frost
+# look-pop-frost-hint = And their blur
+# look-lens = Lens
+# look-lens-hint = How far the edge bends what is behind
+# look-radius = Radius
+# look-radius-hint = How round the corners are, in px
+# look-text = Text size
+# look-text-hint = Body text, in px
+# look-nose = Nose
+# look-nose-hint = A pop points at its target
+# look-font = Interface font
+# look-mono = Mono font
+# look-font-default = Default
+# look-font-list = Installed fonts
+# look-colors = Colors
+# look-colors-hint = #RRGGBB, empty to derive
+# look-color-page = Page
+# look-color-text = Text
+# look-color-success = Success
+# look-color-warning = Warning
+# look-color-danger = Danger
+# look-color-info = Info
+# look-color-unset = Derived
+# look-file = Theme file
+# look-file-hint = The look as JSON
+# look-copy = Copy JSON
+# look-paste = Paste JSON
+# look-reset = Reset
 
 ## Remote
 
@@ -381,6 +540,7 @@ remote-note-not-live = Önce oyunu başlat.
 remote-note-busy = Başka bir oturum açık ya da trainer henüz hazır değil.
 remote-note-nothing-on = Önce en az bir hile aç.
 remote-note-name = Önce koleksiyona ad ver.
+# remote-note-full = Too many collections for this trainer.
 
 ## Plugins
 

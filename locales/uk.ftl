@@ -2,6 +2,9 @@
 
 off = Вимк
 on = Увімк
+# decrease = Decrease
+# increase = Increase
+# close = Close
 # A number's marks: between thousands, before decimals.
 number-group = { " " }
 number-decimal = ,
@@ -16,6 +19,7 @@ tray-quit = Вийти
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = немає з'єднання
+# failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = ви не ввійшли
 failure-not-found = не знайдено
 failure-unsupported = ще не підтримується
@@ -27,6 +31,7 @@ failure-not-running = гру не запустили вчасно: запуст�
 failure-external-launch = цей трейнер працює лише з грою, запущеною вами: запустіть її, потім натисніть Гра + трейнер
 failure-game-exited = гра закрилася раніше, ніж трейнер під'єднався
 failure-refused = відмовлено
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = захист гри не пускає трейнери
 failure-needs-64 = трейнеру потрібна 64-бітна збірка гри: запустіть її
 failure-needs-32 = трейнеру потрібна 32-бітна збірка гри: запустіть її
@@ -43,6 +48,7 @@ catalog-failed = Каталог ігор недоступний
 catalog-failed-body = Не вдалося завантажити каталог: { $why }. Impulse спробує ще раз під час наступного запуску.
 library-filter = пошук ігор
 picker-filter = назва гри
+# Optional selector: $count
 page-search = { $count ->
     [one] пошук серед { $trainers } трейнера
     [few] пошук серед { $trainers } трейнерів
@@ -55,6 +61,7 @@ page-add-game = Додати гру
 page-get-on = Отримати в { $store }
 page-add-manually = Додати гру вручну...
 page-signed-out = Ви не ввійшли
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = Оверлей
 page-star = Обране
 page-folder = Відкрити папку гри
@@ -78,10 +85,15 @@ disclaimer-accept = Погоджуюся
 disclaimer-exit = Вийти
 signed-out-title = Не вдалося увійти
 signed-out-body = Impulse не зміг увійти в { $sources }. Поки вхід не вдасться, трейнери не завантажаться. Перевірте, чи цю програму встановлено на ПК, чи ви в неї ввійшли та чи є інтернет. Потім спробуйте ще раз.
+# signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+# signed-out-get-browser = Get WebView2
 signed-out-retry = Ще раз
 signed-out-why = Причина: { $why }
 signed-out-trying = Вхід…
 signed-out-close = Закрити
+# page-minimize = Minimize
+# page-maximize = Maximize
+# page-restore = Restore
 
 ## Library
 
@@ -102,6 +114,11 @@ library-source-change = Змінити .exe
 library-source-remove = Відв'язати .exe
 library-source-trainer = Змінити трейнер...
 library-source-own-trainer = Свій трейнер
+# library-source-version = Version
+# library-version-row = { $date } · { $count } mods
+# library-version-latest = { $date } · { $count } mods · latest
+# library-version-loading = Loading...
+# library-version-none = No versions listed
 
 ## Picker
 
@@ -134,6 +151,7 @@ cheats-other-trainer = Інший трейнер...
 cheats-not-installed = Не встановлена · додайте гру, щоб користуватися модами
 cheats-loading-tag = [ Завантаження ]
 cheats-loading = Завантажуємо список читів
+# Optional selector: $count
 cheats-shown = { $count ->
     [one] { $shown } мод
     [few] { $shown } моди
@@ -148,6 +166,7 @@ cheats-set-done = OK
 cheats-execute = Виконати
 cheats-execute-done = Готово
 cheats-save = Зберегти
+# Optional selector: $count
 cheats-saved = Збережено { $saved }
 cheats-save-tip = Моди, які залишаться ввімкненими наприкінці сесії, автоматично ввімкнуться наступного разу.
 cheats-reset = Скинути
@@ -159,6 +178,7 @@ cheats-name-field = назва
 cheats-cancel = Скасувати
 cheats-name = Назва
 cheats-icon = Значок
+# Optional selector: $count
 cheats-collection-mods = { $count ->
     [one] { $mods } мод
     [few] { $mods } моди
@@ -167,6 +187,8 @@ cheats-collection-mods = { $count ->
 }
 cheats-edit-collection = Змінити колекцію
 cheats-new-collection = Нова колекція
+# cheats-pin = Pin
+# cheats-unpin = Unpin
 
 ## Hotkeys
 
@@ -206,6 +228,7 @@ trainer-sessions = { $count ->
    *[other] { $count } сесії
 }
 trainer-played-min = { $count } хв у грі
+# Optional selector: $count
 trainer-played-hours = { $hours } год у грі
 
 ## Run
@@ -234,6 +257,12 @@ run-unconfirmed-ask-hint = питати перед запуском, якщо в
 run-outside-title = Запустіть гру самі
 run-outside-body = Цей трейнер підключається лише до гри, запущеної поза Impulse, а гру не запущено. Запустіть її, дочекайтеся завантаження, потім натисніть Гра + трейнер.
 run-outside-start = Запустити гру
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -271,12 +300,14 @@ map-delete = Видалити
 map-add-pin = Додати мітку
 map-my-pin = Моя мітка
 map-my-pins = Мої мітки
+# Optional selector: $count
 map-pin-name = Моя мітка { $number }
 map-name-field = назва мітки
 map-note-field = нотатка
 map-no-pins = Щоб додати мітку, клацніть правою кнопкою миші на карті.
 map-regions = Регіони
 map-layer-regions = Регіони
+# Optional selector: $count
 map-places = { $count ->
     [one] { $places } місце
     [few] { $places } місця
@@ -303,6 +334,13 @@ map-layer-rises = Висоти поруч
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+# map-open = Open map
+# map-sidebar = Toggle sidebar
+# map-media = Media
+# map-follow = Follow player
+# map-zoom-in = Zoom in
+# map-zoom-out = Zoom out
+# map-layers = Layers
 
 ## Overlay
 
@@ -354,9 +392,19 @@ panels = Панелі
 panels-hint = карта й сесія над модами або поряд із ними
 panels-top = Зверху
 panels-side = Збоку
+# banner = Game banner
+# banner-hint = The game's art behind its title
 language = Мова
 language-hint = мова інтерфейсу Impulse
 language-system = Системна
+# language-option = { $name } ({ $percent }%)
+# language-override = Override
+# language-folder = Open folder
+# language-folder-tip = Open the locales folder for translation files
+# language-export = Export
+# language-export-tip = Write this language's file to translate what it lacks, without overwriting
+# language-reload = Reload
+# language-reload-tip = Reload translation files from disk
 close-to-tray = Згортати в трей
 close-to-tray-hint = закриття вікна ховає Impulse; вийти можна через значок у треї
 hide-from-capture = Не показувати в записах
@@ -364,6 +412,7 @@ hide-from-capture-hint = вікна Impulse не буде на знімках е
 hide-from-capture-inside = оверлей усередині гри — частина картинки гри: ховається лише вікно Impulse, а не те, що воно малює всередині гри
 folder-path = шлях до папки
 folder-select = Виберіть папку
+# folder-choices = Found folders
 settings-sounds = Звуки
 sounds-toggle-on = Увімкнення
 sounds-toggle-on-hint = тон підвищується, коли вмикаєте мод
@@ -382,6 +431,116 @@ sounds-choose = Вибрати свій WAV-файл
 sounds-reset = Повернути стандартний звук
 sounds-refused = потрібен WAV-файл розміром до 1 МБ
 sounds-prompt = Виберіть WAV-файл
+
+## Look
+
+# look-preset = Presets
+# look-preset-hint = Load or save a look
+# look-preset-default = Default
+# look-preset-web = Web
+# look-name = Name
+# look-save = Save
+# look-rename = Rename
+# look-delete = Delete
+# look-refused-name = Give it a name
+# look-refused-full = Too many saved looks: delete one
+# look-refused-big = Too large to save
+# look-accent-auto = Auto
+# look-mode = Mode
+# look-mode-hint = Dark or light
+# look-mode-dark = Dark
+# look-mode-light = Light
+# look-style = Style
+# look-style-hint = Soft, or a HUD's capitals and frames
+# look-style-soft = Soft
+# look-style-hud = HUD
+# look-surface = Surface
+# look-surface-hint = How panels sit over the page
+# look-surface-flat = Flat
+# look-surface-subtle = Subtle
+# look-surface-glass = Glass
+# look-stage = Background
+# look-stage-hint = What lies behind everything
+# look-stage-plain = Plain
+# look-stage-clean = Clean
+# look-stage-noisy = Noisy
+# look-stage-grid = Grid
+# look-stage-image = Image
+# look-stage-video = Video
+# look-media = File
+# look-media-none = No file
+# look-media-choose = Choose file
+# look-blur = Blur
+# look-blur-hint = Over the picture, in px
+# look-fps = Max fps
+# look-fps-hint = Frames a second the video draws
+# look-dim = Dim
+# look-dim-hint = How much of the page's color covers it
+# look-density = Density
+# look-density-hint = How much room a control takes
+# look-density-compact = Compact
+# look-density-comfortable = Comfortable
+# look-density-spacious = Spacious
+# look-motion = Motion
+# look-motion-hint = How much of the interface moves
+# look-motion-none = None
+# look-motion-reduced = Reduced
+# look-motion-full = Full
+# look-theme = Theme
+# look-layout = Layout
+# look-color = Color
+# look-details = Details
+# look-advanced = Advanced
+# look-lightness = Accent lightness
+# look-lightness-hint = How light the picked color is
+# look-chroma = Accent chroma
+# look-chroma-hint = How vivid it is
+# look-hue = Accent hue
+# look-hue-hint = Where it sits on the color wheel
+# look-contrast = Contrast
+# look-contrast-hint = How strongly text and strokes stand off
+# look-ground = Ground
+# look-ground-hint = The page's lightness
+# look-lift = Lift
+# look-lift-hint = How far panels stand off the page
+# look-pop-lift = Pop lift
+# look-pop-lift-hint = The same for menus and dialogs
+# look-tint = Tint
+# look-tint-hint = The accent's hue in the greys
+# look-veil = Veil
+# look-veil-hint = Its own color over what is behind it
+# look-frost = Frost
+# look-frost-hint = The blur behind it, in px
+# look-pop-veil = Pop veil
+# look-pop-veil-hint = The same for menus and dialogs
+# look-pop-frost = Pop frost
+# look-pop-frost-hint = And their blur
+# look-lens = Lens
+# look-lens-hint = How far the edge bends what is behind
+# look-radius = Radius
+# look-radius-hint = How round the corners are, in px
+# look-text = Text size
+# look-text-hint = Body text, in px
+# look-nose = Nose
+# look-nose-hint = A pop points at its target
+# look-font = Interface font
+# look-mono = Mono font
+# look-font-default = Default
+# look-font-list = Installed fonts
+# look-colors = Colors
+# look-colors-hint = #RRGGBB, empty to derive
+# look-color-page = Page
+# look-color-text = Text
+# look-color-success = Success
+# look-color-warning = Warning
+# look-color-danger = Danger
+# look-color-info = Info
+# look-color-unset = Derived
+# look-file = Theme file
+# look-file-hint = The look as JSON
+# look-copy = Copy JSON
+# look-paste = Paste JSON
+# look-reset = Reset
 
 ## Remote
 
@@ -408,6 +567,7 @@ remote-note-not-live = Спершу запустіть гру.
 remote-note-busy = Уже запущено іншу сесію або трейнер ще недоступний.
 remote-note-nothing-on = Спершу ввімкніть хоча б один мод.
 remote-note-name = Спершу назвіть колекцію.
+# remote-note-full = Too many collections for this trainer.
 
 ## Plugins
 

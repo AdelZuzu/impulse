@@ -2,6 +2,9 @@
 
 off = 关
 on = 开
+# decrease = Decrease
+# increase = Increase
+# close = Close
 # A number's marks: between thousands, before decimals.
 number-group = ,
 number-decimal = .
@@ -16,6 +19,7 @@ tray-quit = 退出
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = 没有网络连接
+# failure-no-browser = Microsoft Edge WebView2 Runtime is not installed
 failure-signed-out = 未登录
 failure-not-found = 未找到
 failure-unsupported = 暂不支持
@@ -27,6 +31,7 @@ failure-not-running = 没有及时启动游戏：请自行启动，然后重试
 failure-external-launch = 此修改器只适用于你自行启动的游戏：请先启动游戏，然后点击 启动 + 附加
 failure-game-exited = 修改器载入前游戏就关闭了
 failure-refused = 被拒绝
+# failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = 游戏的保护机制阻止了修改器
 failure-needs-64 = 修改器需要游戏的 64 位版本：请启动那个版本
 failure-needs-32 = 修改器需要游戏的 32 位版本：请启动那个版本
@@ -43,6 +48,7 @@ catalog-failed = 游戏目录不可用
 catalog-failed-body = 下载失败：{ $why }。Impulse 会在下次启动时重试。
 library-filter = 筛选
 picker-filter = 游戏名称
+# Optional selector: $count
 page-search = 搜索 { $trainers } 个修改器
 page-search-none = 搜索修改器
 page-search-key = Ctrl K
@@ -50,6 +56,7 @@ page-add-game = 添加游戏
 page-get-on = 到 { $store } 获取
 page-add-manually = 手动添加游戏…
 page-signed-out = 未登录
+# page-admin = Running as administrator: games run as administrator attach too
 page-overlay = 悬浮窗
 page-star = 收藏
 page-folder = 打开游戏文件夹
@@ -73,10 +80,15 @@ disclaimer-accept = 我同意
 disclaimer-exit = 退出
 signed-out-title = 登录失败
 signed-out-body = Impulse 无法登录 { $sources }。请确认它已安装、已在这台电脑上登录，并且网络正常，然后重试。在登录成功之前，修改器无法加载。
+# signed-out-no-browser = Impulse reaches { $sources } through Microsoft Edge WebView2 Runtime, and it is not installed on this PC. Install it, then try again. Trainers cannot load until it works.
+# signed-out-get-browser = Get WebView2
 signed-out-retry = 重试
 signed-out-why = 原因：{ $why }
 signed-out-trying = 正在登录…
 signed-out-close = 关闭
+# page-minimize = Minimize
+# page-maximize = Maximize
+# page-restore = Restore
 
 ## Library
 
@@ -97,6 +109,11 @@ library-source-change = 更换 .exe
 library-source-remove = 移除 .exe
 library-source-trainer = 更换修改器…
 library-source-own-trainer = 它自带的修改器
+# library-source-version = Version
+# library-version-row = { $date } · { $count } mods
+# library-version-latest = { $date } · { $count } mods · latest
+# library-version-loading = Loading...
+# library-version-none = No versions listed
 
 ## Picker
 
@@ -129,6 +146,7 @@ cheats-other-trainer = 其他修改器…
 cheats-not-installed = 未安装 · 添加该游戏后才能使用其修改项
 cheats-loading-tag = [ 加载中 ]
 cheats-loading = 正在加载修改项列表
+# Optional selector: $count
 cheats-shown = { $shown } 个修改项
 cheats-no-match = 没有匹配筛选的修改项
 cheats-updated = 游戏已更新
@@ -138,6 +156,7 @@ cheats-set-done = 确定
 cheats-execute = 执行
 cheats-execute-done = 已生效
 cheats-save = 保存
+# Optional selector: $count
 cheats-saved = 已保存 { $saved }
 cheats-save-tip = 一次运行结束后仍开启的修改项，下次运行时会自动恢复。
 cheats-reset = 重置
@@ -149,9 +168,12 @@ cheats-name-field = 名称
 cheats-cancel = 取消
 cheats-name = 名称
 cheats-icon = 图标
+# Optional selector: $count
 cheats-collection-mods = { $mods } 个修改项
 cheats-edit-collection = 编辑组合
 cheats-new-collection = 新建组合
+# cheats-pin = Pin
+# cheats-unpin = Unpin
 
 ## Hotkeys
 
@@ -183,6 +205,7 @@ trainer-sessions = { $count ->
     *[other] { $count } 次运行
 }
 trainer-played-min = { $count } 分钟
+# Optional selector: $count
 trainer-played-hours = { $hours } 小时
 
 ## Run
@@ -211,6 +234,12 @@ run-unconfirmed-ask-hint = 游戏版本比修改器支持的版本更新时，�
 run-outside-title = 请自行启动游戏
 run-outside-body = 此修改器只会附加到在 Impulse 之外启动的游戏，而游戏当前未运行。请启动游戏，等待加载完成，然后点击 启动 + 附加。
 run-outside-start = 启动游戏
+# run-elevate-title = Game runs as administrator
+# run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+# run-elevate-restart = Restart as administrator
+# run-rival-wait = Waiting for { $app } to close
+# run-rival-close = Close { $app }
+# run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 
@@ -248,12 +277,14 @@ map-delete = 删除
 map-add-pin = 添加我的标记
 map-my-pin = 我的标记
 map-my-pins = 我的标记
+# Optional selector: $count
 map-pin-name = 我的标记 { $number }
 map-name-field = 给这个标记起名
 map-note-field = 备注
 map-no-pins = 在地图上右键即可添加。
 map-regions = 区域
 map-layer-regions = 区域
+# Optional selector: $count
 map-places = { $places } 个地点
 map-no-matches = 没有匹配项。试试分组或更短的词。
 map-nearby = 附近
@@ -275,6 +306,13 @@ map-layer-rises = 附近高低差
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+# map-open = Open map
+# map-sidebar = Toggle sidebar
+# map-media = Media
+# map-follow = Follow player
+# map-zoom-in = Zoom in
+# map-zoom-out = Zoom out
+# map-layers = Layers
 
 ## Overlay
 
@@ -326,9 +364,19 @@ panels = 面板
 panels-hint = 地图和运行信息放在修改项上方，或放在旁边
 panels-top = 上方
 panels-side = 侧边
+# banner = Game banner
+# banner-hint = The game's art behind its title
 language = 语言
 language-hint = Impulse 自身文字的语言
 language-system = 跟随系统
+# language-option = { $name } ({ $percent }%)
+# language-override = Override
+# language-folder = Open folder
+# language-folder-tip = Open the locales folder for translation files
+# language-export = Export
+# language-export-tip = Write this language's file to translate what it lacks, without overwriting
+# language-reload = Reload
+# language-reload-tip = Reload translation files from disk
 close-to-tray = 关闭到托盘
 close-to-tray-hint = 关闭按钮只是隐藏 Impulse；要从托盘图标退出
 hide-from-capture = 屏幕捕获时隐藏
@@ -336,6 +384,7 @@ hide-from-capture-hint = 截图、录屏和直播中都看不到 Impulse 窗口
 hide-from-capture-inside = 游戏内悬浮窗是游戏画面的一部分：只隐藏 Impulse 的窗口，不隐藏它在游戏里画的内容
 folder-path = 文件夹路径
 folder-select = 选择文件夹
+# folder-choices = Found folders
 settings-sounds = 音效
 sounds-toggle-on = 开启时
 sounds-toggle-on-hint = 修改项开启时播放一个上扬的音
@@ -354,6 +403,116 @@ sounds-choose = 选择要替换的 WAV 文件
 sounds-reset = 换回内置音效
 sounds-refused = 不是 WAV 文件，或超过 1 MB
 sounds-prompt = 选择 WAV 文件
+
+## Look
+
+# look-preset = Presets
+# look-preset-hint = Load or save a look
+# look-preset-default = Default
+# look-preset-web = Web
+# look-name = Name
+# look-save = Save
+# look-rename = Rename
+# look-delete = Delete
+# look-refused-name = Give it a name
+# look-refused-full = Too many saved looks: delete one
+# look-refused-big = Too large to save
+# look-accent-auto = Auto
+# look-mode = Mode
+# look-mode-hint = Dark or light
+# look-mode-dark = Dark
+# look-mode-light = Light
+# look-style = Style
+# look-style-hint = Soft, or a HUD's capitals and frames
+# look-style-soft = Soft
+# look-style-hud = HUD
+# look-surface = Surface
+# look-surface-hint = How panels sit over the page
+# look-surface-flat = Flat
+# look-surface-subtle = Subtle
+# look-surface-glass = Glass
+# look-stage = Background
+# look-stage-hint = What lies behind everything
+# look-stage-plain = Plain
+# look-stage-clean = Clean
+# look-stage-noisy = Noisy
+# look-stage-grid = Grid
+# look-stage-image = Image
+# look-stage-video = Video
+# look-media = File
+# look-media-none = No file
+# look-media-choose = Choose file
+# look-blur = Blur
+# look-blur-hint = Over the picture, in px
+# look-fps = Max fps
+# look-fps-hint = Frames a second the video draws
+# look-dim = Dim
+# look-dim-hint = How much of the page's color covers it
+# look-density = Density
+# look-density-hint = How much room a control takes
+# look-density-compact = Compact
+# look-density-comfortable = Comfortable
+# look-density-spacious = Spacious
+# look-motion = Motion
+# look-motion-hint = How much of the interface moves
+# look-motion-none = None
+# look-motion-reduced = Reduced
+# look-motion-full = Full
+# look-theme = Theme
+# look-layout = Layout
+# look-color = Color
+# look-details = Details
+# look-advanced = Advanced
+# look-lightness = Accent lightness
+# look-lightness-hint = How light the picked color is
+# look-chroma = Accent chroma
+# look-chroma-hint = How vivid it is
+# look-hue = Accent hue
+# look-hue-hint = Where it sits on the color wheel
+# look-contrast = Contrast
+# look-contrast-hint = How strongly text and strokes stand off
+# look-ground = Ground
+# look-ground-hint = The page's lightness
+# look-lift = Lift
+# look-lift-hint = How far panels stand off the page
+# look-pop-lift = Pop lift
+# look-pop-lift-hint = The same for menus and dialogs
+# look-tint = Tint
+# look-tint-hint = The accent's hue in the greys
+# look-veil = Veil
+# look-veil-hint = Its own color over what is behind it
+# look-frost = Frost
+# look-frost-hint = The blur behind it, in px
+# look-pop-veil = Pop veil
+# look-pop-veil-hint = The same for menus and dialogs
+# look-pop-frost = Pop frost
+# look-pop-frost-hint = And their blur
+# look-lens = Lens
+# look-lens-hint = How far the edge bends what is behind
+# look-radius = Radius
+# look-radius-hint = How round the corners are, in px
+# look-text = Text size
+# look-text-hint = Body text, in px
+# look-nose = Nose
+# look-nose-hint = A pop points at its target
+# look-font = Interface font
+# look-mono = Mono font
+# look-font-default = Default
+# look-font-list = Installed fonts
+# look-colors = Colors
+# look-colors-hint = #RRGGBB, empty to derive
+# look-color-page = Page
+# look-color-text = Text
+# look-color-success = Success
+# look-color-warning = Warning
+# look-color-danger = Danger
+# look-color-info = Info
+# look-color-unset = Derived
+# look-file = Theme file
+# look-file-hint = The look as JSON
+# look-copy = Copy JSON
+# look-paste = Paste JSON
+# look-reset = Reset
 
 ## Remote
 
@@ -380,6 +539,7 @@ remote-note-not-live = 请先启动游戏。
 remote-note-busy = 已有一次运行在进行，或修改器还没准备好。
 remote-note-nothing-on = 请先开启一些修改项。
 remote-note-name = 请先给组合起名。
+# remote-note-full = Too many collections for this trainer.
 
 ## Plugins
 
