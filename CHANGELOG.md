@@ -1,7 +1,15 @@
 # Changelog
 
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
-The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version.
+The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version. What is not released yet waits in `Unreleased` on top.
+
+## [Unreleased]
+
+### Features
+
+- HELP (the `?` in the title bar, or F1) finds tours and answers to common questions. A new install starts with a short tour of Impulse.
+- Phone panel: when Windows Firewall keeps phones out, the REMOTE PANEL dialog says so. ALLOW IN FIREWALL lets Impulse in on private networks (Windows asks for administrator rights); on a Public network, NETWORK SETTINGS opens the page where you make it Private.
+- A translation's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
 
 ## [0.8.1] - 2026-12-01
 
