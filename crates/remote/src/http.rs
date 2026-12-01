@@ -94,19 +94,27 @@ async fn ask<T>(side: &ServerSide, make: impl FnOnce(oneshot::Sender<T>) -> Ask)
     within(asked).await.flatten()
 }
 
+const CACHE_NONE: &str = "no-store";
+const CACHE_ASSET: &str = "public, max-age=31536000, immutable";
+
 async fn file(stream: &mut TcpStream, path: &str) {
     let name = match path.split('?').next().unwrap_or_default().trim_start_matches('/') {
         "" => "index.html",
         name => name,
     };
     match Panel::get(name) {
-        Some(file) => answer(stream, StatusCode::OK, kind(name), &file.data, "").await,
+        Some(file) => answer_cached(stream, StatusCode::OK, kind(name), &file.data, cache_of(name), "").await,
         None if name == "index.html" => {
             let text = b"The panel is not built: scripts\\panel.ps1";
             answer(stream, StatusCode::SERVICE_UNAVAILABLE, "text/plain", text, "").await;
         }
         None => refuse(stream, StatusCode::NOT_FOUND).await,
     }
+}
+
+/// Content-hashed Vite bundles under `assets/` are immutable; `index.html` and everything else stay uncached.
+fn cache_of(name: &str) -> &'static str {
+    if name.starts_with("assets/") { CACHE_ASSET } else { CACHE_NONE }
 }
 
 fn kind(name: &str) -> &'static str {
@@ -163,8 +171,9 @@ fn request(parsed: &httparse::Request) -> Option<Request> {
             "host" | "origin" | "content-length" | "transfer-encoding" => return None,
             "user-agent" => request.user_agent = value,
             "cookie" => {
-                let ours = value.split(';').find_map(|cookie| cookie.trim().strip_prefix(COOKIE)?.strip_prefix('='));
-                request.token = ours.map(str::to_owned);
+                if let Some(ours) = value.split(';').find_map(|cookie| cookie.trim().strip_prefix(COOKIE)?.strip_prefix('=')) {
+                    request.token = Some(ours.to_owned());
+                }
             }
             _ => {}
         }
@@ -187,8 +196,12 @@ async fn refuse(stream: &mut TcpStream, status: StatusCode) {
 }
 
 async fn answer(stream: &mut TcpStream, status: StatusCode, kind: &str, body: &[u8], extra: &str) {
+    answer_cached(stream, status, kind, body, CACHE_NONE, extra).await;
+}
+
+async fn answer_cached(stream: &mut TcpStream, status: StatusCode, kind: &str, body: &[u8], cache: &str, extra: &str) {
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: frame-ancestors 'none'\r\n\
          Connection: close\r\n{extra}\r\n",
         body.len()
@@ -199,4 +212,26 @@ async fn answer(stream: &mut TcpStream, status: StatusCode, kind: &str, body: &[
         stream.flush().await
     };
     let _ = within(write).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn later_cookie_headers_without_our_cookie_keep_the_token() {
+        let raw = b"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8742\r\nCookie: impulse=abc123\r\nCookie: other=1\r\n\r\n";
+        let mut headers = [httparse::EMPTY_HEADER; 16];
+        let mut parsed = httparse::Request::new(&mut headers);
+        assert!(matches!(parsed.parse(raw), Ok(httparse::Status::Complete(_))));
+        let req = request(&parsed).unwrap();
+        assert_eq!(req.token.as_deref(), Some("abc123"));
+    }
+
+    #[test]
+    fn only_hashed_assets_are_cached() {
+        assert_eq!(cache_of("assets/index-abc123.js"), CACHE_ASSET);
+        assert_eq!(cache_of("index.html"), CACHE_NONE);
+        assert_eq!(cache_of("favicon.svg"), CACHE_NONE);
+    }
 }
