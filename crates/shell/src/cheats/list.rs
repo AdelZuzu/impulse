@@ -100,7 +100,7 @@ impl CheatList {
 
     fn cheat_list(&self, game: &Game, sheet: &Sheet, printed: &Printed, running: bool, cx: &Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
-        let query = self.filter.read(cx).value().to_lowercase();
+        let query = self.filter.read(cx).value().trim().to_lowercase();
         let sections = sheet.sections().into_iter().map(|(id, cheats)| {
             let title = match id == PINNED {
                 true => t(cx, key::CHEATS_PINNED),
@@ -125,7 +125,8 @@ impl CheatList {
                 continue;
             }
             shown += cheats.len();
-            let folded = sheet.folded.contains(id);
+            // While filtering, expand folded sections that hold matches (as the remote panel does).
+            let folded = query.is_empty() && sheet.folded.contains(id);
             items.push(self.section(at, (id, title), cheats.len(), folded, cx).into());
             if !folded {
                 items.extend(cheats.into_iter().map(|(number, index)| self.cheat_row(number, index, sheet, printed, running, cx).into()));
