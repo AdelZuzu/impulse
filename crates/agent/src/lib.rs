@@ -10,6 +10,7 @@ mod inject;
 mod pause;
 mod process;
 mod trust;
+mod unhook;
 
 use anyhow::Result;
 use model::{FailureKind, Process};

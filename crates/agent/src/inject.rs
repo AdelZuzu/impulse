@@ -15,23 +15,24 @@ use model::{Failure, FailureKind, Process};
 use windows_sys::Win32::{
     Foundation::{HMODULE, WAIT_OBJECT_0},
     System::{
-        Diagnostics::Debug::WriteProcessMemory,
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx},
         ProcessStatus::{EnumProcessModulesEx, GetModuleFileNameExW, LIST_MODULES_32BIT, LIST_MODULES_ALL},
         SystemInformation::GetSystemWow64DirectoryW,
         Threading::{
-            CreateRemoteThread, PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
-            WaitForSingleObject,
+            PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE, WaitForSingleObject,
         },
     },
 };
 
-use crate::{handle::Handle, image::Image, process};
+use crate::{
+    handle::Handle,
+    image::Image,
+    process,
+    unhook::{self, ThreadStart},
+};
 
 const LOAD_WITHIN_MS: u32 = 30_000;
-
-type ThreadStart = unsafe extern "system" fn(*mut c_void) -> u32;
 
 pub(crate) fn export(path: &Path, name: &str) -> Result<u32> {
     pe::export(path, name).with_context(|| format!("{} has no {name}", path.display()))
@@ -39,6 +40,10 @@ pub(crate) fn export(path: &Path, name: &str) -> Result<u32> {
 
 pub(crate) fn load_in(process: &Handle, target: &Process, image: &Image, start: u32, arg: &[u8]) -> Result<()> {
     let base = load_image(process, target, image)?;
+    if arg.is_empty() {
+        spawn(process, start_address(base, start), ptr::null_mut())?;
+        return Ok(());
+    }
     let arg = write(process, arg)?;
     spawn(process, start_address(base, start), arg.ptr)?;
     arg.leak();
@@ -109,24 +114,13 @@ fn write<'a>(process: &'a Handle, data: &[u8]) -> Result<Remote<'a>> {
         return Err(process::guarded_os_error("cannot allocate in the process"));
     }
     let remote = Remote { process, ptr };
-    let mut written = 0;
-    // SAFETY: the buffer is valid for `data.len()` bytes and the target block was sized for it.
-    let copied = unsafe { WriteProcessMemory(process.0, ptr, data.as_ptr().cast(), data.len(), &mut written) } != 0;
-    if !copied || written != data.len() {
-        return Err(process::guarded_os_error("cannot write to the process"));
-    }
+    unhook::write_memory(process.0, ptr, data)?;
     Ok(remote)
 }
 
 /// Starts a thread at `start(arg)` in the process; it runs on if the handle is dropped.
 fn spawn(process: &Handle, start: ThreadStart, arg: *mut c_void) -> Result<Handle> {
-    // SAFETY: `start` is a function of the target taking one pointer (its kernel32's `LoadLibraryW`, or
-    // base plus RVA for the loaded image), and `arg` points into the target.
-    let thread = unsafe { CreateRemoteThread(process.0, ptr::null(), 0, Some(start), arg, 0, ptr::null_mut()) };
-    if thread.is_null() {
-        return Err(process::guarded_os_error("cannot start a thread in the process"));
-    }
-    Ok(Handle(thread))
+    unhook::create_thread(process.0, start, arg)
 }
 
 fn wait(thread: &Handle) -> Result<()> {
@@ -210,13 +204,31 @@ mod tests {
     const KERNEL32: &str = r"C:\Windows\System32\kernel32.dll";
     const KERNEL32_X86: &str = r"C:\Windows\SysWOW64\kernel32.dll";
 
-    /// A 32-bit process that waits on its stdin, killed on drop.
-    struct Wow64(Child);
+    /// A process and copied DLL cleaned up in order: child killed before the file is removed.
+    struct Sandbox {
+        dll: PathBuf,
+        child: Child,
+    }
 
-    impl Drop for Wow64 {
+    impl Sandbox {
+        fn start(system_dir: &str, name: &str) -> (Self, Process) {
+            // A copy outside the system folders loads by its own path, as a trainer's DLL does.
+            let dll = env::current_exe().unwrap().with_file_name(format!("{name}-{}.dll", std::process::id()));
+            fs::copy(Path::new(system_dir).join("dbghelp.dll"), &dll).unwrap();
+            // `/D`: no AutoRun command may end it early.
+            let mut shell = Command::new(Path::new(system_dir).join("cmd.exe"));
+            shell.arg("/D").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+            let child = shell.spawn().unwrap();
+            let target = process::of(child.id()).unwrap();
+            (Self { dll, child }, target)
+        }
+    }
+
+    impl Drop for Sandbox {
         fn drop(&mut self) {
-            self.0.kill().ok();
-            self.0.wait().ok();
+            self.child.kill().ok();
+            self.child.wait().ok();
+            fs::remove_file(&self.dll).ok();
         }
     }
 
@@ -241,15 +253,8 @@ mod tests {
 
     #[test]
     fn a_32_bit_process_loads_an_x86_image_and_starts_its_export() {
-        // A copy outside the system folders loads by its own path, as a trainer's DLL does.
-        let copy = env::current_exe().unwrap().with_file_name(format!("wow64-{}.dll", std::process::id()));
-        fs::copy(r"C:\Windows\SysWOW64\dbghelp.dll", &copy).unwrap();
-        // `/D`: no AutoRun command may end it early.
-        let mut shell = Command::new(r"C:\Windows\SysWOW64\cmd.exe");
-        shell.arg("/D").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
-        let mut game = Wow64(shell.spawn().unwrap());
-        let target = process::of(game.0.id()).unwrap();
-        let image = Image::unchecked_x86(copy.to_str().unwrap());
+        let (mut game, target) = Sandbox::start(r"C:\Windows\SysWOW64", "wow64");
+        let image = Image::unchecked_x86(game.dll.to_str().unwrap());
         // SymCleanup takes one handle: a pointer to these bytes is none, so it only fails.
         let mut loaded = load(&target, &image, "SymCleanup", &[0; 4]);
         // Its loader maps kernel32 a moment after the process is made; nothing remote ran before that check.
@@ -263,13 +268,26 @@ mod tests {
         let refused = load(&target, &Image::unchecked(KERNEL32), "Sleep", &[]);
         // A wrong start address would have crashed it.
         sleep(Duration::from_millis(300));
-        let alive = game.0.try_wait().unwrap().is_none();
+        let alive = game.child.try_wait().unwrap().is_none();
         drop(game);
-        fs::remove_file(&copy).ok();
         loaded.unwrap();
         assert!(alive, "the export crashed the process");
         let err = refused.unwrap_err();
         assert!(process::marked(&err, FailureKind::Architecture { needs_x64: true }), "{err}");
+    }
+
+    #[test]
+    fn a_64_bit_process_loads_an_x64_image_and_starts_its_export() {
+        let (mut game, target) = Sandbox::start(r"C:\Windows\System32", "x64");
+        let image = Image::unchecked(game.dll.to_str().unwrap());
+        let loaded = load(&target, &image, "SymCleanup", &[0; 8]);
+        let no_arg = load(&target, &Image::unchecked(KERNEL32), "GetTickCount", &[]);
+        sleep(Duration::from_millis(300));
+        let alive = game.child.try_wait().unwrap().is_none();
+        drop(game);
+        loaded.unwrap();
+        no_arg.unwrap();
+        assert!(alive, "the export crashed the process");
     }
 
     #[test]

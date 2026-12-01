@@ -157,7 +157,10 @@ pub(crate) fn open_pid(pid: u32, access: u32) -> Result<Handle> {
 
 /// Turns the last OS error into an anyhow error marked `Protected` on `ERROR_ACCESS_DENIED`.
 pub(crate) fn guarded_os_error(what: &str) -> anyhow::Error {
-    let error = io::Error::last_os_error();
+    mark_os_error(what, io::Error::last_os_error())
+}
+
+pub(crate) fn mark_os_error(what: &str, error: io::Error) -> anyhow::Error {
     let denied = error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
     let error = anyhow!("{what}: {error}");
     if denied { error.context(Failure::new(FailureKind::Protected)) } else { error }

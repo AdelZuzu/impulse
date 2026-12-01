@@ -59,4 +59,4 @@ Small Windows and I/O crates with no dependency on our other crates but `model` 
 - `sections(CHANGELOG.md)`: `## [x.y.z] - YYYY-MM-DD` then markdown; `base` drops a `-pre`, so one section covers a version's pre-releases and its release.
 
 ## pe
-- `header` (machine, timestamp) and `export` (RVA, forwarders skipped). `header` reads headers only: executables can be gigabytes.
+- `header` (machine, timestamp), `export` (RVA, forwarders skipped) and `code` (raw bytes of an export on disk). `header` reads headers only: executables can be gigabytes.
