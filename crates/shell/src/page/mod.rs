@@ -189,7 +189,7 @@ impl Page {
         let remote_view = serve.map(|serve| {
             let owners = (library.clone(), trainers.clone(), runs.clone());
             let remote = cx.new(|cx| Remote::new(serve, settings.clone(), owners, &paths, cx));
-            cx.new(|cx| RemoteView::new(remote, settings.clone(), cx))
+            cx.new(|cx| RemoteView::new(remote, settings.clone(), window, cx))
         });
         // A dialog over Settings would leave it mounted beneath.
         cx.subscribe_in(&update_notice, window, |page, _, _: &Opened, window, cx| {

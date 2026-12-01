@@ -476,6 +476,14 @@ remote-device 77537e8dbd8679f2
 remote-unknown-device 3f08993f64da7c94
 remote-revoke b09bd4f6a6895a83
 remote-trust 2ea163a5cb5d3ce8
+remote-blocked 1be9c80c9bbb061f
+remote-blocked-body 58b9c5f43c8d508f
+remote-allow 26e71e585904f89e
+remote-allowing 97db6d7edf9c81bb
+remote-allow-failed 03ac48df509a6b65
+remote-public e8faef6449503e13
+remote-public-body d40b0bebc22a0373
+remote-network-settings a608956a404a55f2
 remote-tips 848c9a8ced1fc499
 remote-tip-network a9b10ab291fbb355
 remote-tip-firewall e0d459769257161d

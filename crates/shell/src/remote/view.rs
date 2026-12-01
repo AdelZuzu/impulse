@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use firewall::Reach;
 use gpui_kit::{
     App, Bounds, ClipboardItem, Context, Entity, IntoElement, Render, Task, Window, black, canvas,
     component::{h_flex, scroll::ScrollableElement, v_flex},
@@ -13,10 +14,10 @@ use i18n::{Arg, Key};
 use qrcodegen::QrCode;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{DialogHandle, Press, Size, Variant, WithTip, button, hint, icon, icon_button, name, switch, text, tip},
+    widgets::{DialogHandle, Press, Size, Variant, WithTip, button, callout, hint, icon, icon_button, name, switch, text, tip},
 };
 
-use super::Remote;
+use super::{Remote, access};
 use crate::{
     settings::{Settings, label, row},
     ui::{
@@ -44,9 +45,16 @@ pub struct RemoteView {
 }
 
 impl RemoteView {
-    pub fn new(remote: Entity<Remote>, settings: Entity<Settings>, cx: &mut Context<Self>) -> Self {
+    pub fn new(remote: Entity<Remote>, settings: Entity<Settings>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&remote, |_, _, cx| cx.notify()).detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        // Back from Windows' settings, the network may be Private now.
+        cx.observe_window_activation(window, |view, window, cx| {
+            if window.is_window_active() && view.dialog.as_ref().is_some_and(|handle| handle.is_open(cx)) {
+                view.remote.update(cx, |remote, cx| remote.check_firewall(cx));
+            }
+        })
+        .detach();
         Self { remote, settings, dialog: None, copied: None }
     }
 
@@ -58,7 +66,29 @@ impl RemoteView {
         if self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx)) {
             return;
         }
+        self.remote.update(cx, |remote, cx| remote.check_firewall(cx));
         self.dialog = show(titled(key::REMOTE, 560., cx.entity(), cx), window, cx);
+    }
+
+    /// What keeps phones out, with the way to let them in; nothing while they reach the server.
+    fn firewall(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (remote, tk) = (self.remote.read(cx), tokens(cx));
+        let reach = remote.reach().filter(|reach| *reach != Reach::Open)?;
+        let (title, body, action) = match reach {
+            Reach::Public => (key::REMOTE_PUBLIC, key::REMOTE_PUBLIC_BODY, key::REMOTE_NETWORK_SETTINGS),
+            _ if remote.allowing() => (key::REMOTE_BLOCKED, key::REMOTE_BLOCKED_BODY, key::REMOTE_ALLOWING),
+            _ => (key::REMOTE_BLOCKED, key::REMOTE_BLOCKED_BODY, key::REMOTE_ALLOW),
+        };
+        let press = button("remote-firewall", t(cx, action), Variant::Solid, Role::Accent, Size::Sm, cx).on_press(cx.listener(
+            move |view, _, _, cx| match reach {
+                Reach::Public => access::open_network_settings(),
+                _ => view.remote.update(cx, |remote, cx| remote.allow_firewall(cx)),
+            },
+        ));
+        let failed = remote.allow_failed().then(|| text(Text::Meta, t(cx, key::REMOTE_ALLOW_FAILED), cx).text_color(tk.color.warning.ink));
+        let callout = callout(Role::Warning, t(cx, title)).description(t(cx, body)).glyph(Icon::Shield.path());
+        let actions = h_flex().gap(tk.u(3.)).items_center().child(press).children(failed);
+        Some(v_flex().gap(tk.u(2.5)).py(tk.u(3.5)).border_b_1().border_color(tk.color.stroke_1).child(callout).child(actions))
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
@@ -122,6 +152,7 @@ impl Render for RemoteView {
             .py(tk.u(2.5))
             .child(row(t(cx, key::REMOTE_SWITCH), t(cx, key::REMOTE_HINT), cx).child(switch))
             .children(pairing)
+            .children(self.firewall(cx))
             .when(remote.failed(), |body| body.child(note(key::REMOTE_FAILED, tk.color.warning.ink, 2.5)))
             .when(on, |body| {
                 body.child(

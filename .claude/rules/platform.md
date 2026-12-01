@@ -1,6 +1,6 @@
 ---
 paths:
-  - "crates/{keyhook,topmost,tray,video,sound,capture,journal,disk,fetch,pe,updater}/**"
+  - "crates/{keyhook,topmost,tray,video,sound,capture,firewall,journal,disk,fetch,pe,updater}/**"
 ---
 
 # Platform leaves
@@ -36,6 +36,10 @@ Small Windows and I/O crates with no dependency on our other crates but `model` 
 ## capture
 - `window(hwnd, within) -> Shot`: one frame of a window through Windows.Graphics.Capture, BGRA rows tight and top-down, the cursor and the capture border left out where Windows lets it. Blocking: run it off the UI thread. Its own D3D11 device and an MTA it balances; a minimized window is an error, no frame `within` too.
 - A window capture holds only that window: a topmost window over it is not in it, a layer drawn into its frame is.
+
+## firewall
+- `reach(program, port)`: whether a device on the LAN reaches the program's TCP port, from the policy COM reads without admin (`None`: unreadable). Per active profile, a Block rule wins over an Allow, a rule over the profile's default; a rule kept to a service, a package, a user, an address or interfaces counts for nothing (a VPN's allow-all must not read as open). A closed Public profile is `Public`: no rule of ours opens it.
+- `allow(program)`: UAC's `runas` on an elevated, hidden PowerShell that drops the program's inbound rules (a dismissed prompt's Block) and adds `Impulse remote panel`, TCP, Private and Domain only, never Public; waits (`false`: the user declined). The path goes in as base64, never into the script's text. `open_network_settings` opens the page where a network is made Private. Blocking calls: off the UI thread.
 
 ## journal
 - `init` first in `main`, before anything logs. `since`, `subscribe`, `closing` (call when the last window closes), `dir`.
