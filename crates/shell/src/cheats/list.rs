@@ -16,7 +16,7 @@ use gpui_kit::{
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Row, Size, Variant, WithTip, button, callout, clipped, icon, icon_button, panel, rows, text, tip},
+    widgets::{Press, Row, Size, Variant, WithTip, anchor, button, callout, clipped, icon, icon_button, panel, rows, text, tip},
 };
 
 use super::{CheatList, Printed, controls::column};
@@ -24,6 +24,7 @@ use crate::{
     hotkeys::caps,
     run::run_note,
     ui::{
+        anchor,
         assets::Icon,
         input::filter,
         key,
@@ -110,6 +111,8 @@ impl CheatList {
         });
         let mut number = 0;
         let mut shown = 0;
+        // The tours point at the first row drawn's caps.
+        let mut capped = false;
         let mut items: Vec<Row> = Vec::new();
         for (at, (id, title, cheats)) in sections.enumerate() {
             // Numbers are assigned before filtering and folding, so they stay stable.
@@ -130,7 +133,10 @@ impl CheatList {
             let folded = fold == Some(true);
             items.push(self.section(at, (id, title), cheats.len(), fold, cx).into());
             if !folded {
-                items.extend(cheats.into_iter().map(|(number, index)| self.cheat_row(number, index, sheet, printed, running, cx).into()));
+                items.extend(cheats.into_iter().map(|row| {
+                    let cap = !std::mem::replace(&mut capped, true);
+                    self.cheat_row(row, sheet, printed, running, cap, cx).into()
+                }));
             }
         }
         // The kit's rows: a hairline between two, none after the last, the outer ones round to the panel's corners.
@@ -183,7 +189,16 @@ impl CheatList {
             })
     }
 
-    fn cheat_row(&self, number: usize, index: usize, sheet: &Sheet, printed: &Printed, running: bool, cx: &Context<Self>) -> Stateful<Div> {
+    /// `cap`: its caps are the tours' `CAP`.
+    fn cheat_row(
+        &self,
+        (number, index): (usize, usize),
+        sheet: &Sheet,
+        printed: &Printed,
+        running: bool,
+        cap: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let tk = tokens(cx);
         let row = &printed.rows[index];
         let live = running && sheet.is_live(index);
@@ -236,7 +251,13 @@ impl CheatList {
                             .on_press(cx.listener(move |list, _, _, cx| list.toggle_pin(index, cx))),
                     ),
             )
-            .child(caps(&self.hotkeys, &printed.game, sheet, index, &row.keys, &row.shared, cx))
+            .child({
+                let caps = caps(&self.hotkeys, &printed.game, sheet, index, &row.keys, &row.shared, cx);
+                match cap {
+                    true => anchor(anchor::CAP, caps).into_any_element(),
+                    false => caps.into_any_element(),
+                }
+            })
             .child(
                 h_flex()
                     .min_w(px(column(printed, tk)))

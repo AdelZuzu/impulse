@@ -52,6 +52,11 @@ impl SignedOut {
         !self.dismissed && self.account.read(cx).signed_out() && !self.disclaimer.read(cx).is_open(cx)
     }
 
+    /// A sign-in is under way: the notice may yet come.
+    pub fn pending(&self, cx: &App) -> bool {
+        !self.dismissed && self.account.read(cx).trying()
+    }
+
     /// The dialog is up while the notice is due.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));

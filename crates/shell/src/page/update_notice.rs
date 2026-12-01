@@ -26,6 +26,9 @@ use crate::{
 /// The dialog came up, asked or not: whatever it would cover steps aside.
 pub struct Opened;
 
+/// No startup notice is up or waiting: the disclaimer, the sign-in's and the update's are gone.
+pub struct Settled;
+
 pub struct UpdateNotice {
     updates: Entity<Updates>,
     disclaimer: Entity<Disclaimer>,
@@ -40,6 +43,7 @@ pub struct UpdateNotice {
 }
 
 impl EventEmitter<Opened> for UpdateNotice {}
+impl EventEmitter<Settled> for UpdateNotice {}
 
 impl UpdateNotice {
     pub fn new(
@@ -69,11 +73,13 @@ impl UpdateNotice {
 
     /// Opens what is due unasked, once nothing comes before it.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode.is_none()
-            && !self.blocked(cx)
-            && let Some(mode) = self.updates.read(cx).due()
-        {
-            return self.offer(mode, window, cx);
+        if self.mode.is_none() && !self.blocked(cx) {
+            match self.updates.read(cx).due() {
+                Some(mode) => return self.offer(mode, window, cx),
+                // The sign-in's notice may yet come.
+                None if !self.signed_out.read(cx).pending(cx) => cx.emit(Settled),
+                None => {}
+            }
         }
         self.follow(window, cx);
     }

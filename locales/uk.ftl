@@ -702,6 +702,40 @@ update-chip-ready = Перезапуск для оновлення
 update-changelog-hint = що змінилося в кожній версії
 update-open = Відкрити
 
+## Help
+
+# help = Help
+# help-filter = search help
+# help-tour = Tour
+# help-start = Start
+# help-no-match = Nothing matches: ask on Discord
+# tour-next = Next
+# tour-done = Done
+# tour-back = Back
+# tour-skip = Skip step
+# tour-exit = End tour
+# tour-missing = It is not on screen: skip this step or end the tour.
+# tour-onboarding-title = Getting started
+# tour-onboarding-keywords = start first basics overview where tour welcome
+# tour-onboarding-search = Find any game with a trainer here, or press Ctrl K anywhere.
+# tour-onboarding-add = A game missing from the list? Add it here by its executable.
+# tour-onboarding-log = Something went wrong? The log here shows why. Please attach it when you open an issue.
+# tour-onboarding-hotkey = Prefer a different key? Click a mod's hotkey, then press the keys you want.
+# tour-onboarding-hotkeys = Hotkeys work while a game runs. To change one, open a game and click a mod's hotkey.
+# tour-onboarding-settings = Open Settings to set up the overlay, hotkeys, sounds, language and the look of Impulse.
+# tour-onboarding-remote = Control your mods from your phone, or from the web browser in the Steam overlay.
+# tour-onboarding-links = Join our Discord to keep up with the news, report bugs on GitHub, or support Impulse by becoming a sponsor.
+# tour-onboarding-help = Stuck? Tours and answers are here, and F1 opens them too.
+# answer-missing-game-title = My game is not in the list
+# answer-missing-game-body = Impulse lists the games your launchers know. Search (Ctrl K) finds any game with a trainer; Add game takes one installed elsewhere by its executable.
+# answer-missing-game-keywords = not found missing list add exe executable detect installed
+# answer-hotkeys-title = Hotkeys do nothing
+# answer-hotkeys-body = Hotkeys work while a trainer runs. In Settings, Hotkeys: check they are on; In game listens only while the game is in front.
+# answer-hotkeys-keywords = hotkeys keys keyboard not working
+# answer-overlay-title = The overlay does not show
+# answer-overlay-body = In exclusive fullscreen the overlay may not show: switch the game to borderless windowed. The game's options (⋯) switch the overlay between in-game and over the game.
+# answer-overlay-keywords = overlay hud not visible fullscreen exclusive borderless
+
 ## Wand
 
 wand-store-maps = Карти

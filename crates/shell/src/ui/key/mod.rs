@@ -3,6 +3,7 @@
 
 mod about;
 mod cheats;
+mod help;
 mod log_view;
 mod look;
 mod map;
@@ -14,7 +15,7 @@ mod settings;
 mod update;
 
 use i18n::Key;
-pub use {about::*, cheats::*, log_view::*, look::*, map::*, overlay::*, page::*, remote::*, run::*, settings::*, update::*};
+pub use {about::*, cheats::*, help::*, log_view::*, look::*, map::*, overlay::*, page::*, remote::*, run::*, settings::*, update::*};
 
 pub const OFF: Key = Key("off");
 pub const ON: Key = Key("on");

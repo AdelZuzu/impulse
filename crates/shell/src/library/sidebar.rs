@@ -21,7 +21,7 @@ use tweak_ui::{
     Radius, Role, Text,
     motion::cycle,
     tokens,
-    widgets::{Edge, Press, Size, Variant, bar, button, clipped, control, eyebrow, icon, list_row, panel, text, text_field},
+    widgets::{Edge, Press, Size, Variant, anchor, bar, button, clipped, control, eyebrow, icon, list_row, panel, text, text_field},
 };
 
 use model::Ref;
@@ -30,6 +30,7 @@ use super::{GamePicker, Library};
 use crate::{
     settings::{Lead, Settings},
     ui::{
+        anchor,
         assets::Icon,
         input::{filter_input, slash},
         key,
@@ -252,7 +253,7 @@ impl Render for Sidebar {
                     .leading(slash(cx)),
             )
             .child(v_flex().id("games").flex_1().min_h_0().px(tk.u(2.)).pt(tk.u(1.)).pb(tk.u(3.)).children(rows).overflow_y_scrollbar())
-            .child(add)
+            .child(anchor(anchor::ADD, add))
     }
 }
 

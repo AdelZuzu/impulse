@@ -29,6 +29,7 @@ use crate::{
     account::Account,
     cheats::CheatList,
     crash,
+    help::Help,
     hotkeys::{HotkeySettings, Hotkeys, hotkeys_scope},
     input::Input,
     library::{GamePicker, Library, Marks, SIDEBAR_WIDTH, Sidebar, vacant},
@@ -51,7 +52,7 @@ use header::{header, search_box};
 use hero::{Hero, banner, pinned};
 use signed_out::SignedOut;
 use status::status_bar;
-use update_notice::{Opened, UpdateNotice};
+use update_notice::{Opened, Settled, UpdateNotice};
 
 // Below this pane width the side panels drop under the cheat list.
 const WIDE_PANE: f32 = 900.;
@@ -70,6 +71,7 @@ pub struct Page {
     settings_view: Entity<SettingsView>,
     /// None in a build without the remote panel's server.
     remote_view: Option<Entity<RemoteView>>,
+    help: Entity<Help>,
     /// Impulse runs as administrator.
     elevated: bool,
     _tray: Entity<TrayIcon>,
@@ -104,6 +106,7 @@ impl Page {
         let sources = cx.new(|cx| Sources::new(&registry, cx));
         let settings = cx.new(|cx| Settings::new(&paths, registry.clone(), &sources, cx));
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        let fresh = !settings.read(cx).prefs().disclaimer_seen;
         let disclaimer = cx.new(|cx| Disclaimer::new(settings.clone(), registry.clone(), window, cx));
         let folders = cx.new(|cx| Folders::new(registry.clone(), cx));
         let library = cx.new(|cx| Library::new(registry.clone(), &paths, settings.clone(), cx));
@@ -193,6 +196,18 @@ impl Page {
             page.settings_view.update(cx, |view, cx| view.close(window, cx));
         })
         .detach();
+        let help = {
+            let (page, map) = (cx.weak_entity(), map.clone());
+            let main = move |window: &mut Window, cx: &mut App| {
+                page.update(cx, |page, cx| page.clear(window, cx)).ok();
+                map.update(cx, |map, cx| map.hide(window, cx));
+            };
+            cx.new(|cx| Help::new(library.clone(), trainers.clone(), remote_view.is_some(), fresh, main, window, cx))
+        };
+        cx.subscribe_in(&update_notice, window, |page, _, _: &Settled, window, cx| {
+            page.help.update(cx, |help, cx| help.onboard(window, cx));
+        })
+        .detach();
         cx.subscribe(&settings_view, move |page, _, _: &Looked, cx| {
             page.resources.update(cx, |resources, cx| resources.measure(cx));
             plugins.update(cx, |plugins, cx| plugins.refresh(cx));
@@ -220,17 +235,11 @@ impl Page {
         });
         cx.observe(&layer, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&hud, window, |page, _, _: &Entered, window, cx| {
-            page.hero.update(cx, |hero, cx| hero.close(cx));
-            page.picker.update(cx, |picker, cx| picker.dismiss(window, cx));
-            page.settings_view.update(cx, |view, cx| view.close(window, cx));
-            if let Some(remote) = &page.remote_view {
-                remote.update(cx, |view, cx| view.close(window, cx));
-            }
-            page.log.update(cx, |log, cx| log.close(cx));
-            cx.notify();
+            page.help.update(cx, |help, cx| help.exit(cx));
+            page.clear(window, cx);
         })
         .detach();
-        cx.observe_keystrokes(Self::search).detach();
+        cx.observe_keystrokes(Self::keys).detach();
         let tray = cx.new(|cx| TrayIcon::new(library.clone(), runs.clone(), layer.clone(), settings.clone(), window, cx));
         Self {
             hotkeys,
@@ -243,6 +252,7 @@ impl Page {
             settings,
             settings_view,
             remote_view,
+            help,
             elevated: elevation.elevated,
             _tray: tray,
             layer,
@@ -266,6 +276,11 @@ impl Page {
         &self.map
     }
 
+    /// HELP, whose tours `Root` draws over everything.
+    pub fn help(&self) -> &Entity<Help> {
+        &self.help
+    }
+
     /// Whether the page is over a game: `Root` draws no stage then.
     pub fn layer(&self) -> &Entity<Layer> {
         &self.layer
@@ -278,6 +293,19 @@ impl Page {
     /// The open map shows over the page; over a game it is in a dock.
     pub fn map_modal(&self, cx: &App) -> bool {
         !self.layer.read(cx).is_over() && self.maps.read(cx).is_open(cx)
+    }
+
+    /// Closes what lies over the page: its menus, dialogs and the log.
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hero.update(cx, |hero, cx| hero.close(cx));
+        self.help.update(cx, |help, cx| help.close(window, cx));
+        self.picker.update(cx, |picker, cx| picker.dismiss(window, cx));
+        self.settings_view.update(cx, |view, cx| view.close(window, cx));
+        if let Some(remote) = &self.remote_view {
+            remote.update(cx, |view, cx| view.close(window, cx));
+        }
+        self.log.update(cx, |log, cx| log.close(cx));
+        cx.notify();
     }
 
     /// Fills the page anew after a source's caches were cleared. The session stays: it is not a cache, but it
@@ -335,19 +363,23 @@ impl Page {
             .into_any_element()
     }
 
-    /// Ctrl+K, seen whatever has the focus (a key nobody binds reaches no element then); not over the game or a
-    /// dialog.
-    fn search(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// Ctrl+K (the search) and F1 (HELP), seen whatever has the focus (a key nobody binds reaches no element then); not
+    /// over the game, a dialog or a tour.
+    fn keys(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.key != "k" || keystroke.modifiers != Modifiers::control() {
+        let search = keystroke.key == "k" && keystroke.modifiers == Modifiers::control();
+        if !search && (keystroke.key != "f1" || keystroke.modifiers.modified()) {
             return;
         }
         let covered = Dialogs::of(window, cx).is_some_and(|dialogs| dialogs.any_open(cx))
+            || self.help.read(cx).touring(cx)
             || self.log.read(cx).is_open()
             || self.layer.read(cx).is_over()
             || self.map_modal(cx);
-        if !covered {
-            self.picker.update(cx, |picker, cx| picker.find(window, cx));
+        match (covered, search) {
+            (true, _) => {}
+            (false, true) => self.picker.update(cx, |picker, cx| picker.find(window, cx)),
+            (false, false) => self.help.update(cx, |help, cx| help.open(window, cx)),
         }
     }
 
@@ -369,6 +401,7 @@ impl Render for Page {
                 self.account.read(cx),
                 &self.settings_view,
                 self.remote_view.as_ref(),
+                &self.help,
                 self.elevated,
                 window,
                 cx,

@@ -5,6 +5,7 @@ mod about;
 mod account;
 mod cheats;
 mod crash;
+mod help;
 mod hotkeys;
 mod input;
 mod library;

@@ -34,6 +34,7 @@ icons! {
     ChevronDown = "chevron-down",
     ChevronRight = "chevron-right",
     Info = "info",
+    Help = "help",
     Expand = "expand",
     Play = "play",
     Check = "check",
