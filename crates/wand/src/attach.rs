@@ -39,6 +39,8 @@ pub struct Game<'a> {
     pub trainer_hash: &'a str,
     pub variables: &'a [String],
     pub activate: Activate,
+    /// Where the service writes a dump of the game's crash or hang (`dumps::prepare` made it).
+    pub dump_base: &'a Path,
 }
 
 /// A trainer running in the game, and the external host when it asked for one. On drop the session ends first,
@@ -110,9 +112,9 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
     let client_id = Uuid::new_v4().to_string();
     // Before the injection: the service dials in as soon as it starts.
     let waiting = server.expect(&client_id);
-    let (port, id) = (server.port, client_id.clone());
+    let (port, id, dumps) = (server.port, client_id.clone(), game.dump_base.to_owned());
     let service = unblock(move || {
-        let startup = Startup { wand_port: port, client_id: &id, trainer_session_id: &Uuid::new_v4().to_string() };
+        let startup = Startup { wand_port: port, client_id: &id, trainer_session_id: &Uuid::new_v4().to_string(), dump_base_dir: &dumps };
         inject::tophat(&target, &service, &startup)?;
         Ok(service)
     })
@@ -230,7 +232,15 @@ mod tests {
         let hash = binary::hash_of(&trainer).unwrap();
         let version = var("VERSION").map_or(0, |version| version.parse().unwrap());
         let activate = Activate(var("FLAGS").map_or(0, |flags| flags.parse().unwrap()));
-        let game = Game { process: &process, version, trainer: &trainer, trainer_hash: &hash, variables: &variables, activate };
+        let game = Game {
+            process: &process,
+            version,
+            trainer: &trainer,
+            trainer_hash: &hash,
+            variables: &variables,
+            activate,
+            dump_base: &env::temp_dir(),
+        };
         let (attached, mut events) = block_on(attach(&server, &trainerlib, game)).unwrap();
         println!("attached, phase {:?}, host {:?}", attached.session.phase(), attached._host.as_ref().map(|host| host.process.pid));
 

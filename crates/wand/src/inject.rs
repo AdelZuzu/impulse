@@ -1,5 +1,7 @@
 //! Puts `tophat_service` into a running process and starts it.
 
+use std::path::Path;
+
 use agent::Image;
 use anyhow::Result;
 use model::Process;
@@ -7,13 +9,15 @@ use serde::Serialize;
 
 const START_EXPORT: &str = "StartTophatServiceThread";
 
-/// What the service reads to find us: it dials `wand_port` and registers as `client_id`.
+/// What the service reads to find us: it dials `wand_port` and registers as `client_id`; a crash or hang of the game
+/// leaves a minidump in `dump_base_dir`'s `dumps\crash`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Startup<'a> {
     pub wand_port: u16,
     pub client_id: &'a str,
     pub trainer_session_id: &'a str,
+    pub dump_base_dir: &'a Path,
 }
 
 /// Returns once the service's thread runs; it registers with the server on its own.
@@ -47,9 +51,9 @@ mod tests {
 
     #[test]
     fn startup_is_the_json_the_service_reads() {
-        let startup = Startup { wand_port: 5000, client_id: "c", trainer_session_id: "s" };
+        let startup = Startup { wand_port: 5000, client_id: "c", trainer_session_id: "s", dump_base_dir: Path::new(r"C:\d") };
         let json = serde_json::to_string(&startup).unwrap();
-        assert_eq!(json, r#"{"wandPort":5000,"clientId":"c","trainerSessionId":"s"}"#);
+        assert_eq!(json, r#"{"wandPort":5000,"clientId":"c","trainerSessionId":"s","dumpBaseDir":"C:\\d"}"#);
     }
 
     /// Waits for `work` from this thread, with the timer on the runtime like the app's callers.
@@ -65,7 +69,8 @@ mod tests {
         let server = Server::start()?;
         let client_id = uuid::Uuid::new_v4().to_string();
         let waiting = server.expect(&client_id);
-        let startup = Startup { wand_port: server.port, client_id: &client_id, trainer_session_id: &uuid::Uuid::new_v4().to_string() };
+        let (session_id, dumps) = (uuid::Uuid::new_v4().to_string(), std::env::temp_dir());
+        let startup = Startup { wand_port: server.port, client_id: &client_id, trainer_session_id: &session_id, dump_base_dir: &dumps };
         tophat(target, &service, &startup)?;
         let channel = bounded(&server.runtime, 20, waiting)?.context("the server dropped the waiter")?;
         let (session, mut events) = Session::open(server.runtime.clone(), channel, &client_id);

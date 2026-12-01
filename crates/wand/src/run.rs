@@ -12,7 +12,7 @@ use model::{Attach, Failure, FailureKind, Live, Origin, Process};
 
 use crate::{
     attach::{Game, attach},
-    binary,
+    binary, dumps,
     folder::Setting,
     install::PUBLISHERS,
     proxy::{self, Proxy},
@@ -74,8 +74,15 @@ impl model::Runner for Runner {
                 let hash = hash.clone();
                 unblock(move || binary::ensure(&data_dir, &crate::install::trainer_caches(), &url, &hash)).await?
             };
+            let dump_base = self.host.data_dir.clone();
+            unblock({
+                let dump_base = dump_base.clone();
+                move || dumps::prepare(&dump_base)
+            })
+            .await;
             let trainerlib = install.trainerlib();
-            let prepared = Prepared { server, trainerlib, trainer, hash, variables: variables.clone(), proxy, activate: *activate };
+            let variables = variables.clone();
+            let prepared = Prepared { server, trainerlib, trainer, hash, variables, proxy, activate: *activate, dump_base };
             Ok(Box::new(prepared) as Box<dyn Attach>)
         }
         .boxed()
@@ -91,6 +98,7 @@ struct Prepared {
     /// With the stand-in for the game's launcher.
     proxy: Option<(Proxy, PathBuf)>,
     activate: Activate,
+    dump_base: PathBuf,
 }
 
 impl Attach for Prepared {
@@ -119,7 +127,8 @@ impl Attach for Prepared {
         async move {
             let (trainer, trainer_hash, variables) = (&self.trainer, &self.hash, &self.variables);
             let activate = self.activate;
-            let game = Game { process: &process, version: build.unwrap_or(0), trainer, trainer_hash, variables, activate };
+            let version = build.unwrap_or(0);
+            let game = Game { process: &process, version, trainer, trainer_hash, variables, activate, dump_base: &self.dump_base };
             let (attached, events) = attach(&self.server, &self.trainerlib, game).await.map_err(|e| {
                 let failure = Failure::from(e);
                 match failure.kind {
