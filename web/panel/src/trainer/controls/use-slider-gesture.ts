@@ -8,6 +8,7 @@ type SliderGesture = {
     pointerId: number;
     x: number;
     y: number;
+    width: number;
     value: number;
     dragging: boolean;
     last: number | null;
@@ -37,10 +38,12 @@ export function useSliderGesture(
             }
             start.dragging = true;
         }
-        const width = event.currentTarget.getBoundingClientRect().width;
+        const width = start.width || event.currentTarget.getBoundingClientRect().width;
         if (width <= 0) return;
-        start.last = clampToStep(start.value + (dx / width) * (max - min), min, max, step);
-        onMove(start.last);
+        const next = clampToStep(start.value + (dx / width) * (max - min), min, max, step);
+        if (next === start.last) return;
+        start.last = next;
+        onMove(next);
     };
 
     // Every drag ends through `onEnd`, which releases the control's held draft.
@@ -59,6 +62,7 @@ export function useSliderGesture(
                 pointerId: event.pointerId,
                 x: event.clientX,
                 y: event.clientY,
+                width: event.currentTarget.getBoundingClientRect().width,
                 value,
                 dragging: false,
                 last: null,
