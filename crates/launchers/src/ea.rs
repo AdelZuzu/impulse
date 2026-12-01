@@ -31,11 +31,13 @@ fn install_folders() -> Vec<PathBuf> {
 }
 
 fn match_folders(games: &[Game], folders: &[PathBuf]) -> Vec<App> {
+    // The installer's own files are in every EA install: they name no game.
+    let installer = |exe: &str| exe.split(['\\', '/']).next().is_some_and(|head| head.eq_ignore_ascii_case("__Installer"));
     let games: Vec<(&str, &str)> = games
         .iter()
         .filter_map(|game| {
             let id = game.store_ids.iter().find(|id| id.store().eq_ignore_ascii_case("origin"))?;
-            Some((id.as_str(), game.exe.as_deref()?))
+            Some((id.as_str(), game.exe.as_deref().filter(|exe| !installer(exe))?))
         })
         .collect();
     folders
@@ -55,13 +57,16 @@ mod tests {
             game("Origin:Origin.OFR.50.0000001", r"bin\game.exe"),
             game("steam:1", r"bin\game.exe"),
             game("origin:Origin.OFR.50.0000003", "other.exe"),
+            game("origin:DR:4", r"__installer\directx\redist\DSETUP.dll"),
         ];
         let dir = std::env::temp_dir().join(format!("impulse-ea-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::create_dir_all(dir.join(r"__Installer\directx\redist")).unwrap();
         std::fs::write(dir.join(r"bin\game.exe"), b"").unwrap();
+        std::fs::write(dir.join(r"__Installer\directx\redist\DSETUP.dll"), b"").unwrap();
         let found = match_folders(&games, std::slice::from_ref(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         let ids: Vec<_> = found.iter().map(|a| a.store_id.as_str()).collect();
-        assert_eq!(ids, ["Origin:Origin.OFR.50.0000001"]);
+        assert_eq!(ids, ["Origin:Origin.OFR.50.0000001"], "the installer's DirectX names no game");
     }
 }

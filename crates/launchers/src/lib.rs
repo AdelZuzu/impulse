@@ -106,6 +106,8 @@ fn launched(games: &[Game], by_store_id: &HashMap<String, Vec<&Game>>, apps: imp
             let protected = || id.store() == "uwp" && game.exe.as_deref().is_some_and(|exe| present(&install.location.join(exe)));
             if install.build.is_some() || game.exe.is_none() || protected() {
                 best.insert(&game.id, (rank, install));
+            } else {
+                log::debug!("{} {id} @ {}: no build of its version file", game.id, install.location.display());
             }
         }
     }

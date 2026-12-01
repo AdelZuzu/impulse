@@ -2,7 +2,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    fs, io,
+    io,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr,
@@ -13,7 +13,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use model::{Failure, FailureKind, Origin};
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
-use crate::{appinfo, gog, rockstar, steam, ubisoft};
+use crate::{
+    appinfo, custom, gog, rockstar, steam, ubisoft,
+    xbox::{self, Manifest},
+};
 
 // ShellExecuteW's answer when no program handles a URI's scheme: that launcher is not installed.
 const SE_ERR_NOASSOC: usize = 31;
@@ -75,6 +78,10 @@ fn command(
 ) -> Result<Option<Command>> {
     let id = match origin {
         Origin::Picked(exe) => {
+            // A store package's executable starts only through its package (a GDK game's stub exits at once).
+            if let Some(Manifest { family: Some(family), first_app }) = custom::above(exe).find_map(xbox::package_in) {
+                return Ok(Some(package(&family, first_app.as_deref())));
+            }
             let params = arguments.map(passed).transpose()?.map(str::to_owned);
             return Ok(Some(Command { target: exe.into(), params, dir: exe.parent().map(Path::to_owned) }));
         }
@@ -134,22 +141,18 @@ fn command(
         }
         "uwp" => {
             let family = plain_id(b"._-")?;
-            let manifest = || fs::read_to_string(location.join("AppxManifest.xml")).unwrap_or_default();
             // The source's choice is remote data: only a plain one, else the manifest's.
-            let app = app.filter(|app| plain(app, b".")).map(str::to_owned).or_else(|| app_id(&manifest()).map(str::to_owned));
-            uri(format!(r"shell:AppsFolder\{family}!{}", app.as_deref().unwrap_or("App")))
+            let app = app.filter(|app| plain(app, b".")).map(str::to_owned).or_else(|| Manifest::read(location).first_app);
+            Some(package(family, app.as_deref()))
         }
         _ => None,
     })
 }
 
-/// The package's first application.
-fn app_id(manifest: &str) -> Option<&str> {
-    let at = manifest.match_indices("<Application").find(|(at, tag)| manifest[at + tag.len()..].starts_with(char::is_whitespace))?.0;
-    let tag = &manifest[at..at + manifest[at..].find('>')?];
-    let value = tag.match_indices("Id=\"").find(|(i, _)| tag[..*i].ends_with(char::is_whitespace))?.0 + "Id=\"".len();
-    let id = tag[value..].split('"').next()?;
-    plain(id, b".").then_some(id)
+/// A package's application, when plain, else `App`.
+fn package(family: &str, app: Option<&str>) -> Command {
+    let app = app.filter(|app| plain(app, b".")).unwrap_or("App");
+    Command { target: format!(r"shell:AppsFolder\{family}!{app}").into(), params: None, dir: None }
 }
 
 /// The trainer's arguments as they reach a command line: remote text, so no control character.
@@ -187,7 +190,7 @@ fn open(command: &Command) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+    use std::{env, fs};
 
     use model::StoreId;
 
@@ -267,12 +270,30 @@ mod tests {
     }
 
     #[test]
-    fn the_first_application_of_a_manifest_is_started() {
-        let manifest =
-            r#"<Package><Applications><Application Id="HaloMCC" Executable="mcc.exe"/><Application Id="Other"/></Applications></Package>"#;
-        assert_eq!(app_id(manifest), Some("HaloMCC"));
-        assert_eq!(app_id(r#"<Applications><Application Id="a&b"/>"#), None);
-        assert_eq!(app_id("<Package/>"), None);
+    fn the_first_plain_application_of_a_manifest_is_started() {
+        let dir = env::temp_dir().join(format!("impulse-manifest-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let started = |first: &str| {
+            let manifest =
+                format!(r#"<Package><Applications><Application Id="{first}"/><Application Id="Other"/></Applications></Package>"#);
+            fs::write(dir.join(xbox::MANIFEST), manifest).unwrap();
+            command_of("uwp:Halo_8w", dir.to_str().unwrap()).unwrap().unwrap().target
+        };
+        assert_eq!(started("HaloMCC"), r"shell:AppsFolder\Halo_8w!HaloMCC");
+        assert_eq!(started("a&amp;b"), r"shell:AppsFolder\Halo_8w!App");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_picked_executable_of_an_unregistered_package_starts_itself() {
+        let dir = env::temp_dir().join(format!("impulse-unregistered-{}", std::process::id()));
+        let bin = dir.join(r"Game\Binaries");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(dir.join("AppxManifest.xml"), r#"<Identity Name="No.Such.Game" Publisher="CN=Impulse Test"/>"#).unwrap();
+        let exe = bin.join("game.exe");
+        let picked = command(&Origin::Picked(exe.clone()), &dir, None, None, |_| None).unwrap().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(picked.target, exe.into_os_string());
     }
 
     #[test]

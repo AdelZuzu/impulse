@@ -11,7 +11,7 @@ use model::{Game, Installation, Origin, Ref};
 
 use super::{installation, present};
 
-/// Folders above a picked executable tried as the install: `Binaries\Win64\x.exe` is three down.
+/// Folders above a picked executable tried as the install or its package: `Binaries\Win64\x.exe` is three down.
 const DEPTH: usize = 5;
 
 pub struct Custom {
@@ -29,7 +29,7 @@ pub fn owners<'a>(games: &'a [Game], exe: &Path) -> Vec<(&'a Game, PathBuf)> {
         by_head.entry(head.to_lowercase()).or_default().push(game);
     }
     let (mut found, mut seen) = (Vec::new(), HashSet::new());
-    for dir in exe.ancestors().skip(1).take(DEPTH) {
+    for dir in above(exe) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let head = entry.file_name().to_string_lossy().to_lowercase();
             for game in by_head.get(&head).into_iter().flatten() {
@@ -41,6 +41,11 @@ pub fn owners<'a>(games: &'a [Game], exe: &Path) -> Vec<(&'a Game, PathBuf)> {
         }
     }
     found
+}
+
+/// The folders above a picked executable that may hold its install, closest first.
+pub(crate) fn above(exe: &Path) -> impl Iterator<Item = &Path> {
+    exe.ancestors().skip(1).take(DEPTH)
 }
 
 /// The install `exe` gives `game`: the folder that holds the game's `exe`, else the executable's own.
