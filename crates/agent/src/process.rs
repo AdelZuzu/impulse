@@ -9,15 +9,18 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use blocking::unblock;
-use model::{Failure, FailureKind, Pick, Process, Rule, Target};
+use model::{Failure, FailureKind, Pick, Process, Rival, Rule, Target};
 use windows_sys::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
     Win32::{
-        Foundation::{ERROR_ACCESS_DENIED, FILETIME, UNICODE_STRING},
+        Foundation::{ERROR_ACCESS_DENIED, FILETIME, STILL_ACTIVE, UNICODE_STRING},
         System::{
             ProcessStatus::{EnumProcesses, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
             SystemInformation::GetSystemTimeAsFileTime,
-            Threading::{GetProcessTimes, IsWow64Process, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
+            Threading::{
+                GetExitCodeProcess, GetProcessTimes, IsWow64Process, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+                QueryFullProcessImageNameW, TerminateProcess,
+            },
         },
     },
 };
@@ -126,6 +129,41 @@ fn running() -> Result<Vec<Candidate>> {
         pids.resize(pids.len() * 2, 0);
     };
     Ok(pids[..count].iter().filter_map(|&pid| candidate(pid)).collect())
+}
+
+/// Every process of the rival we can look at (blocking): identities only. Protected ones are skipped.
+pub fn all(rival: &Rival) -> Result<Vec<Process>> {
+    Ok(running()?.into_iter().map(|candidate| candidate.process).filter(|process| rival.matches(&process.path)).collect())
+}
+
+/// Ends each of `targets` (blocking), the one found only: a process gone already is fine. Goes on past a failure and
+/// returns the first one; a denial is `Protected`.
+pub fn end(targets: &[Process]) -> Result<()> {
+    let mut first = None;
+    for target in targets {
+        let ended = match open(target, PROCESS_TERMINATE) {
+            // SAFETY: a live process handle, verified to be the one found.
+            Ok(process) if unsafe { TerminateProcess(process.0, 1) } == 0 => {
+                let error = guarded_os_error(&format!("cannot end process {}", target.pid));
+                // One that exited meanwhile (a child going with its parent) is denied too.
+                if exited(&process) { Ok(()) } else { Err(error) }
+            }
+            Ok(_) => Ok(()),
+            Err(e) if marked(&e, FailureKind::Protected) => Err(e),
+            // Exited, or its pid is another's now.
+            Err(_) => Ok(()),
+        };
+        if let Err(e) = ended {
+            first.get_or_insert(e);
+        }
+    }
+    first.map_or(Ok(()), Err)
+}
+
+fn exited(process: &Handle) -> bool {
+    let mut code = 0;
+    // SAFETY: a live process handle opened with query rights; `code` outlives the call.
+    unsafe { GetExitCodeProcess(process.0, &mut code) != 0 && code != STILL_ACTIVE as u32 }
 }
 
 /// The process `pid` is now, if it can be looked at (blocking).

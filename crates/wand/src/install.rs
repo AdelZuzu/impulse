@@ -9,6 +9,8 @@ use std::{
     time::SystemTime,
 };
 
+use model::{Rival, Text};
+
 /// The signer of the service, the plugin and every trainer DLL.
 /// WeMod signs as WeMod LLC; older trainers carry its earlier name.
 pub const PUBLISHERS: &[&str] = &["WeMod LLC", "Daring Development Inc."];
@@ -68,6 +70,21 @@ pub fn installs() -> Vec<Install> {
         return Vec::new();
     };
     installs_in(Path::new(&local))
+}
+
+/// What the user calls Wand.
+pub const NAME: &str = "Wand";
+
+/// Wand's app: its executables in every `app-*` folder of each brand's root. WandAuxiliaryService is left out: it may
+/// run elevated, and could not be ended.
+pub(crate) fn rival() -> Rival {
+    let images = env::var_os("LOCALAPPDATA").map_or_else(Vec::new, |local| rival_images(Path::new(&local)));
+    Rival { name: Text::Plain(NAME.to_owned()), images }
+}
+
+fn rival_images(local: &Path) -> Vec<String> {
+    let roots = BRANDS.iter().map(|brand| local.join(brand));
+    roots.flat_map(|root| BRANDS.map(|exe| root.join("app-*").join(format!("{exe}.exe")).to_string_lossy().into_owned())).collect()
 }
 
 /// The folders where Wand keeps the trainer DLLs it downloaded, one per brand.
@@ -166,6 +183,16 @@ mod tests {
         let root = env::temp_dir().join(format!("impulse-wand-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         root
+    }
+
+    #[test]
+    fn the_rival_is_wands_app_in_a_recognized_install_only() {
+        let rival = Rival { name: Text::Plain(NAME.to_owned()), images: rival_images(Path::new(r"C:\Users\u\AppData\Local")) };
+        for exe in [r"Wand\app-1.2.3\Wand.exe", r"WeMod\app-9.0.1\WeMod.exe", r"Wand\app-1.2.3\WeMod.exe"] {
+            assert!(rival.matches(&Path::new(r"c:\users\u\appdata\local").join(exe)), "{exe}");
+        }
+        assert!(!rival.matches(Path::new(r"C:\Users\u\AppData\Local\Wand\app-1.2.3\WandAuxiliaryService.exe")));
+        assert!(!rival.matches(Path::new(r"D:\Downloads\Wand\app-1.2.3\Wand.exe")), "a copy elsewhere is not the installed app");
     }
 
     #[test]

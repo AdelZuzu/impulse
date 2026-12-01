@@ -127,7 +127,7 @@ fn game(id: &str) -> GameId {
 
 fn sheet_of(build: u32, profile: &TrainerProfile) -> Sheet {
     let target = Target { image: None, minimum_age: Duration::ZERO, pick: Pick::Biggest, arguments: None };
-    let plan = Plan { target, launch: Launch::User, launch_arguments: None, launch_within: None, runner: Arc::new(Idle) };
+    let plan = Plan { target, launch: Launch::User, launch_arguments: None, launch_within: None, rival: None, runner: Arc::new(Idle) };
     let cheats = vec![Cheat { category: "player".into(), ..cheat("god", Kind::Toggle, Args::default()) }];
     let trainer = Trainer { cheats, pinned: Vec::new(), location: false, teleport: false, notes: None, version: None, plan };
     Sheet::new(trainer, self::trainer(), stamp(build), profile)
@@ -254,7 +254,7 @@ fn holds_is_false_when_a_collection_only_names_missing_cheats() {
 fn pin_and_fold_edits_sync_shared_trainer_sheets_without_erasing_other_pins() {
     let two_cheat_sheet = |build| {
         let target = Target { image: None, minimum_age: Duration::ZERO, pick: Pick::Biggest, arguments: None };
-        let plan = Plan { target, launch: Launch::User, launch_arguments: None, launch_within: None, runner: Arc::new(Idle) };
+        let plan = Plan { target, launch: Launch::User, launch_arguments: None, launch_within: None, rival: None, runner: Arc::new(Idle) };
         let cheats = vec![
             Cheat { category: "player".into(), ..cheat("a", Kind::Toggle, Args::default()) },
             Cheat { category: "world".into(), ..cheat("b", Kind::Toggle, Args::default()) },

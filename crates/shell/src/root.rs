@@ -16,6 +16,7 @@ use crate::{
     page::Page,
     placement::Keeper,
     remote::Serve,
+    run::Elevation,
 };
 
 const MAP_INSET: f32 = 40.;
@@ -42,7 +43,7 @@ impl Root {
         plugins: Arc<client::plugins::Plugins>,
         data_dir: PathBuf,
         serve: Option<Serve>,
-        elevated: bool,
+        elevation: Elevation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -51,7 +52,7 @@ impl Root {
         // Before the page: it opens the disclaimer as it is made.
         let dialogs = Dialogs::new(window, cx);
         // The page opens the look (its settings): the kit's hosts and the stage read it.
-        let page = cx.new(|cx| Page::new(registry, plugins, paths, serve, elevated, window, cx));
+        let page = cx.new(|cx| Page::new(registry, plugins, paths, serve, elevation, window, cx));
         let (toasts, tips) = (Toasts::new(window, cx), TipLayer::new(window, cx));
         let stage = cx.new(|cx| Stage::new(window, cx));
         let (map, layer) = (page.read(cx).map().clone(), page.read(cx).layer().clone());

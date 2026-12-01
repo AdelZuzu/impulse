@@ -123,7 +123,7 @@ pub fn search_box(library: &Library, picker: &Entity<GamePicker>, cx: &App) -> i
 /// A shield while Impulse runs as administrator.
 fn elevated_mark(cx: &App) -> impl IntoElement {
     let tk = tokens(cx);
-    let label = t(cx, key::PAGE_ELEVATED);
+    let label = t(cx, key::PAGE_ADMIN);
     let h = tk.character.controls[Size::Md as usize].height;
     h_flex().id("elevated").occlude().h(px(h)).px(tk.u(2.25)).child(icon(Icon::Shield.path(), 16., tk.color.warning.ink)).tip(tip(label))
 }

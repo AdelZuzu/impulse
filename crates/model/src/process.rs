@@ -5,6 +5,8 @@ use std::{
     time::Duration,
 };
 
+use crate::Text;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
     pub pid: u32,
@@ -46,6 +48,14 @@ pub struct Rule {
     pub alternates: Vec<PathBuf>,
 }
 
+/// An app that must not run beside a trainer, such as its source's own: a run waits until it is closed.
+#[derive(Clone, Debug)]
+pub struct Rival {
+    pub name: Text,
+    /// Its executables' full paths, `*` inside one name (as `Target::image`).
+    pub images: Vec<String>,
+}
+
 /// Normalizes a folder path (`/` as `\`, trailing `\` trimmed, lowercased) for directory comparisons.
 pub fn normalize_folder(path: &Path) -> String {
     // Steam's own registry path has forward slashes.
@@ -63,6 +73,13 @@ impl Rule {
             Some(image) => ends_with_image(&path, &image.to_lowercase()),
             None => inside(&self.location) || self.alternates.iter().any(inside),
         }
+    }
+}
+
+impl Rival {
+    pub fn matches(&self, path: &Path) -> bool {
+        let path = path.to_string_lossy().to_lowercase();
+        self.images.iter().any(|image| ends_with_image(&path, &image.to_lowercase()))
     }
 }
 
@@ -122,6 +139,14 @@ mod tests {
         assert!(!ends_with_image(path, r"*.exe\enshrouded.exe"));
         assert!(!ends_with_image(r"c:\a.exe", r"b\a.exe"), "more names than the path has");
         assert!(!ends_with_image(path, "enshrouded.ex"));
+    }
+
+    #[test]
+    fn a_rival_is_its_executables_by_full_path() {
+        let rival = Rival { name: Text::Plain("App".into()), images: vec![r"C:\Users\u\AppData\Local\App\app-*\App.exe".into()] };
+        assert!(rival.matches(Path::new(r"c:\users\U\appdata\local\app\app-1.2.3\app.exe")));
+        assert!(!rival.matches(Path::new(r"D:\Tools\app-1.2.3\App.exe")), "the same name elsewhere is another app");
+        assert!(!Rival { images: Vec::new(), ..rival }.matches(Path::new(r"c:\a.exe")));
     }
 
     #[test]

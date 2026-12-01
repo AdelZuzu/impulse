@@ -18,9 +18,9 @@ The game's process: find it, check what may enter it, load a DLL into it, start 
 - `signed(path, publishers)`: the signature check alone (blocking), for a copy the caller made and holds. `Program::open(path, publishers)`, `Program::path`: an `.exe` that runs on its own and never enters a game, locked and resolved like an `Image` (a start appends `.exe` to a bare name too); start it by `path`. Its signature must be embedded: system executables are catalog-signed.
 - `idle(&Process, within)`: `WaitForInputIdle` (blocking); `false` past `within` or on any `WAIT_FAILED` (no GUI), as Wand. `suspend`, `resume(&Process)`: `NtSuspendProcess` / `NtResumeProcess` (ntdll, raw-dylib), each a count: one resume per suspend. A denied open is `Protected`; they never elevate.
 - `load(&Process, &Image, export, arg)`: runs `LoadLibraryW` in the target, then starts `export` with a copy of `arg`.
-- `map(&Process, &Image)`: the same checks and `LoadLibraryW` run, no export started: for a DLL whose `DllMain` does the work (an overlay). Elevates as `load` does (Wand's service does too).
-- `elevated()`: this process runs as administrator (`app` marks it in the title bar).
-- `serve_elevated(publishers)`: first thing in the host's `main`. `Some(exit code)` when the command line asks for an elevated load; else makes this executable the one a denied `load` starts elevated.
+- `map(&Process, &Image)`: the same checks and `LoadLibraryW` run, no export started: for a DLL whose `DllMain` does the work (an overlay).
+- `elevated()`: this process runs as administrator (`app` marks it in the title bar). `needs_elevation(&Process)` (blocking): this process does not and the target's token does, read through a verified handle; an unreadable token does not count.
+- `all(&Rival)` (blocking): the identities of every process we can look at whose image path the rival matches. `end(&[Process])` (blocking): each opened for termination through a verified handle, then ended; one gone already is fine, the first real error is returned after the rest were tried.
 - `Image::unchecked`: tests only.
 
 ## Rules
@@ -31,15 +31,14 @@ The game's process: find it, check what may enter it, load a DLL into it, start 
 - No handle (`Handle`, `HANDLE`) crosses the interface: only data (`Process`, `Image`, bytes, strings), so it can later run as a helper in a Proton prefix.
 - `Image::unchecked` exists only under `cfg(test)` or the `test-support` feature, which only dev-dependencies enable.
 - Protected processes that cannot be opened are skipped by the search, not errors.
-- A process that denies `load` or `map` (a game run as administrator) is loaded by the host executable started elevated through UAC (`runas`, the request in hex on its command line; an empty export is a map), only when a host is set and this process is not elevated. The copy checks the image against the host's publishers, never the request's choice, and the process, like any load.
-- Marks: a declined prompt is `Elevation`, denied even elevated `Protected`, as is a denial once the handle is open (allocation, write, remote thread: the game's protection stripped its rights, elevation does not lift that), an image of the other architecture `Architecture` (`needs_x64`: the image is x64). A failure after the copy may have started its loader keeps the parent's image lock: the copy's ends with it.
-- `of`, `Image::open` and `load` block: callers use `blocking::unblock`.
+- This process never loads through another one: a game run as administrator is refused to a plain process, and the caller restarts the app as administrator.
+- Marks: a denied open of the target for `load` or `map` while this process is not elevated and the target's token is elevated or unreadable is `Elevation` (outermost mark wins); one whose token is plain stays `Protected`, as is a denial once the handle is open (allocation, write, remote thread: the game's protection stripped its rights, elevation does not lift that), or any denial while elevated. An image of the other architecture is `Architecture` (`needs_x64`: the image is x64).
+- `of`, `all`, `end`, `needs_elevation`, `Image::open` and `load` block: callers use `blocking::unblock`.
 
 ## Traps
 - The module is found by its full path through `EnumProcessModulesEx`. A Toolhelp snapshot fails when any module path exceeds MAX_PATH. The remote thread's exit code is only half the module handle.
 - `LoadLibraryW`'s address is ours in an x64 target: kernel32 maps at one address in every x64 process of a boot. A WOW64 target's is its 32-bit kernel32's base plus the RVA in the SysWOW64 file; that module is recorded under System32 (redirected), so it is found by file name.
 - Image paths compare case-insensitively; creation time is in 100 ns ticks.
-- `ShellExecuteExW` with `runas` returns once the prompt is answered; `ERROR_CANCELLED` is a declined one.
 - Capture `last_os_error` and restore a stripped stub before dropping the protection guard (`VirtualProtect` and `FlushInstructionCache` overwrite `GetLastError`); map negative `NTSTATUS` with `RtlNtStatusToDosError` so `STATUS_ACCESS_DENIED` marks `Protected`.
 
 ## New code

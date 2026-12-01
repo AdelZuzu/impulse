@@ -2,14 +2,22 @@
 
 use std::{
     env,
-    ffi::OsString,
-    fs,
+    ffi::{OsStr, OsString},
+    fs, io, mem,
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{self, Command},
 };
 
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
+use windows_sys::Win32::{
+    Foundation::ERROR_CANCELLED,
+    UI::{
+        Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
+        WindowsAndMessaging::SW_SHOWNORMAL,
+    },
+};
 
 use crate::feed::{Release, secure};
 
@@ -72,6 +80,44 @@ pub fn restart(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Starts `exe` with `args` as administrator through UAC's prompt, as `restart` does: `false` when the user declined it.
+pub fn restart_elevated(exe: &Path, args: &[&str]) -> Result<bool> {
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (verb, file, parameters) = (wide(OsStr::new("runas")), wide(exe.as_os_str()), wide(OsStr::new(&parameters(process::id(), args))));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        lpParameters: parameters.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the strings are NUL-terminated and outlive the call; `info` carries its own size.
+    if unsafe { ShellExecuteExW(&mut info) } != 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
+        return Ok(false);
+    }
+    Err(error).context("start the executable as administrator")
+}
+
+/// The command line `restart_elevated` passes: the restart flag and `pid`, then `args`, one holding a space quoted.
+fn parameters(pid: u32, args: &[&str]) -> String {
+    let mut line = format!("{RESTARTED} {pid}");
+    for arg in args {
+        line.push(' ');
+        if arg.contains(' ') {
+            line.push_str(&format!("\"{arg}\""));
+        } else {
+            line.push_str(arg);
+        }
+    }
+    line
+}
+
 /// The pid of the Impulse this one replaces, when it was started by `restart`.
 pub fn restarted() -> Option<u32> {
     after_flag(env::args().skip(1))
@@ -123,6 +169,14 @@ mod tests {
         assert!(swap(&exe).is_err());
         assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_elevated_restart_names_its_pid_first_and_quotes_what_holds_a_space() {
+        assert_eq!(parameters(42, &[]), "--restarted 42");
+        assert_eq!(parameters(42, &["--tab", r"C:\My Games\g.exe"]), r#"--restarted 42 --tab "C:\My Games\g.exe""#);
+        let line = parameters(7, &["a b"]);
+        assert_eq!(after_flag(line.split(' ').map(str::to_owned)), Some(7));
     }
 
     #[test]

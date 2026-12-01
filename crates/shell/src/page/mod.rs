@@ -38,7 +38,7 @@ use crate::{
     plugins::{Plugins, PluginsView},
     remote::{Remote, RemoteView, Serve},
     resources::{Resources, ResourcesEvent, ResourcesView},
-    run::{Ask, Runs, session_panel},
+    run::{Ask, Elevation, Runs, session_panel},
     settings::{Folders, Looked, Panels, Settings, SettingsView, Tabs},
     sounds::{Cues, SoundsView},
     sources::Sources,
@@ -97,7 +97,7 @@ impl Page {
         plugins: Arc<client::plugins::Plugins>,
         paths: Paths,
         serve: Option<Serve>,
-        elevated: bool,
+        elevation: Elevation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -113,7 +113,7 @@ impl Page {
         let signed_out = cx.new(|cx| SignedOut::new(account.clone(), disclaimer.clone(), registry.clone(), window, cx));
         let trainers = cx.new(|cx| Trainers::new(registry.clone(), &paths, library.clone(), &account, cx));
         cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
-        let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), cx));
+        let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), elevation.resume, elevation.restart, cx));
         cx.observe(&runs, |_, _, cx| cx.notify()).detach();
         crash::watch(&runs, cx);
         let log = cx.new(|cx| LogView::new(window, cx));
@@ -243,7 +243,7 @@ impl Page {
             settings,
             settings_view,
             remote_view,
-            elevated,
+            elevated: elevation.elevated,
             _tray: tray,
             layer,
             hud,

@@ -27,6 +27,7 @@ pub struct Closed;
 enum Question {
     Unconfirmed(GameId),
     StartOutside(GameId),
+    Elevate(GameId),
 }
 
 pub struct Ask {
@@ -43,14 +44,17 @@ impl Ask {
     pub fn new(runs: Entity<Runs>, settings: Entity<Settings>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe_in(&runs, window, |ask, runs, event: &RunEvent, window, cx| match event {
             // A newer run makes it moot.
-            RunEvent::Starting if matches!(ask.asking, Some(Question::StartOutside(_))) => ask.answer(false, window, cx),
+            RunEvent::Starting if matches!(ask.asking, Some(Question::StartOutside(_) | Question::Elevate(_))) => {
+                ask.answer(false, window, cx)
+            }
             // An open question keeps its place: the failure shows under the hero all the same.
             RunEvent::Failed if !ask.is_open(cx) => {
                 let runs = runs.read(cx);
-                let outside =
-                    |game: &&GameId| matches!(runs.state(game), State::Failed(error) if error.kind == FailureKind::ExternalLaunch);
-                if let Some(game) = runs.game().filter(outside).cloned() {
+                let failed = |kind| move |game: &&GameId| matches!(runs.state(game), State::Failed(error) if error.kind == kind);
+                if let Some(game) = runs.game().filter(failed(FailureKind::ExternalLaunch)).cloned() {
                     ask.open(Question::StartOutside(game), key::RUN_OUTSIDE_TITLE, window, cx);
+                } else if let Some(game) = runs.game().filter(failed(FailureKind::Elevation)).cloned() {
+                    ask.open(Question::Elevate(game), key::RUN_ELEVATE_TITLE, window, cx);
                 }
             }
             _ => {}
@@ -88,6 +92,7 @@ impl Ask {
         match self.asking.clone().filter(|_| yes) {
             Some(Question::Unconfirmed(game)) => self.runs.update(cx, |runs, cx| runs.start(game, cx)),
             Some(Question::StartOutside(game)) => self.runs.update(cx, |runs, cx| runs.start_game(game, cx)),
+            Some(Question::Elevate(game)) => self.runs.update(cx, |runs, cx| runs.restart_elevated(game, cx)),
             None => {}
         }
     }
@@ -101,8 +106,14 @@ impl Render for Ask {
             button(id, t(cx, caption), Variant::Solid, Role::Accent, Size::Md, cx)
                 .on_press(cx.listener(|view, _, window, cx| view.answer(true, window, cx)))
         };
-        if let Some(Question::StartOutside(_)) = self.asking {
-            return message(t(cx, key::RUN_OUTSIDE_BODY), [cancel, yes("ask-start", key::RUN_OUTSIDE_START)], cx);
+        match self.asking {
+            Some(Question::StartOutside(_)) => {
+                return message(t(cx, key::RUN_OUTSIDE_BODY), [cancel, yes("ask-start", key::RUN_OUTSIDE_START)], cx);
+            }
+            Some(Question::Elevate(_)) => {
+                return message(t(cx, key::RUN_ELEVATE_BODY), [cancel, yes("ask-elevate", key::RUN_ELEVATE_RESTART)], cx);
+            }
+            _ => {}
         }
         let always = button("unconfirmed-skip", t(cx, key::RUN_UNCONFIRMED_SKIP), Variant::Outline, Role::Neutral, Size::Md, cx).on_press(
             cx.listener(|view, _, window, cx| {
