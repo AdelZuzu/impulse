@@ -21,9 +21,9 @@ use windows_sys::Win32::{
     Foundation::{ERROR_INVALID_WINDOW_HANDLE, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
     System::{DataExchange::COPYDATASTRUCT, Threading::GetCurrentProcessId},
     UI::WindowsAndMessaging::{
-        CallWindowProcA, CreateWindowExA, DispatchMessageA, FindWindowExA, GWLP_WNDPROC, GetMessageA, GetWindowThreadProcessId, KillTimer,
-        MSG, PostMessageA, SMTO_ABORTIFHUNG, SendMessageTimeoutA, SetTimer, SetWindowLongPtrA, SetWindowTextA, TranslateMessage, WM_APP,
-        WM_COPYDATA, WM_TIMER, WNDPROC, WS_POPUP,
+        CallWindowProcA, ChangeWindowMessageFilterEx, CreateWindowExA, DispatchMessageA, FindWindowExA, GWLP_WNDPROC, GetMessageA,
+        GetWindowThreadProcessId, KillTimer, MSG, MSGFLT_ALLOW, PostMessageA, SMTO_ABORTIFHUNG, SendMessageTimeoutA, SetTimer,
+        SetWindowLongPtrA, SetWindowTextA, TranslateMessage, WM_APP, WM_COPYDATA, WM_TIMER, WNDPROC, WS_POPUP,
     },
 };
 
@@ -114,6 +114,10 @@ fn run(ready: &SyncSender<Result<()>>) {
         );
         if !window.is_null() {
             ORIGINAL.store(SetWindowLongPtrA(window, GWLP_WNDPROC, proc as *const () as isize), Ordering::Relaxed);
+            // An Impulse run as administrator still hears the DLL in a plain game.
+            for message in [CONNECT, CLOSE, WM_COPYDATA] {
+                ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, ptr::null_mut());
+            }
         }
         window
     };

@@ -6,7 +6,7 @@ use model::{Launch, Pick, Plan, Runner, Target};
 use serde_json::Value;
 
 use super::Trainer;
-use crate::proxy::Proxy;
+use crate::{install, proxy::Proxy};
 
 // A process younger than this is still starting up.
 const MINIMUM_AGE: Duration = Duration::from_secs(8);
@@ -104,6 +104,7 @@ impl Trainer {
             },
             launch_arguments: launch["cliArgs"].as_str().filter(|args| !args.is_empty()).map(str::to_owned),
             launch_within: target["timeout"].as_u64().filter(|&ms| ms <= MAX_LAUNCH_WITHIN_MS).map(Duration::from_millis),
+            rival: Some(install::rival()),
             runner,
         }
     }

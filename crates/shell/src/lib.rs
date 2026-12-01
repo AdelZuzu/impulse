@@ -35,6 +35,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 pub use placement::restore as window_placement;
 pub use remote::Serve;
 pub use root::Root;
+pub use run::Elevation;
 pub use ui::assets::Assets;
 
 pub fn init(data_dir: &Path, registry: Arc<Registry>, fonts: Vec<(String, Vec<u8>)>, cx: &mut App) {

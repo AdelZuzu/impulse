@@ -24,7 +24,7 @@ pub enum FailureKind {
     ExternalLaunch,
     GameExited,
     Refused,
-    /// The game runs as administrator and the user did not let the app be one too.
+    /// The game runs as administrator and the app does not: it must restart as one.
     Elevation,
     /// The game's process cannot be opened, even as administrator: its protection keeps trainers out.
     Protected,

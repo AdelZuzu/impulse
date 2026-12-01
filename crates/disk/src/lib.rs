@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU32, Ordering},
+    thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result};
@@ -16,6 +18,32 @@ pub use stored::{Stored, VERSION, read, write_json, write_versioned};
 
 /// How `replace`'s temporary files start: a folder sweep leaves them alone.
 pub const TEMP: &str = ".t-";
+
+/// Backoff delays (ms) when a rename hits a transient Windows sharing or access lock (antivirus, indexer).
+const RETRY_MS: [u64; 5] = [25, 50, 100, 200, 400];
+
+/// Renames `from` to `to`, retrying briefly when Windows reports a transient sharing or access lock.
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut delays = RETRY_MS.into_iter();
+    loop {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if transient(&error, to) => match delays.next() {
+                Some(ms) => thread::sleep(Duration::from_millis(ms)),
+                None => return Err(error),
+            },
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Whether `error` may clear once another reader (such as Windows Defender) releases its handle.
+fn transient(error: &io::Error, target: &Path) -> bool {
+    if target.is_dir() {
+        return false;
+    }
+    matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
 
 /// Writes through a temporary file, so a crash never leaves a half-written one.
 pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
@@ -45,6 +73,7 @@ impl Staged {
     /// Puts it at `path`, over a file there; on a failure it is removed.
     pub fn publish(mut self, path: &Path) -> Result<()> {
         drop(self.file.take());
+        // No retry: the UI's stores are saved on its thread.
         let moved = fs::rename(&self.path, path);
         if moved.is_err() {
             let _ = fs::remove_file(&self.path);
@@ -109,6 +138,29 @@ mod tests {
         stage(&dir).unwrap().write_all(b"dropped").unwrap();
         let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
         assert_eq!((names, fs::read(dir.join("kept")).unwrap()), (vec!["kept".into()], b"kept".to_vec()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rename_retries_past_a_transient_sharing_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = std::env::temp_dir().join(format!("impulse-disk-retry-{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        fs::write(&from, b"new").unwrap();
+        fs::write(&to, b"old").unwrap();
+
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&from).unwrap();
+        let holder = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(45));
+            drop(lock);
+        });
+        rename(&from, &to).unwrap();
+        holder.join().unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"new");
         fs::remove_dir_all(dir).unwrap();
     }
 }

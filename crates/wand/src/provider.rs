@@ -110,7 +110,7 @@ impl model::Source for Wand {
     }
 
     fn name(&self) -> model::Text {
-        model::Text::Plain("Wand".to_owned())
+        model::Text::Plain(crate::install::NAME.to_owned())
     }
 }
 

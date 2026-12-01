@@ -4,23 +4,17 @@ use std::{
     ffi::{CStr, c_void},
     fs::{self, File},
     io::{self, Read},
-    mem,
-    os::windows::ffi::OsStrExt,
     path::Path,
     ptr, slice,
+    time::UNIX_EPOCH,
 };
 
-use windows_sys::Win32::{
-    Security::Cryptography::{
-        CMSG_CONTENT_PARAM, CMSG_SIGNER_UNAUTH_ATTR_PARAM, CRYPT_ATTRIBUTES, CryptMsgClose, CryptMsgGetParam, CryptMsgOpenToDecode,
-        CryptMsgUpdate, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
-    },
-    Storage::FileSystem::{GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA},
+use windows_sys::Win32::Security::Cryptography::{
+    CMSG_CONTENT_PARAM, CMSG_SIGNER_UNAUTH_ATTR_PARAM, CRYPT_ATTRIBUTES, CryptMsgClose, CryptMsgGetParam, CryptMsgOpenToDecode,
+    CryptMsgUpdate, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
 };
 
 const RFC3161_COUNTERSIGNATURE: &[u8] = b"1.3.6.1.4.1.311.3.3.1";
-// FILETIME counts 100 ns ticks from 1601.
-const SECS_1601_TO_1970: u64 = 11_644_473_600;
 
 /// `file` is relative to `location`. `packaged`: an Xbox install, whose files may refuse to be read (blocking).
 pub fn build(location: &Path, file: &str, packaged: bool) -> Option<u32> {
@@ -43,7 +37,7 @@ pub fn build(location: &Path, file: &str, packaged: bool) -> Option<u32> {
         return read;
     }
     // A package's unreadable file gives its last write time; a missing `.p7x` gives the manifest's.
-    if kind == "p7x" && missing_p7x { modified(&location.join("AppxManifest.xml")) } else { modified(&path) }
+    if kind == "p7x" && missing_p7x { modified(&location.join(crate::xbox::MANIFEST)) } else { modified(&path) }
 }
 
 fn head(path: &Path) -> Option<[u8; 14]> {
@@ -112,17 +106,11 @@ fn unix((year, month, day): (i64, i64, i64), (hour, minute, second): (i64, i64, 
     u32::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()
 }
 
-/// The last write time, read without opening the file: a package folder may refuse that.
+/// The last write time. A file a package's driver refuses even to open gives its folder's entry's (std's fallback on a
+/// denied open, as .NET's that Wand reads with).
 fn modified(path: &Path) -> Option<u32> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: plain data, zeroed.
-    let mut data: WIN32_FILE_ATTRIBUTE_DATA = unsafe { mem::zeroed() };
-    // SAFETY: the name is NUL-terminated and `data` is the structure this level writes.
-    if unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) } == 0 {
-        return None;
-    }
-    let ticks = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
-    u32::try_from((ticks / 10_000_000).checked_sub(SECS_1601_TO_1970)?).ok()
+    let time = fs::metadata(path).ok()?.modified().ok()?;
+    u32::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()
 }
 
 /// A decoded PKCS #7 message, closed on drop.

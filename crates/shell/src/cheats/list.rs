@@ -100,7 +100,7 @@ impl CheatList {
 
     fn cheat_list(&self, game: &Game, sheet: &Sheet, printed: &Printed, running: bool, cx: &Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
-        let query = self.filter.read(cx).value().to_lowercase();
+        let query = self.filter.read(cx).value().trim().to_lowercase();
         let sections = sheet.sections().into_iter().map(|(id, cheats)| {
             let title = match id == PINNED {
                 true => t(cx, key::CHEATS_PINNED),
@@ -125,8 +125,10 @@ impl CheatList {
                 continue;
             }
             shown += cheats.len();
-            let folded = sheet.folded.contains(id);
-            items.push(self.section(at, (id, title), cheats.len(), folded, cx).into());
+            // While filtering, a section with matches stays open and has no fold to press (as the remote panel).
+            let fold = query.is_empty().then(|| sheet.folded.contains(id));
+            let folded = fold == Some(true);
+            items.push(self.section(at, (id, title), cheats.len(), fold, cx).into());
             if !folded {
                 items.extend(cheats.into_iter().map(|(number, index)| self.cheat_row(number, index, sheet, printed, running, cx).into()));
             }
@@ -160,9 +162,8 @@ impl CheatList {
     }
 
     /// `section`: its id and title.
-    fn section(&self, at: usize, (id, title): (&str, SharedString), count: usize, folded: bool, cx: &Context<Self>) -> Div {
+    fn section(&self, at: usize, (id, title): (&str, SharedString), count: usize, fold: Option<bool>, cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
-        let chevron = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
         let id = id.to_owned();
         h_flex()
             .h(px(36.))
@@ -173,10 +174,13 @@ impl CheatList {
             .child(text(Text::Heading, title.clone(), cx))
             .child(text(Text::Meta, format!("{count:02}"), cx).text_color(tk.color.text_4))
             .child(div().flex_1())
-            .child(
-                icon_button(("fold", at), title, icon(chevron.path(), 13., tk.color.text_3), 26., cx)
-                    .on_press(cx.listener(move |list, _, _, cx| list.toggle_fold(&id, cx))),
-            )
+            .when_some(fold, |header, folded| {
+                let chevron = if folded { Icon::ChevronRight } else { Icon::ChevronDown };
+                header.child(
+                    icon_button(("fold", at), title, icon(chevron.path(), 13., tk.color.text_3), 26., cx)
+                        .on_press(cx.listener(move |list, _, _, cx| list.toggle_fold(&id, cx))),
+                )
+            })
     }
 
     fn cheat_row(&self, number: usize, index: usize, sheet: &Sheet, printed: &Printed, running: bool, cx: &Context<Self>) -> Stateful<Div> {

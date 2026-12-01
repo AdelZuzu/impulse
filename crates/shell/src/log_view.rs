@@ -14,7 +14,6 @@ use gpui_kit::{
         h_flex,
         input::{InputEvent, InputState},
         scroll::ScrollableElement,
-        v_flex,
     },
     div,
     prelude::*,
@@ -23,7 +22,8 @@ use gpui_kit::{
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Edge, Press, Size, Variant, WithTip, bar, button, icon, icon_button, list_row, pressable, styled, text, text_field, tip, toggle,
+        Edge, Press, Size, Variant, WithTip, bar, button, chrome, icon, icon_button, list_row, pressable, styled, text, text_field, tip,
+        toggle,
     },
 };
 
@@ -394,11 +394,11 @@ const ROW_HEIGHT: f32 = 26.;
 
 impl Render for LogView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tk = tokens(cx);
         let copy = self.copy_text(cx);
-        v_flex()
+        chrome(cx)
             .size_full()
-            .bg(tk.stage.base)
+            .flex()
+            .flex_col()
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(|view, _: &CopyRows, _, cx| view.copy(cx)))

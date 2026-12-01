@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use crate::{Chord, Runner, Target, Text};
+use crate::{Chord, Rival, Runner, Target, Text};
 
 /// A trainer's cheat list, as the user sees it, and what running exactly this list takes.
 pub struct Trainer {
@@ -37,6 +37,8 @@ pub struct Plan {
     pub launch_arguments: Option<String>,
     /// How long a start of ours waits for the game, when the trainer says.
     pub launch_within: Option<Duration>,
+    /// Closed before the game is looked for.
+    pub rival: Option<Rival>,
     pub runner: Arc<dyn Runner>,
 }
 

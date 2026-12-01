@@ -217,7 +217,7 @@ fn kind(kind: FailureKind) -> Key {
         FailureKind::ExternalLaunch => key::FAILURE_EXTERNAL_LAUNCH,
         FailureKind::GameExited => key::FAILURE_GAME_EXITED,
         FailureKind::Refused => key::FAILURE_REFUSED,
-        FailureKind::Elevation => key::FAILURE_ELEVATION,
+        FailureKind::Elevation => key::FAILURE_ELEVATED,
         FailureKind::Protected => key::FAILURE_PROTECTED,
         FailureKind::Architecture { needs_x64: true } => key::FAILURE_NEEDS_64,
         FailureKind::Architecture { needs_x64: false } => key::FAILURE_NEEDS_32,

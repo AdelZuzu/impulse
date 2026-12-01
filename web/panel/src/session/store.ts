@@ -10,7 +10,15 @@ const NOTE_LIFE = 4000;
 
 let state: State = initial;
 let socket: WebSocket | null = null;
+let retryTimer: number | null = null;
 const listeners = new Set<() => void>();
+
+function clearRetry(): void {
+    if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+    }
+}
 
 function update(next: State): void {
     state = next;
@@ -73,29 +81,41 @@ export async function connect(): Promise<void> {
         old?.close();
         open(RETRY_FIRST);
     });
-    // A phone drops sockets while asleep: try again as it wakes.
+    // A phone drops sockets while asleep: try again as it wakes or comes back online.
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && !socket) open(RETRY_FIRST);
+    });
+    window.addEventListener('online', () => {
+        if (!socket) open(RETRY_FIRST);
     });
 }
 
 function open(retry: number): void {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    clearRetry();
+    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${scheme}//${location.host}/ws`);
     socket = ws;
     let wasOpen = false;
     ws.onopen = () => {
         wasOpen = true;
         opened();
     };
-    ws.onmessage = (event) => receive(JSON.parse(event.data) as View);
+    ws.onmessage = (event) => {
+        try {
+            receive(JSON.parse(event.data) as View);
+        } catch {
+            // Ignore malformed frames rather than breaking the session loop.
+        }
+    };
     ws.onclose = () => {
         if (socket !== ws) return;
         socket = null;
         // The next socket sends every view again: until its run and values come, nothing acts.
         update({ ...state, link: wasOpen ? 'connecting' : 'lost', values: null, run: null });
-        window.setTimeout(
-            () => socket || open(wasOpen ? RETRY_FIRST : Math.min(retry * 2, RETRY_LAST)),
-            retry,
-        );
+        const nextRetry = wasOpen ? RETRY_FIRST : Math.min(retry * 2, RETRY_LAST);
+        retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            if (!socket) open(nextRetry);
+        }, retry);
     };
 }

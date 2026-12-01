@@ -13,6 +13,7 @@ use gpui_kit::{
     prelude::*,
     px, relative,
 };
+use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{Press, Size, Variant, icon, keycap, panel, pressable, text},
@@ -24,20 +25,23 @@ use crate::{
     ui::{
         assets::Icon,
         key,
-        text::{t, why},
+        text::{self as texts, t, tf, why},
     },
 };
 
-fn label(stage: Stage, cx: &App) -> SharedString {
-    t(
-        cx,
-        match stage {
-            Stage::Preparing => key::RUN_PREPARING,
-            Stage::Launching => key::RUN_LAUNCHING,
-            Stage::WaitingForGame => key::RUN_WAITING,
-            Stage::Attaching => key::RUN_ATTACHING,
-        },
-    )
+fn label(stage: Stage, runs: &Runs, cx: &App) -> SharedString {
+    let key = match stage {
+        Stage::Preparing => key::RUN_PREPARING,
+        Stage::WaitingForApp => return tf(cx, key::RUN_RIVAL_WAIT, &[("app", Arg::Str(&rival_name(runs, cx)))]),
+        Stage::Launching => key::RUN_LAUNCHING,
+        Stage::WaitingForGame => key::RUN_WAITING,
+        Stage::Attaching => key::RUN_ATTACHING,
+    };
+    t(cx, key)
+}
+
+fn rival_name(runs: &Runs, cx: &App) -> SharedString {
+    runs.rival().map(|rival| texts::text(cx, &rival.name)).unwrap_or_default()
 }
 
 /// LAUNCH + ATTACH (through `Ask`), the run's stage, or STOP; `covered`: it lies over art, so STOP
@@ -57,10 +61,19 @@ pub fn run_button(runs: &Entity<Runs>, ask: &Entity<Ask>, game: &Game, covered: 
     let stop_text = t(cx, key::RUN_STOP);
     let launch_text = t(cx, key::RUN_LAUNCH);
     let enter_text = t(cx, key::RUN_ENTER);
+    let close = (starting == Some(Stage::WaitingForApp)).then(|| tf(cx, key::RUN_RIVAL_CLOSE, &[("app", Arg::Str(&rival_name(run, cx)))]));
     let (stop, start, id, support) = (runs.clone(), ask.clone(), game.id.clone(), game.support);
+    let rival = runs.clone();
     h_flex()
         .gap(tk.u(2.))
-        .when_some(starting, |bar, stage| bar.child(text(Text::Label, label(stage, cx), cx).text_color(tk.color.accent.ink)))
+        .when_some(starting, |bar, stage| bar.child(text(Text::Label, label(stage, run, cx), cx).text_color(tk.color.accent.ink)))
+        .when_some(close, |bar, caption| {
+            bar.child(
+                pressable("close-rival", caption.clone(), Variant::Outline, Role::Accent, Size::Lg, cx)
+                    .on_press(move |_, _, cx| rival.update(cx, |runs, cx| runs.close_rival(cx)))
+                    .child(caption),
+            )
+        })
         .when(stopping, |bar| bar.child(text(Text::Label, stopping_text, cx).text_color(tk.color.accent.ink)))
         .when(stoppable, |bar| {
             bar.child(
@@ -143,7 +156,7 @@ pub fn run_note(runs: &Runs, game: &GameId, cx: &App) -> Div {
     let tk = tokens(cx);
     match runs.state(game) {
         State::Failed(error) => text(Text::Meta, why(cx, error), cx).text_color(tk.color.warning.ink),
-        State::Starting(stage) => text(Text::Meta, label(stage, cx), cx).text_color(tk.color.accent.ink),
+        State::Starting(stage) => text(Text::Meta, label(stage, runs, cx), cx).text_color(tk.color.accent.ink),
         State::Stopping => text(Text::Meta, t(cx, key::RUN_STOPPING), cx).text_color(tk.color.accent.ink),
         State::Idle | State::Live => text(Text::Meta, t(cx, key::RUN_IDLE), cx).text_color(tk.color.text_3),
     }

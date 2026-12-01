@@ -7,15 +7,16 @@ use client::{Registry, storage::Paths};
 use gpui_kit::{App, Context, Entity, FocusHandle, IntoElement, Render, StyleRefinement, Window, deferred, div, prelude::*, px};
 use tweak_ui::{
     Stage, Text, tokens,
-    widgets::{Dialogs, TipLayer, Toasts, dim, navigable, root_context, styled},
+    widgets::{Dialogs, TipLayer, Toasts, dim, navigable, pop, root_context, styled},
 };
 
 use crate::{
     map::{MapEvent, MapView},
     overlay::Layer,
     page::Page,
-    placement::Keeper,
+    placement::{self, Keeper},
     remote::Serve,
+    run::Elevation,
 };
 
 const MAP_INSET: f32 = 40.;
@@ -42,7 +43,7 @@ impl Root {
         plugins: Arc<client::plugins::Plugins>,
         data_dir: PathBuf,
         serve: Option<Serve>,
-        elevated: bool,
+        elevation: Elevation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -51,9 +52,10 @@ impl Root {
         // Before the page: it opens the disclaimer as it is made.
         let dialogs = Dialogs::new(window, cx);
         // The page opens the look (its settings): the kit's hosts and the stage read it.
-        let page = cx.new(|cx| Page::new(registry, plugins, paths, serve, elevated, window, cx));
+        let page = cx.new(|cx| Page::new(registry, plugins, paths, serve, elevation, window, cx));
         let (toasts, tips) = (Toasts::new(window, cx), TipLayer::new(window, cx));
         let stage = cx.new(|cx| Stage::new(window, cx));
+        placement::show(&stage, window, cx);
         let (map, layer) = (page.read(cx).map().clone(), page.read(cx).layer().clone());
         cx.observe(&map, |_, _, cx| cx.notify()).detach();
         cx.observe(&layer, |_, _, cx| cx.notify()).detach();
@@ -79,7 +81,8 @@ impl Root {
             .bg(dim(cx))
             .p(px(MAP_INSET))
             .on_click(move |_, _, cx| map.update(cx, |_, cx| cx.emit(MapEvent::Close)))
-            .child(div().id("map-modal").size_full().border_1().border_color(tokens(cx).color.stroke_2).occlude().child(self.map.clone()))
+            // Square: a mask cuts the map's tiles only to a rectangle.
+            .child(pop(cx).rounded_none().id("map-modal").size_full().overflow_hidden().occlude().child(self.map.clone()))
     }
 }
 

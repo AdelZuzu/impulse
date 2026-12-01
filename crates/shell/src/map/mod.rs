@@ -261,9 +261,9 @@ impl Render for MapView {
             .h_full()
             .child(self.stage.clone().cached(StyleRefinement::default().size_full()))
             .child(self.card.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()));
+        // No fill: the modal's or the dock's pop is the surface.
         v_flex()
             .size_full()
-            .bg(tokens(cx).stage.base)
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::back))

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use blocking::unblock;
-use model::{Failure, FailureKind, Installation, Launch, Live, Plan, Process, Rule};
+use model::{Failure, FailureKind, Installation, Launch, Live, Plan, Process, Rival, Rule};
 
 use crate::profile::{GameProfile, TrainerProfile, Values};
 
@@ -17,6 +17,8 @@ const STARTED_BY_USER_WITHIN: Duration = Duration::from_secs(180);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stage {
     Preparing,
+    /// Another app the trainer must not run beside is open; the run waits for it to close.
+    WaitingForApp,
     Launching,
     WaitingForGame,
     Attaching,
@@ -27,6 +29,18 @@ pub enum Stage {
 pub async fn start(install: Installation, plan: Plan, mut stage: impl FnMut(Stage)) -> Result<(Process, Live)> {
     stage(Stage::Preparing);
     let prepared = plan.runner.prepare().await?;
+
+    if let Some(rival) = &plan.rival {
+        loop {
+            let rival = rival.clone();
+            let open = unblock(move || agent::all(&rival)).await?;
+            if open.is_empty() {
+                break;
+            }
+            stage(Stage::WaitingForApp);
+            unblock(move || agent::exit(&open)).await?.await;
+        }
+    }
 
     let required = plan.launch == Launch::Required;
     let rule = Rule { target: plan.target, location: install.location, alternates: install.alternates };
@@ -62,6 +76,11 @@ pub async fn start(install: Installation, plan: Plan, mut stage: impl FnMut(Stag
         }
     };
 
+    // Hotkeys and the overlay cannot reach an elevated game from a plain process.
+    let found = process.clone();
+    if unblock(move || agent::needs_elevation(&found)).await {
+        return Err(Failure::new(FailureKind::Elevation));
+    }
     stage(Stage::Attaching);
     Ok((process.clone(), prepared.attach(process, install.build).await?))
 }
@@ -71,6 +90,11 @@ pub fn start_game(install: &Installation) -> Result<()> {
     let started = launchers::start(&install.origin, &install.location, install.app.as_deref(), None)?;
     let none = || Failure { detail: "no launcher here starts the game".into(), ..Failure::new(FailureKind::LaunchFailed) };
     started.then_some(()).ok_or_else(none)
+}
+
+/// Ends the processes of `rival` (blocking), as the user asked while a run waits for them to close.
+pub fn close(rival: &Rival) -> Result<()> {
+    Ok(agent::end(&agent::all(rival)?)?)
 }
 
 /// Counts a run that went live; the mods it starts with, when the game keeps them.
@@ -99,7 +123,7 @@ mod tests {
     };
 
     use futures::{FutureExt, executor::block_on, future::BoxFuture};
-    use model::{Attach, Origin, Pick, Ref, Runner, Target};
+    use model::{Attach, Origin, Pick, Ref, Runner, Target, Text};
 
     use super::*;
 
@@ -140,7 +164,7 @@ mod tests {
         let (game, location) = (Ref::parse("test:me").unwrap(), PathBuf::from(me.parent().unwrap()));
         let install = Installation { game, origin, location, alternates: Vec::new(), build: None, app: None };
         let runner = Arc::new(Prepare(probe.clone()));
-        (install, Plan { target, launch, launch_arguments: None, launch_within: None, runner })
+        (install, Plan { target, launch, launch_arguments: None, launch_within: None, rival: None, runner })
     }
 
     fn start_of(run: (Installation, Plan)) -> Failure {
@@ -187,6 +211,25 @@ mod tests {
         plan.target.image = Some("not-running-anywhere.exe".into());
         assert_eq!(start_of((install, plan)).kind, FailureKind::ExternalLaunch);
         assert_eq!((probe.readied.load(Ordering::SeqCst), probe.attached.load(Ordering::SeqCst)), (0, 0));
+    }
+
+    #[test]
+    fn a_rival_that_is_not_running_changes_nothing() {
+        let probe = Arc::new(Probe::default());
+        let me = std::env::current_exe().unwrap();
+        let stages = |rival: Option<Rival>| {
+            let (install, mut plan) = of_me(&probe, Origin::Picked(me.clone()), Launch::Start, Duration::ZERO);
+            plan.rival = rival;
+            let mut seen = Vec::new();
+            let failed = block_on(start(install, plan, |stage| seen.push(stage))).err().unwrap();
+            assert_eq!(failed.kind, FailureKind::Refused, "the run went on to attach");
+            seen
+        };
+        let absent = Rival { name: Text::Plain("Nothing".into()), images: vec![r"C:\no-such-impulse-rival\app-*\rival.exe".into()] };
+        let expected = [Stage::Preparing, Stage::WaitingForGame, Stage::Attaching];
+        assert_eq!(stages(None), expected);
+        assert_eq!(stages(Some(absent.clone())), expected);
+        assert!(close(&absent).is_ok(), "nothing to end");
     }
 
     #[test]

@@ -31,7 +31,7 @@ failure-not-running = the game was not started in time: start it yourself, then 
 failure-external-launch = this trainer works only with a game you start yourself: start it, then press Launch + attach
 failure-game-exited = the game closed before the trainer got in
 failure-refused = refused
-failure-elevation = the game runs as administrator: accept the prompt to attach
+failure-elevated = the game runs as administrator: restart Impulse as administrator
 failure-protected = the game's protection keeps trainers out
 failure-needs-64 = the trainer needs the game's 64-bit build: start that one
 failure-needs-32 = the trainer needs the game's 32-bit build: start that one
@@ -56,7 +56,7 @@ page-add-game = Add game
 page-get-on = Get on { $store }
 page-add-manually = Add game manually...
 page-signed-out = Not signed in
-page-elevated = Running as administrator: games run as administrator attach without a prompt
+page-admin = Running as administrator: games run as administrator attach too
 page-overlay = Overlay
 page-star = Star
 page-folder = Open the game's folder
@@ -235,6 +235,12 @@ run-unconfirmed-ask-hint = ask before launching a game newer than its trainer
 run-outside-title = Start the game yourself
 run-outside-body = This trainer attaches only to a game started outside Impulse, and the game is not running. Start it, wait until it loads, then press Launch + attach.
 run-outside-start = Start game
+run-elevate-title = Game runs as administrator
+run-elevate-body = Impulse has to run as administrator too to attach to it, its hotkeys and overlay included.
+run-elevate-restart = Restart as administrator
+run-rival-wait = Waiting for { $app } to close
+run-rival-close = Close { $app }
+run-rival-elevated = { $app } runs as administrator: close it yourself, then launch again
 
 ## Map
 

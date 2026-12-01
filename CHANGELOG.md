@@ -3,6 +3,26 @@
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
 The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version.
 
+## [0.8.1] - 2026-12-01
+
+### Features
+
+- A game run as administrator no longer leaves its hotkeys and overlay dead: LAUNCH offers RESTART AS ADMINISTRATOR, and the restarted Impulse launches the game by itself.
+- While Wand is open, a run waits for it to close and goes on by itself once it has; CLOSE WAND ends it for you.
+- A game that crashes or hangs during a run leaves a crash dump in `%LOCALAPPDATA%\Impulse\dumps\crash` (the newest 3 are kept): attach it to a bug report.
+- Japanese covers every text of 0.8.0. (#54; thanks @rain2542)
+- Traditional Chinese covers every text of 0.8.0. (#55; thanks @toby0622)
+
+### Fixes
+
+- A Game Pass game installed on any drive is found, and a Game Pass game's exe picked with + ADD starts through its package.
+- Dragon Age: Inquisition's installer files no longer list Command & Conquer 3 as installed. (#53)
+- With Impulse run as administrator, the IN-GAME overlay works in a game that is not.
+- A trainer loads when other software hooks the system calls Impulse loads it with.
+- Filtering mods opens the folded sections that hold matches. (#57; thanks @toby0622)
+- An update no longer fails when an antivirus briefly holds the new executable, and a missing download leaves the installed one in place. (#56; thanks @toby0622)
+- Phone panel: it stays signed in when the browser sends more than one cookie, reloads faster, drags sliders more smoothly and reconnects as the phone comes back online. (#58; thanks @toby0622)
+
 ## [0.8.0] - 2026-12-01
 
 ### Features

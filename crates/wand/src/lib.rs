@@ -4,6 +4,7 @@
 mod attach;
 mod binary;
 mod catalog;
+mod dumps;
 mod folder;
 mod inject;
 mod install;

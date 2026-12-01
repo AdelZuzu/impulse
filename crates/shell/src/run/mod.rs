@@ -1,10 +1,15 @@
 //! Running the open game's trainer: LAUNCH + ATTACH, the cheat values going to it, STOP, and what a run keeps.
 
 mod ask;
+mod elevation;
+mod resume;
 mod tracker;
 mod view;
 
-use crate::ui::{key, text::app_text};
+use crate::ui::{
+    key,
+    text::{app_text, text},
+};
 use std::{
     mem,
     sync::Arc,
@@ -19,9 +24,11 @@ use client::{
     run::{self, Stage},
     trainer::Step,
 };
+pub use elevation::Elevation;
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
-use model::{Event, Failure, FailureKind, Installation, Live, Plan, Process, Session};
+use model::{Event, Failure, FailureKind, Installation, Live, Plan, Process, Rival, Session};
+use resume::Resume;
 pub use tracker::{Fix, Lease, Tracked, Tracker};
 pub use view::{run_button, run_note, session_panel};
 
@@ -67,6 +74,8 @@ enum Play {
     Busy {
         game: GameId,
         stage: Stage,
+        /// The app the run may wait for.
+        rival: Option<Rival>,
         // The run's variables come from the shown cheat list.
         hold: Hold,
         _run: Task<()>,
@@ -101,12 +110,22 @@ pub struct Runs {
     play: Play,
     // Counts starts: a late answer to an older one changes nothing.
     starts: u64,
+    resume: Option<Resume>,
+    restart: fn(&GameId) -> anyhow::Result<bool>,
+    /// A restart as administrator waits on UAC's prompt: nothing starts or restarts meanwhile.
+    handing_over: bool,
 }
 
 impl EventEmitter<RunEvent> for Runs {}
 
 impl Runs {
-    pub fn new(library: Entity<Library>, trainers: Entity<Trainers>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        library: Entity<Library>,
+        trainers: Entity<Trainers>,
+        resume: Option<GameId>,
+        restart: fn(&GameId) -> anyhow::Result<bool>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.subscribe(&library, |runs, library, event: &LibraryEvent, cx| {
             if matches!(event, LibraryEvent::Listed) && runs.game().is_some_and(|game| library.read(cx).game(game).is_none()) {
                 runs.stop(cx);
@@ -120,7 +139,10 @@ impl Runs {
         })
         .detach();
         cx.on_release(|runs, cx| runs.close(cx)).detach();
-        Self { library, trainers, play: Play::Idle, starts: 0 }
+        let resume = resume.map(|game| Resume::new(game, &library, &trainers, cx));
+        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume, restart, handing_over: false };
+        runs.resume_open(cx);
+        runs
     }
 
     pub fn live(&self) -> Option<&GameId> {
@@ -156,9 +178,9 @@ impl Runs {
         }
     }
 
-    /// A run is under way, in place or ending: another cannot start.
+    /// A run is under way, in place or ending, or Impulse is handing over to its restart: another cannot start.
     pub fn is_active(&self) -> bool {
-        matches!(self.play, Play::Busy { .. } | Play::Live { .. } | Play::Stopping { .. })
+        self.handing_over || matches!(self.play, Play::Busy { .. } | Play::Live { .. } | Play::Stopping { .. })
     }
 
     pub fn is_stopping(&self) -> bool {
@@ -192,11 +214,14 @@ impl Runs {
         if self.is_active() {
             return;
         }
+        // Any start, the user's own too, ends a restart's pending launch.
+        self.resume = None;
         self.starts += 1;
         let (install, plan) = match self.request(&game, cx) {
             Ok(request) => request,
             Err(e) => return self.fail(game, e, cx),
         };
+        let rival = plan.rival.clone();
         let hold = self.trainers.update(cx, |trainers, cx| trainers.hold(game.clone(), cx));
         let id = game.clone();
         let task = cx.spawn(async move |runs, cx| {
@@ -209,9 +234,37 @@ impl Runs {
             };
             runs.update(cx, |runs, cx| runs.attached(id, outcome, cx)).ok();
         });
-        self.play = Play::Busy { game, stage: Stage::Preparing, hold, _run: task };
+        self.play = Play::Busy { game, stage: Stage::Preparing, rival, hold, _run: task };
         cx.emit(RunEvent::Starting);
         cx.notify();
+    }
+
+    /// The app a starting run is waiting on, as long as it is.
+    pub fn rival(&self) -> Option<&Rival> {
+        match &self.play {
+            Play::Busy { stage: Stage::WaitingForApp, rival, .. } => rival.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// CLOSE: ends the rival's processes; the run goes on by itself once they have exited. A failure ends the run.
+    pub fn close_rival(&mut self, cx: &mut Context<Self>) {
+        let (Some(rival), Some(game)) = (self.rival().cloned(), self.game().cloned()) else { return };
+        let (starts, name) = (self.starts, text(cx, &rival.name).to_string());
+        cx.spawn(async move |runs, cx| {
+            let Err(mut e) = unblock(move || run::close(&rival)).await else { return };
+            // One run as administrator denies a plain Impulse: the user closes it.
+            if e.kind == FailureKind::Protected {
+                e = e.saying(app_text(key::RUN_RIVAL_ELEVATED).arg("app", name));
+            }
+            runs.update(cx, |runs, cx| {
+                if runs.starts == starts && runs.rival().is_some() {
+                    runs.fail(game, e, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The game alone through its launcher, for a trainer that attaches only to a game the user started: LAUNCH then

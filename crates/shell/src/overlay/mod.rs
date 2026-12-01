@@ -16,18 +16,13 @@ mod warning;
 
 use std::{
     iter,
-    pin::pin,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use anyhow::Result;
 use blocking::unblock;
-use futures::{
-    StreamExt,
-    channel::{mpsc, oneshot},
-    future,
-};
+use futures::{StreamExt, channel::mpsc};
 use gpui_kit::{
     App, AsyncWindowContext, Context, Entity, EventEmitter, Styled, Task, WeakEntity, Window, WindowBackgroundAppearance,
     base::Root as Surface, transparent_black,
@@ -44,6 +39,7 @@ use client::storage::Paths;
 
 use crate::{
     input::{self, Action, Input, Owner, Scope},
+    placement::reveal,
     run::{RunEvent, Runs},
     settings::Settings,
 };
@@ -51,8 +47,6 @@ use crate::{
 // GPUI switches fullscreen in a task of its own: how often and how long to look for it.
 const TICK: Duration = Duration::from_millis(8);
 const TRIES: usize = 60;
-// A window that stopped drawing must not stay cloaked.
-const REVEAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -439,22 +433,5 @@ async fn fullscreen(on: bool, cx: &mut AsyncWindowContext) -> Result<()> {
         }
         cx.background_executor().timer(TICK).await;
     }
-    Ok(())
-}
-
-/// Uncloaks once a frame of the new layout is on the screen: a next-frame callback runs before its frame
-/// is drawn, so the second one runs after it.
-async fn reveal(hwnd: isize, cx: &mut AsyncWindowContext) -> Result<()> {
-    let (drawn, done) = oneshot::channel();
-    cx.update(|window, _| {
-        window.refresh();
-        window.on_next_frame(|window, _| {
-            window.on_next_frame(move |_, _| {
-                let _ = drawn.send(());
-            })
-        });
-    })?;
-    future::select(done, pin!(cx.background_executor().timer(REVEAL))).await;
-    topmost::cloak(hwnd, false);
     Ok(())
 }
