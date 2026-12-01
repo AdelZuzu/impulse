@@ -1,15 +1,15 @@
 //! The status bar's mark that an update is on its way or waiting.
 
-use gpui_kit::{App, Entity, IntoElement, Role as Aria, component::h_flex, div, prelude::*, px};
+use gpui_kit::{App, Entity, IntoElement, div, prelude::*, px};
 use i18n::Arg;
 use tweak_ui::{
     Text, tokens,
-    widgets::{Press, control, text},
+    widgets::{Press, text},
 };
 
 use super::{Mode, Status, Updates};
 use crate::ui::{
-    key,
+    key, status_button,
     text::{t, tf},
 };
 
@@ -26,15 +26,11 @@ pub fn chip(updates: &Entity<Updates>, cx: &App) -> Option<impl IntoElement> {
     };
     let tk = tokens(cx);
     let updates = updates.clone();
-    let body = h_flex()
-        .id("update-chip")
-        .h_full()
-        .gap(tk.u(2.))
-        .cursor_pointer()
-        .child(div().size(px(7.)).flex_none().bg(tk.color.accent.base))
-        .child(text(Text::Meta, label.clone(), cx).text_color(tk.color.accent.ink));
     Some(
-        control(body, Aria::Button, label, cx)
-            .on_press(move |_, _, cx| updates.update(cx, |updates, cx| updates.present(Mode::Available, cx))),
+        status_button("update-chip", label.clone(), cx)
+            .gap(tk.u(2.))
+            .on_press(move |_, _, cx| updates.update(cx, |updates, cx| updates.present(Mode::Available, cx)))
+            .child(div().size(px(7.)).flex_none().bg(tk.color.accent.base))
+            .child(text(Text::Meta, label, cx).text_color(tk.color.accent.ink)),
     )
 }

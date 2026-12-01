@@ -10,8 +10,8 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use model::{Approval, Installed};
 use tweak_ui::{
-    Radius, Role, Text, tokens,
-    widgets::{Press, Size, Variant, badge, button, eyebrow, frame, hint, name, switch, text as drawn},
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, button, callout, eyebrow, frame, hint, name, switch, text as drawn},
 };
 
 use super::{Plugins, fields};
@@ -19,6 +19,7 @@ use crate::{
     resources::sized,
     settings::{label, row},
     ui::{
+        assets::Icon,
         key,
         text::{t, tf, why},
     },
@@ -137,17 +138,8 @@ impl Render for PluginsView {
         let mut next = 0;
         let cards: Vec<Div> = list.iter().enumerate().map(|(at, plugin)| self.plugin(at, plugin, &mut next, cx)).collect();
         // The format and the host may still change, so it stays in view for as long as plugins are alpha.
-        let warning = h_flex()
-            .items_start()
-            .gap(tk.u(2.5))
-            .my(tk.u(2.5))
-            .p(tk.u(3.))
-            .border_1()
-            .rounded(tk.radius(Radius::Base))
-            .border_color(tk.color.warning.edge)
-            .bg(tk.color.warning.soft)
-            .child(badge(t(cx, key::ALPHA), Role::Warning, cx))
-            .child(hint(t(cx, key::PLUGINS_ALPHA_HINT), cx).flex_1().min_w_0());
+        let warning =
+            callout(Role::Warning, t(cx, key::ALPHA)).description(t(cx, key::PLUGINS_ALPHA_HINT)).glyph(Icon::Warn.path()).my(tk.u(2.5));
         v_flex()
             .px(tk.u(4.5))
             .py(tk.u(1.5))

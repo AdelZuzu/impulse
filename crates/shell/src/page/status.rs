@@ -3,8 +3,8 @@
 use gpui_kit::{App, Div, Entity, Hsla, IntoElement, SharedString, component::h_flex, div, prelude::*, px};
 use i18n::{Arg, Key};
 use tweak_ui::{
-    Role, Text, tokens,
-    widgets::{Edge, Press, Size, Variant, WithTip, bar, icon, icon_button, pressable, separator, text, tip},
+    Text, tokens,
+    widgets::{Edge, Press, WithTip, bar, icon, icon_button, separator, text, tip},
 };
 
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
     trainer::Trainers,
     ui::{
         assets::Icon,
-        key,
+        key, status_button,
         text::{t, tf},
     },
     update::{Mode, Updates, chip},
@@ -44,9 +44,7 @@ pub fn status_bar(
     let running = runs.live().and_then(|live| library.game(live));
     let log_label = t(cx, key::PAGE_LOG);
     let log_hover = tk.color.text_1;
-    let log_button = pressable("log", log_label.clone(), Variant::Ghost, Role::Neutral, Size::Sm, cx)
-        .h(px(22.))
-        .px(tk.u(1.5))
+    let log_button = status_button("log", log_label.clone(), cx)
         .gap(tk.u(2.5))
         .text_color(if open { log_hover } else { tk.color.text_3 })
         .when(open, |item| item.bg(tk.color.hover))
@@ -90,13 +88,10 @@ pub fn status_bar(
 
 /// The build's version; a click opens the changelog.
 fn version(updates: &Entity<Updates>, cx: &App) -> impl IntoElement {
-    let tk = tokens(cx);
     let updates = updates.clone();
     let label = SharedString::new_static(concat!("IMPULSE ", env!("CARGO_PKG_VERSION")));
-    pressable("version", label.clone(), Variant::Ghost, Role::Neutral, Size::Sm, cx)
-        .h(px(22.))
-        .px(tk.u(1.5))
-        .text_color(tk.color.text_4)
+    status_button("version", label.clone(), cx)
+        .text_color(tokens(cx).color.text_4)
         .on_press(move |_, _, cx| updates.update(cx, |updates, cx| updates.present(Mode::Changelog, cx)))
         .child(text(Text::Meta, label, cx))
 }

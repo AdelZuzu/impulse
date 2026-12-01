@@ -75,6 +75,8 @@ fn main() {
             display_id,
             titlebar: Some(TitlebarOptions { title: Some("Impulse".into()), appears_transparent: true, ..Default::default() }),
             window_min_size: Some(size(px(1024.), px(640.))),
+            // `Root` shows it once drawn.
+            show: false,
             ..Default::default()
         };
         // The remote panel's server on the LAN address.

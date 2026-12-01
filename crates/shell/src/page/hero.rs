@@ -9,7 +9,7 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Dropdown, MenuEvent, Press, Size, Variant, WithTip, icon, pressable, text, tip},
+    widgets::{Dropdown, Edge, MenuEvent, Press, Size, Variant, WithTip, bar, icon, pressable, text, tip},
 };
 
 use crate::{
@@ -295,15 +295,8 @@ pub fn pinned(hero: &Entity<Hero>, scroll: &ScrollHandle, cx: &App) -> Div {
     let tk = tokens(cx);
     let strip = tk.u(4.) * 2. + px(tk.character.controls[Size::Lg as usize].height);
     let alone = scroll.bounds_for_item(0).is_some_and(|banner| banner.size.height + scroll.offset().y < strip);
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .px(tk.u(6.))
-        .py(tk.u(4.))
-        .when(alone, |bar| bar.bg(tk.stage.base).border_b_1().border_color(tk.color.stroke_1).block_mouse_except_scroll())
-        .child(hero.clone())
+    let face = if alone { bar(Edge::Bottom, cx).block_mouse_except_scroll() } else { div() };
+    face.absolute().top_0().left_0().right_0().px(tk.u(6.)).py(tk.u(4.)).child(hero.clone())
 }
 
 fn action_icon(id: &'static str, name: SharedString, glyph: Icon, size: f32, color: Hsla, covered: bool, cx: &App) -> Stateful<Div> {

@@ -1,14 +1,23 @@
 //! Where the window was: its monitor, its bounds and whether it was maximized, kept in `window.json`. `restore` gives
-//! them to the next start's window; `Keeper` saves them as the window moves.
+//! them to the next start's window; `Keeper` saves them as the window moves; `show` and `reveal` uncloak it once drawn.
 
-use std::{path::Path, time::Duration};
+use std::{path::Path, pin::pin, time::Duration};
 
+use anyhow::Result;
 use client::storage::{Paths, Stored};
-use gpui_kit::{App, Bounds, Context, DisplayId, Pixels, Size, Subscription, Task, Window, WindowBounds, point, px, size};
+use futures::{channel::oneshot, future};
+use gpui_kit::{
+    App, AsyncWindowContext, Bounds, Context, DisplayId, Entity, Pixels, Size, Subscription, Task, Window, WindowBounds, point, px, size,
+};
 use serde::{Deserialize, Serialize};
+use tweak_ui::{Picked, Stage};
 
 /// A move or a resize is a burst of changes: the file is written once the window settles.
 const SETTLE: Duration = Duration::from_millis(500);
+/// A window that stopped drawing must not stay cloaked.
+const REVEAL: Duration = Duration::from_millis(500);
+/// A slow disk or a large video must not keep the starting window away longer.
+const PICTURE: Duration = Duration::from_secs(1);
 
 #[derive(Default, Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -55,6 +64,42 @@ pub fn restore(data_dir: &Path, default: Size<Pixels>, cx: &App) -> (WindowBound
         return (if saved.maximized { WindowBounds::Maximized(centered) } else { WindowBounds::Windowed(centered) }, None);
     };
     (bounds, display)
+}
+
+/// Shows the window `app` opened hidden, cloaked until a frame with the stage's picture is on the screen: shown at once,
+/// it flashes an empty window and the bare ground first.
+pub fn show(stage: &Entity<Stage>, window: &mut Window, cx: &mut App) {
+    let Some(hwnd) = crate::hwnd(window) else { return window.activate_window() };
+    topmost::cloak(hwnd, true);
+    window.activate_window();
+    // The sender drops at the picture's `Picked`, or at once when none is being opened.
+    let (picked, landed) = oneshot::channel::<()>();
+    let mut picked = stage.read(cx).opening().then_some(picked);
+    let watch = cx.subscribe(stage, move |_, _: &Picked, _| drop(picked.take()));
+    window
+        .spawn(cx, async move |cx| {
+            future::select(landed, pin!(cx.background_executor().timer(PICTURE))).await;
+            drop(watch);
+            let _ = reveal(hwnd, cx).await;
+        })
+        .detach();
+}
+
+/// Uncloaks once a frame of the new layout is on the screen: a next-frame callback runs before its frame
+/// is drawn, so the second one runs after it.
+pub async fn reveal(hwnd: isize, cx: &mut AsyncWindowContext) -> Result<()> {
+    let (drawn, done) = oneshot::channel();
+    cx.update(|window, _| {
+        window.refresh();
+        window.on_next_frame(|window, _| {
+            window.on_next_frame(move |_, _| {
+                let _ = drawn.send(());
+            })
+        });
+    })?;
+    future::select(done, pin!(cx.background_executor().timer(REVEAL))).await;
+    topmost::cloak(hwnd, false);
+    Ok(())
 }
 
 /// Saves the window's placement once it settles after a move or a resize, or at quit.
