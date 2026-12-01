@@ -2,6 +2,9 @@
 
 off = OFF
 on = ON
+decrease = 減らす
+increase = 増やす
+close = 閉じる
 # A number's marks: between thousands, before decimals.
 number-group = ,
 number-decimal = .
@@ -16,6 +19,7 @@ tray-quit = 終了
 ## Failures: a kind's words fit after "It could not be loaded:"
 
 failure-offline = ネットワークに接続されていません
+failure-no-browser = Microsoft Edge WebView2 Runtimeがインストールされていません
 failure-signed-out = ログインしていません
 failure-not-found = 見つかりません
 failure-unsupported = まだサポートされていません
@@ -43,6 +47,7 @@ catalog-failed = ゲームカタログを利用できません
 catalog-failed-body = ダウンロードできませんでした：{ $why }。Impulseは次回起動時に再試行します。
 library-filter = フィルター
 picker-filter = ゲーム名
+# Optional selector: $count
 page-search = { $trainers } 件のトレーナーを検索
 page-search-none = トレーナーを検索
 page-search-key = CTRL K
@@ -73,10 +78,15 @@ disclaimer-accept = 同意する
 disclaimer-exit = 終了
 signed-out-title = ログイン失敗
 signed-out-body = Impulseは{ $sources }にログインできませんでした。このPCにアプリがインストールされ、ログイン済みであることと、インターネットに接続されていることを確認してから再試行してください。ログインに成功するまでトレーナーを読み込めません。
+signed-out-no-browser = ImpulseはMicrosoft Edge WebView2 Runtimeを使用して{ $sources }に接続しますが、このPCにはインストールされていません。インストールしてから再試行してください。接続できるようになるまでトレーナーを読み込めません。
+signed-out-get-browser = WebView2を入手
 signed-out-retry = 再試行
 signed-out-why = 理由：{ $why }
 signed-out-trying = ログイン中…
 signed-out-close = 閉じる
+page-minimize = 最小化
+page-maximize = 最大化
+page-restore = 元のサイズに戻す
 
 ## Library
 
@@ -97,6 +107,11 @@ library-source-change = .EXEを変更
 library-source-remove = .EXEの登録解除
 library-source-trainer = トレーナーを変更…
 library-source-own-trainer = 元のトレーナーに戻す
+library-source-version = バージョン
+library-version-row = { $date } · { $count } 件のチート項目
+library-version-latest = { $date } · { $count } 件のチート項目 · 最新
+library-version-loading = 読み込み中…
+library-version-none = バージョン一覧がありません
 
 ## Picker
 
@@ -129,6 +144,7 @@ cheats-other-trainer = 別のトレーナー…
 cheats-not-installed = 未インストール · チート項目を使用するにはゲームを追加してください
 cheats-loading-tag = [ 読み込み中 ]
 cheats-loading = チート項目の一覧を読み込み中
+# Optional selector: $count
 cheats-shown = { $shown } 件のチート項目
 cheats-no-match = 条件に一致するチート項目がありません
 cheats-updated = ゲームが更新されました
@@ -138,6 +154,7 @@ cheats-set-done = OK
 cheats-execute = 適用
 cheats-execute-done = 適用済み
 cheats-save = 保存
+# Optional selector: $count
 cheats-saved = 保存済み { $saved }
 cheats-save-tip = ゲームの終了時に有効だったチート項目を、次回起動時に再び有効にします。
 cheats-reset = リセット
@@ -149,9 +166,12 @@ cheats-name-field = 名前
 cheats-cancel = キャンセル
 cheats-name = 名前
 cheats-icon = アイコン
+# Optional selector: $count
 cheats-collection-mods = { $mods } 件のチート項目
 cheats-edit-collection = コレクションを編集
 cheats-new-collection = 新しいコレクション
+cheats-pin = 固定
+cheats-unpin = 固定を解除
 
 ## Hotkeys
 
@@ -183,6 +203,7 @@ trainer-sessions = { $count ->
     *[other] { $count } セッション
 }
 trainer-played-min = { $count } 分プレイ
+# Optional selector: $count
 trainer-played-hours = { $hours } 時間プレイ
 
 ## Run
@@ -248,12 +269,14 @@ map-delete = 削除
 map-add-pin = カスタムピンを追加
 map-my-pin = カスタムピン
 map-my-pins = カスタムピン
+# Optional selector: $count
 map-pin-name = カスタムピン { $number }
 map-name-field = ピンの名前
 map-note-field = メモ
 map-no-pins = マップを右クリックしてピンを追加できます。
 map-regions = エリア
 map-layer-regions = エリア
+# Optional selector: $count
 map-places = { $places } か所
 map-no-matches = 一致する項目がありません。グループ名や短いキーワードで検索してください。
 map-nearby = 周辺
@@ -275,6 +298,13 @@ map-layer-rises = 周辺の高低差
 map-axis-x = X
 map-axis-y = Y
 map-axis-z = Z
+map-open = マップを開く
+map-sidebar = サイドバーの表示切り替え
+map-media = メディア
+map-follow = プレイヤーに追従
+map-zoom-in = 拡大
+map-zoom-out = 縮小
+map-layers = レイヤー
 
 ## Overlay
 
@@ -326,9 +356,19 @@ panels = パネル
 panels-hint = マップとセッションをチート項目の上または横に表示
 panels-top = 上
 panels-side = 横
+banner = ゲームバナー
+banner-hint = ゲームタイトルの背景に表示するアートワーク
 language = 言語
 language-hint = Impulse自体の表示言語
 language-system = システム
+language-option = { $name } ({ $percent }%)
+language-override = 上書き
+language-folder = フォルダを開く
+language-folder-tip = 翻訳ファイル用のlocalesフォルダを開きます
+language-export = エクスポート
+language-export-tip = 既存のファイルを上書きせず、未翻訳項目を翻訳するための言語ファイルを出力します
+language-reload = 再読み込み
+language-reload-tip = ディスクから翻訳ファイルを再読み込みします
 close-to-tray = 閉じるとトレイに格納
 close-to-tray-hint = 閉じるボタンでImpulseを非表示にします。終了するにはトレイアイコンを使用してください
 hide-from-capture = キャプチャに映さない
@@ -336,6 +376,7 @@ hide-from-capture-hint = スクリーンショット、録画、配信にImpulse
 hide-from-capture-inside = ゲーム内オーバーレイはゲーム画面の一部です。Impulseのウィンドウのみ非表示になり、ゲーム内に描画された内容は非表示になりません
 folder-path = フォルダのパス
 folder-select = フォルダを選択
+folder-choices = 検出されたフォルダ
 settings-sounds = 効果音
 sounds-toggle-on = ON切り替え時
 sounds-toggle-on-hint = チート項目の有効化時に上昇音を再生
@@ -354,6 +395,116 @@ sounds-choose = 代わりに再生するWAVファイルを選択
 sounds-reset = 内蔵の効果音に戻す
 sounds-refused = WAVファイルではないか、1 MBを超えています
 sounds-prompt = WAVファイルを選択
+
+## Look
+
+look-preset = プリセット
+look-preset-hint = 外観設定の読み込みや保存
+look-preset-default = デフォルト
+look-preset-web = Web
+look-name = 名前
+look-save = 保存
+look-rename = 名前を変更
+look-delete = 削除
+look-refused-name = 名前を入力してください
+look-refused-full = 保存できる外観設定の上限に達しました。1つ削除してください
+look-refused-big = サイズが大きすぎるため保存できません
+look-accent-auto = 自動
+look-mode = モード
+look-mode-hint = ダークまたはライト
+look-mode-dark = ダーク
+look-mode-light = ライト
+look-style = スタイル
+look-style-hint = ソフトなスタイル、または大文字と枠線を使用したHUDスタイル
+look-style-soft = ソフト
+look-style-hud = HUD
+look-surface = パネルの外観
+look-surface-hint = ページ上のパネルの表示方法
+look-surface-flat = フラット
+look-surface-subtle = 控えめ
+look-surface-glass = ガラス
+look-stage = 背景
+look-stage-hint = 画面全体の背景
+look-stage-plain = 無地
+look-stage-clean = シンプル
+look-stage-noisy = ノイズ
+look-stage-grid = グリッド
+look-stage-image = 背景画像
+look-stage-video = 背景動画
+look-media = ファイル
+look-media-none = ファイルなし
+look-media-choose = ファイルを選択
+look-blur = ぼかし
+look-blur-hint = 背景画像のぼかしの強さ（px）
+look-fps = 最大FPS
+look-fps-hint = 動画を1秒間に描画する最大フレーム数
+look-dim = 暗さ
+look-dim-hint = 背景に重ねるページ色の強さ
+look-density = 表示密度
+look-density-hint = 操作項目が占めるスペースの広さ
+look-density-compact = コンパクト
+look-density-comfortable = 標準
+look-density-spacious = ゆったり
+look-motion = アニメーション
+look-motion-hint = インターフェースの動きの程度
+look-motion-none = なし
+look-motion-reduced = 控えめ
+look-motion-full = すべて
+look-theme = テーマ
+look-layout = レイアウト
+look-color = 色
+look-details = 詳細
+look-advanced = 詳細設定
+look-lightness = アクセントカラーの明度
+look-lightness-hint = 選択した色の明るさ
+look-chroma = アクセントカラーの彩度
+look-chroma-hint = 色の鮮やかさ
+look-hue = アクセントカラーの色相
+look-hue-hint = 色相環上の位置
+look-contrast = コントラスト
+look-contrast-hint = 文字や枠線の目立ち具合
+look-ground = 背景の明度
+look-ground-hint = ページの明るさ
+look-lift = パネルの明度差
+look-lift-hint = 背景とパネルの明度の差
+look-pop-lift = メニューとダイアログの明度差
+look-pop-lift-hint = メニューとダイアログの明度の差
+look-tint = 色合い
+look-tint-hint = グレーに加えるアクセントカラーの色相
+look-veil = 不透明度
+look-veil-hint = パネルの背景色の不透明度
+look-frost = パネル背後のぼかし
+look-frost-hint = パネルの背後のぼかしの強さ（px）
+look-pop-veil = メニューとダイアログの不透明度
+look-pop-veil-hint = メニューとダイアログの背景色の不透明度
+look-pop-frost = メニューとダイアログのぼかし
+look-pop-frost-hint = メニューとダイアログの背後のぼかしの強さ
+look-lens = レンズ効果
+look-lens-hint = パネルの縁で背後の映像を屈折させる強さ
+look-radius = 角の丸み
+look-radius-hint = 角の丸みの半径（px）
+look-text = 文字サイズ
+look-text-hint = 本文の文字サイズ（px）
+look-nose = 吹き出しの突起
+look-nose-hint = ポップアップに対象を指す突起を表示します
+look-font = インターフェースのフォント
+look-mono = 等幅フォント
+look-font-default = デフォルト
+look-font-list = インストール済みのフォント
+look-colors = 配色
+look-colors-hint = #RRGGBB、空欄の場合は自動設定
+look-color-page = ページ
+look-color-text = 文字
+look-color-success = 成功
+look-color-warning = 警告
+look-color-danger = 危険
+look-color-info = 情報
+look-color-unset = 自動設定
+look-file = テーマファイル
+look-file-hint = 外観設定のJSONデータ
+look-copy = JSONをコピー
+look-paste = JSONを貼り付け
+look-reset = リセット
 
 ## Remote
 
@@ -380,6 +531,7 @@ remote-note-not-live = 先にゲームを起動してください。
 remote-note-busy = 別のセッションが実行中か、トレーナーの準備ができていません。
 remote-note-nothing-on = 先にチート項目を有効にしてください。
 remote-note-name = 先にコレクション名を入力してください。
+remote-note-full = このトレーナーのコレクション数が上限に達しました。
 
 ## Plugins
 
@@ -516,8 +668,6 @@ update-open = 開く
 
 ## Wand
 
-## Caches
-
 wand-store-maps = マップ
 wand-store-maps-hint = ピン、エリア、アイコン
 wand-store-catalog = カタログ
@@ -528,16 +678,10 @@ wand-store-trainer-files = トレーナーファイル
 wand-store-trainer-files-hint = CDNから取得したトレーナーのDLL
 wand-store-browser = ブラウザ
 wand-store-browser-hint = WebView2のキャッシュ
-
-## The folder
-
 wand-folder = WANDフォルダ
 wand-folder-hint = トレーナーのバイナリファイルの読み込み元
 wand-folder-empty = このフォルダにWandのトレーナーファイルがありません
 wand-folder-unset = Wandのフォルダが設定されていません
-
-## Categories
-
 wand-category-challenge = チャレンジMOD
 wand-category-enemies = 敵
 wand-category-game = ゲーム
@@ -548,9 +692,6 @@ wand-category-stats = ステータス
 wand-category-teleport = テレポート
 wand-category-vehicles = 乗り物
 wand-category-weapons = 武器
-
-## Failures
-
 wand-signed-out = Wandにログインしていません。Wandを開いてログインしてください
 wand-not-installed = このPCでWandがセットアップされていません。インストールして開き、ログインしてください
 wand-probe-failed = Wandへの接続確認にも失敗しました。ネットワーク、VPN、プロキシの設定を確認してください
@@ -564,8 +705,6 @@ wand-trainer-file-missing = トレーナーファイルが見つかりません�
 
 ## Panel
 
-## Frame
-
 panel-brand = IMPULSE · リモート
 panel-no-game = ゲームが開かれていません
 panel-dock-no-run = プレイ中のゲームなし
@@ -574,16 +713,10 @@ panel-search-clear = 検索をクリア
 panel-link-open = オンライン
 panel-link-connecting = 接続中
 panel-link-lost = オフライン
-
-## Connection
-
 panel-connection-title = 接続
 panel-connection-close = 接続パネルを閉じる
 panel-connection-pairing = 別のデバイスをペアリングするには、Impulseのタイトルバーにあるスマートフォンのボタンをクリックし、そのデバイスでQRコードを読み取ってください。
 panel-connection-follows = 言語とアクセントカラーはImpulseの設定に従います。
-
-## Placeholders
-
 panel-placeholder-refused = ペアリングに失敗しました
 panel-placeholder-refused-body = コードが使用済みか、有効期限が切れているか、試行回数が多すぎます。ImpulseのQRコードを再度読み取ってください。
 panel-placeholder-outdated = 再読み込みが必要です
@@ -595,9 +728,6 @@ panel-placeholder-connecting = Impulseに接続中
 panel-placeholder-pick = ゲームを選択
 panel-placeholder-pick-body = ゲームが開かれていません。ライブラリを開いてゲームを選択してください。
 panel-placeholder-browse = ライブラリを開く
-
-## Library
-
 panel-library-title = ライブラリ
 panel-library-close = ライブラリを閉じる
 panel-library-count = { $count ->
@@ -610,9 +740,6 @@ panel-library-all = すべてのゲーム
 panel-library-open = 開く
 panel-library-no-match = 「{ $query }」に一致するゲームがありません
 panel-library-empty = ライブラリにゲームがありません。
-
-## Game
-
 panel-game-start = ゲームとトレーナーを起動
 panel-game-stop = トレーナーを停止
 panel-game-favorite = お気に入りに追加
@@ -622,9 +749,6 @@ panel-run-starting = 起動中
 panel-run-live = トレーナー有効
 panel-run-stopping = 停止処理中
 panel-run-failed = 起動失敗
-
-## Trainer
-
 panel-sheet-none = トレーナー未提供
 panel-sheet-none-body = このゲームのトレーナーはまだありません。公開され次第、Impulseのライブラリに表示されます。
 panel-sheet-pending = チート項目の一覧を読み込み中
@@ -646,9 +770,6 @@ panel-section-mods-on = { $count ->
 } · { $on }/{ $toggles } 有効
 panel-cheat-pin = { $name } を固定
 panel-cheat-unpin = { $name } の固定を解除
-
-## Collections
-
 panel-actions-reset = リセット
 panel-actions-collect = コレクション
 panel-actions-forget = コレクション「{ $name }」を削除
@@ -658,9 +779,6 @@ panel-collect-name = 名前
 panel-collect-cancel = キャンセル
 panel-collect-save = 保存
 panel-collect-close = 閉じる
-
-## Controls
-
 panel-control-press = 適用
 panel-control-apply = 適用
 panel-control-value = { $name }：値
