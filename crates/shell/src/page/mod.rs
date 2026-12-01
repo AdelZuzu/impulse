@@ -32,7 +32,7 @@ use crate::{
     help::Help,
     hotkeys::{HotkeySettings, Hotkeys, hotkeys_scope},
     input::Input,
-    library::{GamePicker, Library, Marks, SIDEBAR_WIDTH, Sidebar, vacant},
+    library::{GamePicker, Library, Marks, Sidebar, sidebar_edge, vacant},
     log_view::{LogEvent, LogView},
     map::{MapEvent, MapView, Maps, map_panel, paneled},
     overlay::{Entered, Hud, InGame, Layer, OverlaySettings},
@@ -143,23 +143,6 @@ impl Page {
         })
         .detach();
         let picker = cx.new(|_| GamePicker::new(library.clone()));
-        let marks = {
-            let (trainers, runs) = (trainers.clone(), runs.clone());
-            move |game: &GameId, cx: &App| Marks {
-                favorite: trainers.read(cx).game_profile(game).favorite,
-                live: runs.read(cx).is_live(game),
-            }
-        };
-        let starred = {
-            let trainers = trainers.clone();
-            move |cx: &App| trainers.read(cx).favorites().cloned().collect()
-        };
-        let sidebar = cx.new(|cx| {
-            // What `marks` and `starred` read.
-            cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
-            cx.observe(&runs, |_, _, cx| cx.notify()).detach();
-            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, starred, window, cx)
-        });
         let in_game = cx.new(|cx| InGame::new(registry.clone(), &runs, &settings, &trainers, cx));
         let input = cx.new(|cx| Input::new(&runs, cx));
         let layer = cx.new(|cx| Layer::new(&paths, &runs, &settings, input.clone(), in_game.clone(), window, cx));
@@ -204,6 +187,28 @@ impl Page {
             };
             cx.new(|cx| Help::new(library.clone(), trainers.clone(), remote_view.is_some(), fresh, main, window, cx))
         };
+        let marks = {
+            let (trainers, runs) = (trainers.clone(), runs.clone());
+            move |game: &GameId, cx: &App| Marks {
+                favorite: trainers.read(cx).game_profile(game).favorite,
+                live: runs.read(cx).is_live(game),
+            }
+        };
+        let starred = {
+            let trainers = trainers.clone();
+            move |cx: &App| trainers.read(cx).favorites().cloned().collect()
+        };
+        let touring = {
+            let help = help.clone();
+            move |cx: &App| help.read(cx).touring(cx)
+        };
+        let sidebar = cx.new(|cx| {
+            // What `marks`, `starred` and `touring` read.
+            cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
+            cx.observe(&runs, |_, _, cx| cx.notify()).detach();
+            cx.observe(&help, |_, _, cx| cx.notify()).detach();
+            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, starred, touring, window, cx)
+        });
         cx.subscribe_in(&update_notice, window, |page, _, _: &Settled, window, cx| {
             page.help.update(cx, |help, cx| help.onboard(window, cx));
         })
@@ -340,7 +345,7 @@ impl Page {
                 body.flex_col().child(row).child(cheats)
             }
             Panels::Side => {
-                let wide = window.viewport_size().width >= px(SIDEBAR_WIDTH + WIDE_PANE);
+                let wide = window.viewport_size().width >= px(self.sidebar.read(cx).width(cx) + WIDE_PANE);
                 let side = match wide {
                     true => v_flex().flex_none(),
                     false => h_flex().items_start(),
@@ -413,6 +418,8 @@ impl Render for Page {
                     .items_start()
                     .child(self.sidebar.clone())
                     .child(self.pane(window, cx))
+                    // After the pane, whose hitboxes would cover it.
+                    .children(sidebar_edge(&self.sidebar, cx))
                     .when(self.log.read(cx).is_open(), |body| {
                         body.child(div().occlude().absolute().top_0().left_0().size_full().child(self.log.clone()))
                     }),

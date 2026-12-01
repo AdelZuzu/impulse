@@ -52,6 +52,8 @@ impl Help {
     ) -> Self {
         let bridge = Bridge { library, trainers, remote, main };
         let tours = cx.new(|cx| Tours::new(bridge, window, cx));
+        // Whoever reads `touring` observes HELP.
+        cx.observe(&tours, |_, _, cx| cx.notify()).detach();
         Self { tours, onboard: fresh, open: None, dialog: None }
     }
 

@@ -110,6 +110,9 @@ pub struct Prefs {
     #[serde(skip_serializing_if = "String::is_empty")]
     accent: String,
     pub lead: Lead,
+    /// The game list's width as the user dragged it: 0 hides it, the rail's shows thumbnails only; `None` the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<f32>,
     pub panels: Panels,
     /// Off, the default: the game's art shows behind its title.
     pub no_banner: bool,
