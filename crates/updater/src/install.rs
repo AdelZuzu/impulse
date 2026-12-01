@@ -41,10 +41,11 @@ fn verify(body: &[u8], sha256: &str) -> Result<()> {
 /// overwrites it, so it goes to `<exe>.old` first; if the second step fails it comes back, or Impulse would not start.
 pub fn swap(exe: &Path) -> Result<()> {
     let (old, new) = (beside(exe, ".old"), beside(exe, ".new"));
+    ensure!(new.is_file(), "the downloaded executable is missing");
     fs::remove_file(&old).ok();
-    fs::rename(exe, &old).context("move the running executable aside")?;
-    if let Err(e) = fs::rename(&new, exe) {
-        if let Err(back) = fs::rename(&old, exe) {
+    disk::rename(exe, &old).context("move the running executable aside")?;
+    if let Err(e) = disk::rename(&new, exe) {
+        if let Err(back) = disk::rename(&old, exe) {
             log::error!("the executable is not back in place: {back}");
         }
         return Err(e).context("put the new executable in place");
@@ -122,6 +123,7 @@ mod tests {
         fs::write(&exe, "old").unwrap();
         assert!(swap(&exe).is_err());
         assert_eq!(fs::read_to_string(&exe).unwrap(), "old");
+        assert!(!dir.join("Impulse.exe.old").exists());
         fs::remove_dir_all(dir).ok();
     }
 
