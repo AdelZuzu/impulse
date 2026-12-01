@@ -42,7 +42,7 @@ fn transient(error: &io::Error, target: &Path) -> bool {
     if target.is_dir() {
         return false;
     }
-    matches!(error.raw_os_error(), Some(5 | 32 | 33)) || error.kind() == io::ErrorKind::PermissionDenied
+    matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
 
 /// Writes through a temporary file, so a crash never leaves a half-written one.
@@ -73,7 +73,8 @@ impl Staged {
     /// Puts it at `path`, over a file there; on a failure it is removed.
     pub fn publish(mut self, path: &Path) -> Result<()> {
         drop(self.file.take());
-        let moved = rename(&self.path, path);
+        // No retry: the UI's stores are saved on its thread.
+        let moved = fs::rename(&self.path, path);
         if moved.is_err() {
             let _ = fs::remove_file(&self.path);
         }
