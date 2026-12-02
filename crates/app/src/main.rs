@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod host;
 mod plugins;
 
 use std::{env, path::PathBuf, sync::Arc};
@@ -11,21 +12,22 @@ use client::{
 };
 use gpui_kit::{AppContext as _, TitlebarOptions, WindowOptions, px, size};
 use model::{Ref, SourceId};
-use shell::{Elevation, Root};
+use shell::{Elevation, Pending, Root};
 use wand::Wand;
 
-use self::plugins::Host;
+use self::{host::Hosted, plugins::Host};
 
 /// A restart as administrator names the game to launch: `--launch <game id>`.
 const LAUNCH: &str = "--launch";
 
-fn launched() -> Option<GameId> {
+fn launched() -> Option<Pending> {
     let mut args = env::args().skip(1);
     args.find(|arg| arg == LAUNCH)?;
-    Some(GameId::of(&Ref::parse(&args.next()?)?))
+    Some(Pending::Game(GameId::of(&Ref::parse(&args.next()?)?)))
 }
 
 fn main() {
+    let hosted = Hosted::start();
     // One Impulse at a time: a second start shows the first, which may sit in the tray. An update's restart
     // waits for the one it replaces instead. A debug build claims nothing, so it runs beside an installed one.
     if !cfg!(debug_assertions) && !tray::claim(updater::restarted()) {
@@ -45,7 +47,7 @@ fn main() {
     // The title bar marks it; a restart as administrator carries the game whose launch it continues.
     let elevation = Elevation {
         elevated: agent::elevated(),
-        resume: launched(),
+        resume: launched().or_else(|| hosted.as_ref().map(|hosted| Pending::Exe(hosted.exe.clone()))),
         restart: |game| updater::restart_elevated(&env::current_exe()?, &[LAUNCH, game.as_str()]),
     };
     registry.add(Capabilities {
@@ -98,5 +100,8 @@ fn main() {
         })
         .detach();
         cx.activate(true);
+        if let Some(hosted) = hosted {
+            hosted.quit_with_game(cx);
+        }
     });
 }

@@ -5,7 +5,11 @@ mod picker;
 mod sidebar;
 mod source_menu;
 
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use blocking::unblock;
 use client::{
@@ -118,6 +122,11 @@ impl Library {
 
     pub fn game(&self, id: &GameId) -> Option<&Arc<Game>> {
         self.games().iter().find(|game| game.id == *id)
+    }
+
+    /// The listed game that `exe` belongs to.
+    pub fn game_of(&self, exe: &Path) -> Option<&Arc<Game>> {
+        self.games().iter().find(|game| game.runs_from(exe))
     }
 
     /// The catalog records of `ids`, listed or not, in one pass and catalog order.

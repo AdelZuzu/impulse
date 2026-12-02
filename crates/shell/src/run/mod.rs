@@ -24,7 +24,7 @@ use client::{
     run::{self, Stage},
     trainer::Step,
 };
-pub use elevation::Elevation;
+pub use elevation::{Elevation, Pending};
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use model::{Event, Failure, FailureKind, Installation, Live, Plan, Process, Rival, Session};
@@ -122,7 +122,7 @@ impl Runs {
     pub fn new(
         library: Entity<Library>,
         trainers: Entity<Trainers>,
-        resume: Option<GameId>,
+        resume: Option<Pending>,
         restart: fn(&GameId) -> anyhow::Result<bool>,
         cx: &mut Context<Self>,
     ) -> Self {

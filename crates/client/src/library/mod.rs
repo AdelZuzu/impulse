@@ -12,7 +12,7 @@ pub mod titles;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, HashMap, HashSet},
-    mem,
+    iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
     time::Instant,
@@ -89,6 +89,12 @@ pub struct Game {
 impl Game {
     pub fn installed(&self) -> bool {
         self.install.is_some()
+    }
+
+    /// Whether `exe` sits in one of the game's install folders.
+    pub fn runs_from(&self, exe: &Path) -> bool {
+        let installs = [&self.install, &self.other].into_iter().flatten();
+        installs.flat_map(|install| iter::once(&install.location).chain(&install.alternates)).any(|dir| exe.starts_with(dir))
     }
 
     /// The trainer in use: the chosen record's, else its own.

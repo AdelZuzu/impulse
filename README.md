@@ -38,6 +38,16 @@
 >
 > **Phone:** click the phone icon in the title bar, turn on **Phone access**, and scan the QR code. Use the same trusted network for your phone and PC.
 
+### Linux (Proton, experimental)
+
+Tested with UMU-Proton 11 on KDE Wayland. Impulse runs in the game's own Proton prefix and starts the game itself.
+
+1. Put `Impulse.exe` in `~/.local/share/impulse/`.
+2. Copy Wand's install and sign-in from a Windows PC: `%LOCALAPPDATA%\Wand` to `~/.local/share/impulse/Local/Wand` and `%APPDATA%\wemod` to `~/.local/share/impulse/Roaming/wemod`.
+3. In Steam, set the game's launch options to `/path/to/scripts/linux/impulse-proton %command%`.
+
+The first start in a prefix installs WebView2 there (a download of about 300 MB). Impulse opens on the game, attaches the trainer once the game is up, and quits with it.
+
 <a href="https://github.com/tweak-for-me/impulse"><img src=".github/media/star.svg" alt="Star Impulse on GitHub to follow updates" width="100%"></a>
 
 ## What you can do

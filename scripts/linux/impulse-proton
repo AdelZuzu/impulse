@@ -1,0 +1,53 @@
+#!/bin/sh
+# Steam launch options of a game: impulse-proton %command%
+# Impulse takes the game's place in Proton's command: it starts the game in the same Wine session, attaches the
+# trainer and ends with the game. The first run in a prefix sets the prefix up for it.
+set -eu
+
+data="${XDG_DATA_HOME:-$HOME/.local/share}/impulse"
+impulse="${IMPULSE_EXE:-$data/Impulse.exe}"
+webview2="$data/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+
+quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+winpath() { case $1 in /*) printf 'Z:%s' "$1" | tr / '\\' ;; *) printf %s "$1" ;; esac; }
+
+# Proton's words, up to the game's executable.
+launcher=
+while [ $# -gt 0 ]; do
+    case $1 in *.[eE][xX][eE]) break ;; esac
+    launcher="$launcher $(quote "$1")"
+    shift
+done
+[ $# -gt 0 ] || eval "exec $launcher"
+game=$1
+shift
+
+# Runs a Windows program in the game's prefix.
+in_prefix() { eval "$launcher \"\$@\""; }
+
+setup() (
+    set -e
+    prefix="$STEAM_COMPAT_DATA_PATH/pfx"
+    appdata="$prefix/drive_c/users/steamuser/AppData"
+    # Impulse draws its own frame: Wine's would make a second one around it.
+    in_prefix reg add 'HKCU\Software\Wine\AppDefaults\Impulse.exe\X11 Driver' /v Decorated /d N /f
+    if [ ! -f "$webview2" ]; then
+        mkdir -p "$data"
+        curl -fL --progress-bar -o "$webview2.part" 'https://go.microsoft.com/fwlink/?linkid=2124701'
+        mv "$webview2.part" "$webview2"
+    fi
+    in_prefix "$webview2" /silent /install
+    # Shared by every game's prefix: Impulse's caches, Wand's session and Wand's install (its trainer files).
+    for link in "Local/Impulse" "Roaming/wemod" "Local/Wand"; do
+        mkdir -p "$data/$link" "$(dirname "$appdata/$link")"
+        [ -e "$appdata/$link" ] || [ -L "$appdata/$link" ] || ln -s "$data/$link" "$appdata/$link"
+    done
+)
+
+marker="${STEAM_COMPAT_DATA_PATH:?impulse-proton runs from a game's Steam launch options}/impulse-setup"
+if [ ! -e "$marker" ]; then
+    if setup; then : > "$marker"; else echo "impulse-proton: setting the prefix up failed, tried again at the next start" >&2; fi
+fi
+
+set -- "$impulse" --game "$(winpath "$game")" "$@"
+eval "exec $launcher \"\$@\""
