@@ -22,6 +22,7 @@ The installed games, from each launcher's own records, and the start of a game.
 - `ea` matches a game's version file in an EA install folder; one under `__Installer` (the installer's own, in every install) names no game.
 - Only plain ids reach a URI in `page`: digits for Steam and GOG, letters, digits and `._-` for UWP. Ids come from local records.
 - `store_links` takes links from a remote catalog: a store app's page route (`APP_PAGES`) only while Windows has a handler for its scheme (`HKCR\<scheme>` with `URL Protocol`), else an `https://` page on a store's host (`WEB_STORES`); never another scheme, route or host, nor one with a space, a quote, a backtick or any of `<>\^{|}`.
+- Under Proton the prefix holds a stub Steam: its root is `STEAM_COMPAT_CLIENT_INSTALL_PATH` and the library paths in its files are Linux ones, both read as Wine's `Z:` drive (`steam::from_unix`; a Windows path stays). `STEAM_COMPAT_LIBRARY_PATHS` adds the libraries Steam launched the game with, for a Steam whose files do not list them.
 - Only `xbox`, `ea` and `standalone` read the games. The others work from local records alone.
 - Launchers' files and registry are only read. Registry views: launchers write under `WOW6432Node` (`View::Wow32`), packaged apps are in the 64-bit view.
 - A picked executable that cannot be opened is `GameNotFound`, a launcher that cannot be started `LaunchFailed`.

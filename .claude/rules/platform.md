@@ -14,6 +14,7 @@ Small Windows and I/O crates with no dependency on our other crates but `model` 
 
 ## topmost
 - `Watch` (one thread: the foreground hook) and raw-HWND calls (`foreground`, `raise`, `lower`, `cloak`, `place`, `show`, `pass_through`, `exclusive`, ...). `window_of(pid)`: a process's largest visible unowned top-level window; `first_window_of(pid)`: its first visible one, front to back. `raise` says whether the window took the foreground: a hooked press gives no right to it (a registered hotkey's did), so `take_input` sends an empty input first.
+- `cloak` is DWM's. Where `DWMWA_CLOAKED` cannot be read (Wine's DWM takes the cloak and does nothing) a layered window with no opacity stands in; uncloaking gives the opacity back.
 - `client_area(window)`: a window's client area as an `Area` (screen physical pixels, as `place`, `show` and `resize` take), for placing a layer inside a game's frame; data only, `None` for a gone window. `resize` keeps the z-order; `restore` says how the window was (`Away`) for `put_away`.
 - `post_input(window, message, wparam, lparam)`: posts only mouse messages; a wheel's client point becomes the screen one Win32 wants.
 - `layout(game)` (the `HKL` of `game`'s thread) and `key_state(Held)` (the held modifiers and Caps Lock as `GetKeyboardState` gives them): what the vendored GPUI's `keystroke_in` takes to make a keystroke of a key typed into the game.
@@ -63,4 +64,4 @@ Small Windows and I/O crates with no dependency on our other crates but `model` 
 - `sections(CHANGELOG.md)`: `## [x.y.z] - YYYY-MM-DD` then markdown; `base` drops a `-pre`, so one section covers a version's pre-releases and its release.
 
 ## pe
-- `header` (machine, timestamp), `export` (RVA, forwarders skipped) and `code` (raw bytes of an export on disk). `header` reads headers only: executables can be gigabytes.
+- `header` (machine, timestamp, `SizeOfImage`; `header_of` for a module's first page in memory), `export` (RVA, forwarders skipped), `export_slot` (the export table's slot and the RVA it holds) and `code` (raw bytes of an export on disk). `header` reads headers only: executables can be gigabytes.

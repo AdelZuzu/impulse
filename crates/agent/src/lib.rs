@@ -23,15 +23,28 @@ pub use pause::{idle, resume, suspend};
 pub use process::{all, end, of, settled, wait, x64};
 pub use trust::check as signed;
 
+/// Compatibility opt-ins `load_with` applies to the target after its checks and before the image maps.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LoadOptions {
+    /// Wine's `crypt32` lacks certificate property 107 (SHA-256 of the encoded certificate), which a signature
+    /// check asks: answer it in the target. Does nothing on Windows or where Wine has it.
+    pub cert_sha256: bool,
+}
+
 /// Loads `image` into `target` and starts `export` with a pointer to a copy of `arg`, which stays
 /// in the target: the thread reads it after this returns. Returns once the thread runs; the DLL
 /// stays mapped for the process's lifetime. `target` is checked against the opened process: a
 /// reused pid must not receive the DLL. A process that denies us because it runs as administrator and we do not
 /// is `Elevation`.
 pub fn load(target: &Process, image: &Image, export: &str, arg: &[u8]) -> Result<()> {
+    load_with(target, image, export, arg, LoadOptions::default())
+}
+
+/// Loads `image` into `target` like [`load`], with `options` applied.
+pub fn load_with(target: &Process, image: &Image, export: &str, arg: &[u8], options: LoadOptions) -> Result<()> {
     let start = inject::export(image.path(), export)?;
     let process = inject::open(target.pid).map_err(|denied| elevated::denied(target, denied))?;
-    inject::load_in(&process, target, image, start, arg)
+    inject::load_in(&process, target, image, start, arg, options)
 }
 
 /// Loads `image` into `target` like `load` and starts no export: for a DLL whose `DllMain` does the work.

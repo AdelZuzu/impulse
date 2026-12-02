@@ -116,6 +116,7 @@ dependencies = [
  "anyhow",
  "blocking",
  "futures",
+ "log",
  "model",
  "pe",
  "windows-sys 0.61.2",

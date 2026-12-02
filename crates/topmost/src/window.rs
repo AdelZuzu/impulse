@@ -7,7 +7,7 @@ use std::{mem, ptr};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, POINT, RECT},
     Graphics::{
-        Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
+        Dwm::{DWMWA_CLOAK, DWMWA_CLOAKED, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
     },
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
@@ -120,9 +120,22 @@ pub fn exclusive(game: isize) -> bool {
 
 /// Keeps `window` off the screen while it still draws, so a new layout shows only once drawn.
 pub fn cloak(window: isize, on: bool) {
-    let on = i32::from(on);
-    // SAFETY: `on` outlives the call; a gone window fails it.
-    unsafe { DwmSetWindowAttribute(window as HWND, DWMWA_CLOAK as u32, (&raw const on).cast(), size_of::<i32>() as u32) };
+    let window = window as HWND;
+    let value = i32::from(on);
+    let mut state = 0u32;
+    // SAFETY: `value` and `state` outlive the calls; a gone window fails them.
+    let answered = unsafe {
+        DwmSetWindowAttribute(window, DWMWA_CLOAK as u32, (&raw const value).cast(), size_of::<i32>() as u32);
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut state).cast(), size_of::<u32>() as u32) >= 0
+    };
+    // Wine accepts the cloak and does nothing, and cannot say whether a window is cloaked: no opacity stands in.
+    if !answered {
+        // SAFETY: plain Win32 calls; a gone window fails them.
+        unsafe {
+            SetWindowLongW(window, GWL_EXSTYLE, (GetWindowLongW(window, GWL_EXSTYLE) as u32 | WS_EX_LAYERED) as i32);
+            SetLayeredWindowAttributes(window, 0, if on { 0 } else { 255 }, LWA_ALPHA);
+        }
+    }
 }
 
 /// Screenshots, recordings and streams show what is behind `window` instead.

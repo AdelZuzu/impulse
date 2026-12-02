@@ -9,10 +9,12 @@ use std::{
 pub const X64: u16 = 0x8664;
 pub const X86: u16 = 0x14c;
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Header {
     pub machine: u16,
     /// The catalog's `supportedVersions` hold this for the game executable.
     pub timestamp: u32,
+    pub size_of_image: u32,
 }
 
 struct Coff {
@@ -48,26 +50,50 @@ fn read_coff(reader: &mut (impl Read + Seek)) -> Option<Coff> {
 
 /// Reads only the headers: game executables can be gigabytes.
 pub fn header(path: &Path) -> Option<Header> {
-    let coff = read_coff(&mut File::open(path).ok()?)?;
-    Some(Header { machine: coff.machine, timestamp: coff.timestamp })
+    read_header(&mut File::open(path).ok()?)
+}
+
+/// The header of an image whose first bytes are in memory, as a loaded module's first page.
+pub fn header_of(bytes: &[u8]) -> Option<Header> {
+    read_header(&mut Cursor::new(bytes))
+}
+
+fn read_header(reader: &mut (impl Read + Seek)) -> Option<Header> {
+    let coff = read_coff(reader)?;
+    // The optional header follows the COFF one just read; `SizeOfImage` sits at 56 in both PE32 and PE32+. A
+    // hand-made image may lack it and still be a header: the machine and the stamp are all some callers use.
+    let mut optional = [0u8; 60];
+    let size_of_image =
+        if coff.optional_size >= optional.len() && reader.read_exact(&mut optional).is_ok() { u32_at(&optional, 56)? } else { 0 };
+    Some(Header { machine: coff.machine, timestamp: coff.timestamp, size_of_image })
 }
 
 /// The RVA of an exported function.
 pub fn export(path: &Path, name: &str) -> Option<u32> {
-    let image = fs::read(path).ok()?;
-    let coff = read_coff(&mut Cursor::new(&image))?;
-    export_rva(&image, &coff, name)
+    export_slot(path, name).map(|(_, rva)| rva)
+}
+
+/// An exported function's export table slot and the RVA the slot holds: the slot is what a loaded image's
+/// callers read, so a new RVA there redirects every caller that resolves the name after it.
+pub fn export_slot(path: &Path, name: &str) -> Option<(u32, u32)> {
+    export_slot_of(&fs::read(path).ok()?, name)
+}
+
+/// `export_slot` of an image already read, so a caller's header and exports come from one snapshot.
+pub fn export_slot_of(image: &[u8], name: &str) -> Option<(u32, u32)> {
+    let coff = read_coff(&mut Cursor::new(image))?;
+    export_entry(image, &coff, name)
 }
 
 /// The first `len` raw bytes of an exported function in the file on disk (forwarders skipped).
 pub fn code(path: &Path, name: &str, len: usize) -> Option<Vec<u8>> {
     let image = fs::read(path).ok()?;
     let coff = read_coff(&mut Cursor::new(&image))?;
-    let rva = export_rva(&image, &coff, name)?;
+    let (_, rva) = export_entry(&image, &coff, name)?;
     section_slice(&image, &coff, rva)?.get(..len).map(<[u8]>::to_vec)
 }
 
-fn export_rva(image: &[u8], coff: &Coff, name: &str) -> Option<u32> {
+fn export_entry(image: &[u8], coff: &Coff, name: &str) -> Option<(u32, u32)> {
     let opt_start = coff.pe.checked_add(24)?;
     let optional = image.get(opt_start..opt_start.checked_add(coff.optional_size)?)?;
     let count_at = match u16_at(optional, 0)? {
@@ -85,7 +111,8 @@ fn export_rva(image: &[u8], coff: &Coff, name: &str) -> Option<u32> {
     let exports = section_slice(image, coff, directory)?;
     let num_functions = u32_at(exports, 20)? as usize;
     let num_names = u32_at(exports, 24)? as usize;
-    let functions = section_slice(image, coff, u32_at(exports, 28)?)?;
+    let functions_rva = u32_at(exports, 28)?;
+    let functions = section_slice(image, coff, functions_rva)?;
     let names = section_slice(image, coff, u32_at(exports, 32)?)?;
     let ordinals = section_slice(image, coff, u32_at(exports, 36)?)?;
     if functions.len() < num_functions.checked_mul(4)?
@@ -106,7 +133,8 @@ fn export_rva(image: &[u8], coff: &Coff, name: &str) -> Option<u32> {
         }
         let rva = u32_at(functions, 4 * ordinal)?;
         // Zero is an empty EAT slot; an RVA inside the export directory is a forwarder string.
-        (rva != 0 && !(directory..directory.saturating_add(directory_size)).contains(&rva)).then_some(rva)
+        let function = (rva != 0 && !(directory..directory.saturating_add(directory_size)).contains(&rva)).then_some(rva)?;
+        Some((functions_rva.checked_add(4 * ordinal as u32)?, function))
     })
 }
 
@@ -145,22 +173,25 @@ mod tests {
 
     #[test]
     fn reads_header_and_rejects_non_pe() {
-        let mut image = vec![0u8; 0x98];
+        let mut image = vec![0u8; 0x98 + 96];
         image[..2].copy_from_slice(b"MZ");
         image[60..64].copy_from_slice(&0x80u32.to_le_bytes());
         image[0x80..0x84].copy_from_slice(b"PE\0\0");
         image[0x84..0x86].copy_from_slice(&X64.to_le_bytes());
         image[0x88..0x8C].copy_from_slice(&1_793_791_052u32.to_le_bytes());
+        image[0x94..0x96].copy_from_slice(&96u16.to_le_bytes());
+        image[0x98 + 56..0x98 + 60].copy_from_slice(&0x2000u32.to_le_bytes());
         let dir = std::env::temp_dir().join(format!("impulse-pe-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("game.exe");
         fs::write(&exe, &image).unwrap();
-        let header = header(&exe).unwrap();
-        assert!(header.machine == X64 && header.timestamp == 1_793_791_052);
+        assert_eq!(header(&exe), Some(Header { machine: X64, timestamp: 1_793_791_052, size_of_image: 0x2000 }));
+        assert_eq!(header_of(&image), header(&exe));
         assert_eq!(export(&exe, "Run"), None);
-        // Truncated right after TimeDateStamp leaves the COFF header incomplete.
+        // Truncated right after TimeDateStamp leaves the COFF header incomplete; inside `SizeOfImage` only that is lost.
         fs::write(&exe, &image[..0x8C]).unwrap();
         assert!(super::header(&exe).is_none());
+        assert_eq!(header_of(&image[..0x98 + 58]).map(|header| (header.timestamp, header.size_of_image)), Some((1_793_791_052, 0)));
         fs::write(&exe, b"not an image at all, just text padding to 64 bytes......").unwrap();
         assert!(super::header(&exe).is_none());
         assert!(export(&exe, "Run").is_none());
@@ -221,6 +252,7 @@ mod tests {
         let dll = dir_path.join("stub.dll");
         fs::write(&dll, &image).unwrap();
         assert_eq!(code(&dll, "Run", 8).as_deref(), Some(stub.as_slice()));
+        assert_eq!(export_slot(&dll, "Run"), Some((0x1044, 0x1080)), "the second slot of the table at 0x1040");
         assert_eq!(code(&dll, "Run", 0x90), None, "past the section's raw size");
         assert_eq!(code(&dll, "Fwd", 8), None, "forwarders are skipped");
         assert_eq!(code(&dll, "Missing", 8), None);
@@ -272,5 +304,16 @@ mod tests {
         let ntdll = Path::new(r"C:\Windows\System32\ntdll.dll");
         assert_eq!(code(ntdll, "NtCreateThreadEx", 8).map(|b| b.len()), Some(8));
         assert_eq!(code(ntdll, "NtWriteVirtualMemory", 8).map(|b| b.len()), Some(8));
+    }
+
+    #[test]
+    fn a_first_page_in_memory_reads_as_the_file_does() {
+        for (path, machine) in [(r"C:\Windows\System32\kernel32.dll", X64), (r"C:\Windows\SysWOW64\kernel32.dll", X86)] {
+            let page = &fs::read(path).unwrap()[..4096];
+            let header = header_of(page).unwrap();
+            assert_eq!(header.machine, machine);
+            assert!(header.size_of_image >= 0x1000);
+            assert_eq!(Some(header), self::header(Path::new(path)));
+        }
     }
 }
