@@ -33,6 +33,8 @@ icons! {
     StarFill = "star-fill",
     ChevronDown = "chevron-down",
     ChevronRight = "chevron-right",
+    ChevronLeft = "chevron-left",
+    EyeOff = "eye-off",
     Info = "info",
     Help = "help",
     Expand = "expand",

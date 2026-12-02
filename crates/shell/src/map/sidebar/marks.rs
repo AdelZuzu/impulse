@@ -1,14 +1,14 @@
 //! The sidebar's list of the user's own pins, with a switch for all of them.
 
-use client::map::state::{PALETTE, UserPin, View};
+use client::map::state::{UserPin, View};
 use gpui_kit::{AnyElement, App, Context, IntoElement, SharedString, component::v_flex, div, prelude::*, px, rgb};
 use i18n::Arg;
 use tweak_ui::{
     Text, tokens,
-    widgets::{ListBox, Press, clipped, hint, list_option},
+    widgets::{ListBox, Press, checkbox, clipped, hint, list_option},
 };
 
-use super::{Sidebar, section, section_check};
+use super::{Sidebar, section};
 use crate::{
     map::board::Board,
     ui::{
@@ -21,10 +21,9 @@ impl Sidebar {
     pub(super) fn marks_section(&self, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
         let (count, shown) = (board.saved.pins().count(), board.saved.view().pins_shown());
-        let toggle =
-            section_check("marks-check", t(cx, key::MAP_MY_PINS), PALETTE[0], shown, cx).on_press(cx.listener(|sidebar, _, _, cx| {
-                sidebar.board.update(cx, |board, cx| board.filter(View::toggle_pins, cx));
-            }));
+        let toggle = checkbox("marks-check", t(cx, key::MAP_MY_PINS), shown, cx).on_press(cx.listener(|sidebar, _, _, cx| {
+            sidebar.board.update(cx, |board, cx| board.filter(View::toggle_pins, cx));
+        }));
         let header = section(
             "map-marks",
             self.marks_open,

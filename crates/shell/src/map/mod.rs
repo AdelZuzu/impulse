@@ -173,6 +173,10 @@ impl MapView {
                     .overflow_x_scroll()
                     .children(maps.offers().iter().enumerate().map(tab)),
             )
+            .child(
+                button("map-refresh", t(cx, key::MAP_REFRESH), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                    .on_press(cx.listener(|view, _, _, cx| view.maps.update(cx, |maps, cx| maps.refresh(cx)))),
+            )
             // A game with maps of its own takes a plugin's by hand only.
             .when(!self.docked && linkable(maps, cx), |bar| {
                 bar.child(button("map-toolbar-link", t(cx, key::MAP_LINK), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(
@@ -205,7 +209,7 @@ impl MapView {
         // A card's field may have held the focus: the next Escape must still reach the map.
         if self.board.update(cx, |board, cx| board.deselect(cx)) {
             self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
-        } else {
+        } else if !self.sidebar.update(cx, |sidebar, cx| sidebar.back(window, cx)) {
             cx.emit(MapEvent::Close);
         }
     }
@@ -246,8 +250,39 @@ fn group<'a>(map: &'a Map, pin: &Pin) -> &'a Group {
     &map.categories[pin.group.0].groups[pin.group.1]
 }
 
-fn kind(map: &Map, pin: &Pin) -> String {
-    format!("{} / {}", map.categories[pin.group.0].name, group(map, pin).name)
+/// `Category / Group` of a group by its category and place in it.
+fn kind(map: &Map, (category, group): (usize, usize)) -> String {
+    format!("{} / {}", map.categories[category].name, map.categories[category].groups[group].name)
+}
+
+/// The first paragraph of markdown as plain text.
+fn plain(markdown: &str) -> String {
+    let mut rest = markdown.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    // Links keep their text.
+    let mut text = String::new();
+    while let Some(at) = rest.find("](") {
+        text.push_str(&rest[..at]);
+        rest = closing(&rest[at + 1..]).map_or("", |end| &rest[at + end + 2..]);
+    }
+    text.push_str(rest);
+    // An underscore between letters is the text's own (`red_key`); one at a word's edge marks emphasis.
+    let chars: Vec<char> = text.chars().collect();
+    let inner = |at: usize| at > 0 && chars[at - 1].is_alphanumeric() && chars.get(at + 1).is_some_and(|next| next.is_alphanumeric());
+    let kept = chars.iter().enumerate().filter(|&(at, &c)| if c == '_' { inner(at) } else { !"*#>`[".contains(c) });
+    kept.map(|(_, c)| c).collect::<String>().trim().to_owned()
+}
+
+/// The `)` closing the `(` that `text` starts with, past pairs inside it.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    text.char_indices().find_map(|(at, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        (depth == 0).then_some(at)
+    })
 }
 
 impl Render for MapView {
@@ -270,5 +305,21 @@ impl Render for MapView {
             .on_action(cx.listener(Self::find_place))
             .child(self.toolbar(cx))
             .child(h_flex().flex_1().min_h_0().items_start().children(sidebar).child(map))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_text_keeps_what_links_say() {
+        assert_eq!(
+            super::plain(
+                "
+**Read** [Fallout](https://w/Fallout_(series)) or [Gate](pin:a).
+More"
+            ),
+            "Read Fallout or Gate."
+        );
+        assert_eq!(super::plain("Use the red_key, _not_ this"), "Use the red_key, not this");
     }
 }

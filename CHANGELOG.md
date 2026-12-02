@@ -11,6 +11,7 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - Phone panel: when Windows Firewall keeps phones out, the REMOTE PANEL dialog says so. ALLOW IN FIREWALL lets Impulse in on private networks (Windows asks for administrator rights); on a Public network, NETWORK SETTINGS opens the page where you make it Private.
 - A translation's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
 - The game list's edge drags to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
+- The map's sidebar: VIEW picks Everything, Unfound, Found or Nothing, each with its count of places, and the found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; the map shows only that group meanwhile.
 
 ## [0.8.1] - 2026-12-01
 

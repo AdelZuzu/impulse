@@ -127,7 +127,7 @@ impl Card {
             .min_w_0()
             .gap(tk.u(0.75))
             .child(text(Text::Lead, pin.name.clone(), cx).text_color(tk.color.text_1))
-            .child(text(Text::Meta, kind(map, pin), cx).text_color(tk.color.text_3));
+            .child(text(Text::Meta, kind(map, pin.group), cx).text_color(tk.color.text_3));
         let head = h_flex().items_end().gap(tk.u(3.)).px(tk.u(3.5)).child(badge).child(title);
         let head = match &shown {
             Some(_) => head.mt(px(-BADGE / 2.)),

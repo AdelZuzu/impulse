@@ -23,6 +23,7 @@ use crate::{
         kind,
         markers::HEAD_ABOVE,
         picture::{fill, picture, stand_in},
+        plain,
     },
     ui::{
         assets::Icon,
@@ -54,7 +55,7 @@ impl Stage {
             .p(tk.u(2.5))
             .gap(tk.u(0.75))
             .child(text(Text::Name, pin.name.clone(), cx).truncate().text_color(tk.color.text_1))
-            .child(text(Text::Tag, kind(map, pin), cx).truncate().text_color(tk.color.text_3))
+            .child(text(Text::Tag, kind(map, pin.group), cx).truncate().text_color(tk.color.text_3))
             .when(!about.is_empty(), |info| {
                 info.child(text(Text::Hint, about, cx).pt(tk.u(0.75)).line_clamp(2).text_color(tk.color.text_2))
             })
@@ -299,45 +300,4 @@ fn plate(on: bool, buttons: Vec<(Stateful<Div>, Option<Tip>)>, cx: &App) -> Div 
                 None => button.into_any_element(),
             }
         }))
-}
-
-/// The first paragraph of markdown as plain text.
-fn plain(markdown: &str) -> String {
-    let mut rest = markdown.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
-    // Links keep their text.
-    let mut text = String::new();
-    while let Some(at) = rest.find("](") {
-        text.push_str(&rest[..at]);
-        rest = closing(&rest[at + 1..]).map_or("", |end| &rest[at + end + 2..]);
-    }
-    text.push_str(rest);
-    text.chars().filter(|c| !"*_#>`[".contains(*c)).collect::<String>().trim().to_owned()
-}
-
-/// The `)` closing the `(` that `text` starts with, past pairs inside it.
-fn closing(text: &str) -> Option<usize> {
-    let mut depth = 0;
-    text.char_indices().find_map(|(at, c)| {
-        match c {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            _ => {}
-        }
-        (depth == 0).then_some(at)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn plain_text_keeps_what_links_say() {
-        assert_eq!(
-            super::plain(
-                "
-**Read** [Fallout](https://w/Fallout_(series)) or [Gate](pin:a).
-More"
-            ),
-            "Read Fallout or Gate."
-        );
-    }
 }

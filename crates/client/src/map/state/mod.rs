@@ -44,7 +44,9 @@ pub struct View {
     pub hidden_labels: HashSet<String>,
     /// Presets of the user's pins not shown, by id.
     pub hidden_presets: HashSet<String>,
+    /// At most one of these two.
     pub unfound_only: bool,
+    pub found_only: bool,
     pub teleport_only: bool,
     pub labels: bool,
     pub regions: bool,
@@ -58,6 +60,19 @@ pub struct View {
     pub camera: Option<(f64, f64, f64)>,
     /// The chosen tile set's id; `None` or one the map no longer has: its first.
     pub tile_set: Option<String>,
+}
+
+/// A view every map has: its filters only, never kept as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin {
+    Everything,
+    Unfound,
+    Found,
+    Nothing,
+}
+
+impl Builtin {
+    pub const ALL: [Self; 4] = [Self::Everything, Self::Unfound, Self::Found, Self::Nothing];
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -167,6 +182,7 @@ impl Default for View {
             hidden_labels: HashSet::default(),
             hidden_presets: HashSet::default(),
             unfound_only: false,
+            found_only: false,
             teleport_only: false,
             labels: true,
             regions: true,
@@ -211,6 +227,31 @@ impl View {
             hidden.extend(ids);
             !found
         });
+    }
+
+    /// Sets the filters `view` stands for: groups, regions, `unfound_only`, `found_only`, `teleport_only`; layers and the
+    /// user's pins stay.
+    pub fn apply(&mut self, view: Builtin, map: &Map) {
+        self.hidden_groups = if view == Builtin::Nothing { groups(map).map(str::to_owned).collect() } else { HashSet::default() };
+        // Titles an older build hid would hide their regions again in a later copy.
+        (self.hidden_regions, self.hidden_labels) = Default::default();
+        (self.unfound_only, self.found_only, self.teleport_only) = (view == Builtin::Unfound, view == Builtin::Found, false);
+    }
+
+    /// The built-in view the filters are, if any.
+    pub fn builtin(&self, map: &Map) -> Option<Builtin> {
+        let regions = map.regions.iter().any(|region| self.hidden_regions.contains(&region.id));
+        if regions || self.teleport_only && map.teleport {
+            return None;
+        }
+        let (hidden, all) = groups(map).fold((0, 0), |(hidden, all), id| (hidden + usize::from(self.hidden_groups.contains(id)), all + 1));
+        match (hidden, self.unfound_only, self.found_only) {
+            (0, false, false) => Some(Builtin::Everything),
+            (0, true, false) => Some(Builtin::Unfound),
+            (0, false, true) => Some(Builtin::Found),
+            (hidden, false, false) if hidden == all => Some(Builtin::Nothing),
+            _ => None,
+        }
     }
 
     pub fn pins_shown(&self) -> bool {
@@ -285,6 +326,13 @@ impl Saved {
 
     pub fn toggle_found(&mut self, id: &str) {
         flip(&mut self.progress.get_mut().found, id);
+    }
+
+    /// Marks the map's pin `id` found or not; a pin already so keeps its stamp.
+    pub fn set_found(&mut self, id: &str, on: bool) {
+        if self.found(id) != on {
+            self.toggle_found(id);
+        }
     }
 
     /// Whether the map's pin `id` is hidden.
@@ -382,6 +430,10 @@ impl Saved {
             pin.updated = stamp(pin.updated);
         }
     }
+}
+
+fn groups(map: &Map) -> impl Iterator<Item = &str> {
+    map.categories.iter().flat_map(|category| &category.groups).map(|group| group.id.as_str())
 }
 
 fn flip(flags: &mut HashMap<String, Flag>, id: &str) {

@@ -36,9 +36,9 @@ pub(super) fn lift_field(lift: f64, window: &mut Window, cx: &mut Context<Sideba
     field
 }
 
-/// The field's row is drawn: a map that teleports, no search showing its results.
+/// The field's row is drawn: a map that teleports, its tree showing (no list).
 pub(super) fn lift_shown(board: &Board) -> bool {
-    matches!(&board.map, Load::Ready(map) if map.teleport) && !board.searching()
+    matches!(&board.map, Load::Ready(map) if map.teleport) && !super::listing(board)
 }
 
 impl Sidebar {
