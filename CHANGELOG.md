@@ -12,6 +12,8 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - A translation's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
 - The game list's edge drags to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
 - The map's sidebar: VIEW picks Everything, Unfound, Found or Nothing, each with its count of places, and the found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; the map shows only that group meanwhile.
+- The map's corner: LAYERS splits into MAP STYLE and SHOW ON MAP switches; the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT and REFRESH, which also retries a map that failed to load.
+- The map's keys: Ctrl+B the sidebar, F follow, M found, T teleport to the selected place, listed in `⋯`. PIN HERE now pins without a shot (Ctrl+Shift+P) and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in the map's `⋯`.
 
 ## [0.8.1] - 2026-12-01
 

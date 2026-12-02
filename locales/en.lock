@@ -245,7 +245,8 @@ map-teleportable-only 3d1343054c8fd41a
 map-teleport-here f47bc91263ecd4ba
 map-teleport-height d53524ce98be4eb6
 map-teleport-height-hint 44651fa47c0585d9
-map-pin-position da5544b6d7867f26
+map-pin-here f4f69fe57cac77dc
+map-pin-shot 7db57b96d0d9c2d1
 map-confirm 9594ea43b65cd25b
 map-delete 0464ccb28cdd8a33
 map-add-pin 65daa4ce8bb7f1a8
@@ -286,6 +287,17 @@ map-follow d78c4ac9f661a7d2
 map-zoom-in 61a2f81ea2825552
 map-zoom-out a091c4a2eaca76b6
 map-layers c3eece328d1933a1
+map-style c31bca562140278d
+map-show-on-map 05f1d0b3600815d5
+map-more 1b861608c191331b
+map-keys-game 4e5309969ce982f7
+map-pin-off 50c03a0ba52926ab
+map-keys-map 4d51111d5642ea90
+map-find ed1a3ef7a07dafca
+map-sidebar-key ad3dd2ff4f499886
+map-follow-key 3657ee71612954f4
+map-found-key 4d7ea120aaf06d4c
+map-teleport-key 333b6e11c66cfd50
 overlay-dock-mods 0ac2e9cf5ddb2faf
 overlay-dock-map 382761aea1f89cc7
 overlay-dock-session 3e48cf10028c0c8b
@@ -305,8 +317,6 @@ overlay-zoom-in-hotkey f2a2e08f4bfe6268
 overlay-zoom-in-hotkey-hint ee1601eee811cb52
 overlay-zoom-out-hotkey fec469ceb1ea8fbe
 overlay-zoom-out-hotkey-hint aeaf9f77ecff7564
-overlay-pin-here-hotkey f8df08097c248be7
-overlay-pin-here-hotkey-hint bec6d3b1d18ebb45
 overlay-exclusive-title 52074d096baca597
 overlay-exclusive-body 715ab09078031ba2
 overlay-exclusive-chip c4230fcf7806da0c

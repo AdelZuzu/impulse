@@ -292,7 +292,8 @@ map-teleport = Teletrasporto
 map-teleport-here = Teletrasporta qui
 map-teleport-height = Altezza del teletrasporto
 map-teleport-height-hint = Si aggiunge all'altezza del teletrasporto verso i pin e i punti della mappa, in unità di gioco
-map-pin-position = Un pin dove si trova il giocatore
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Conferma
 map-delete = Elimina
 map-add-pin = Aggiungi pin
@@ -338,6 +339,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -360,8 +372,6 @@ overlay-zoom-in-hotkey = Zoom + minimappa
 overlay-zoom-in-hotkey-hint = aumenta lo zoom della minimappa solo con il gioco in primo piano
 overlay-zoom-out-hotkey = Zoom - minimappa
 overlay-zoom-out-hotkey-hint = riduce lo zoom della minimappa solo con il gioco in primo piano
-overlay-pin-here-hotkey = Pin qui
-overlay-pin-here-hotkey-hint = un pin dove si trova il giocatore, con uno screenshot del gioco; attivo solo con il gioco in primo piano
 overlay-exclusive-title = Schermo intero esclusivo
 overlay-exclusive-body = In modalità schermo intero esclusivo, l'overlay potrebbe non comparire e il gioco potrebbe ridursi a icona. Meglio usare la modalità Finestra senza bordi nelle impostazioni video del gioco.
 overlay-exclusive-chip = Schermo intero esclusivo: usa finestra senza bordi

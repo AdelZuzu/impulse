@@ -4,6 +4,7 @@
 //! live game's canvas can draw (IN-GAME), the layer goes inside the game's frame instead (`inside`). It also
 //! tells `Glance` whether the live game is in front, and binds the overlay's keys in `Input`.
 
+mod caps;
 mod docks;
 mod glance;
 mod hud;
@@ -22,6 +23,7 @@ use std::{
 
 use anyhow::Result;
 use blocking::unblock;
+pub use caps::{overlay_hotkey, pin_caps};
 use futures::{StreamExt, channel::mpsc};
 use gpui_kit::{
     App, AsyncWindowContext, Context, Entity, EventEmitter, Styled, Task, WeakEntity, Window, WindowBackgroundAppearance,
@@ -32,7 +34,7 @@ pub use in_game::InGame;
 use in_game::InGameEvent;
 use keyhook::{Key, Trigger};
 use keys::{Keys, Slot};
-pub use settings::{OverlaySettings, overlay_hotkey};
+pub use settings::OverlaySettings;
 use topmost::{Away, Watch};
 
 use client::storage::Paths;

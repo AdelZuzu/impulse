@@ -1,8 +1,12 @@
-//! The map's keys: Escape and Ctrl+F anywhere in it, zoom and pan while the map itself has focus.
+//! The map's keys, fixed: Escape, Ctrl+F and Ctrl+B anywhere in it; zoom, pan, follow, found and teleport while the map
+//! itself has focus.
 
 use gpui_kit::{App, KeyBinding, actions};
 
-actions!(map_view, [CloseMap, FindPlace, ZoomIn, ZoomOut, PanLeft, PanRight, PanUp, PanDown]);
+actions!(
+    map_view,
+    [CloseMap, FindPlace, ToggleSidebar, ZoomIn, ZoomOut, PanLeft, PanRight, PanUp, PanDown, Follow, MarkFound, TeleportSelected]
+);
 
 pub const CONTEXT: &str = "MapView";
 // Keys that would type into the search field act only while the map itself has focus.
@@ -13,6 +17,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", CloseMap, Some(CONTEXT)),
         KeyBinding::new("ctrl-f", FindPlace, Some(CONTEXT)),
+        KeyBinding::new("ctrl-b", ToggleSidebar, Some(CONTEXT)),
         KeyBinding::new("=", ZoomIn, stage),
         KeyBinding::new("+", ZoomIn, stage),
         KeyBinding::new("-", ZoomOut, stage),
@@ -20,5 +25,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", PanRight, stage),
         KeyBinding::new("up", PanUp, stage),
         KeyBinding::new("down", PanDown, stage),
+        KeyBinding::new("f", Follow, stage),
+        KeyBinding::new("m", MarkFound, stage),
+        KeyBinding::new("t", TeleportSelected, stage),
     ]);
 }

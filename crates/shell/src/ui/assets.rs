@@ -76,6 +76,8 @@ icons! {
     Github = "github",
     Discord = "discord",
     Download = "download",
+    Place = "place",
+    Camera = "camera",
 }
 
 /// Impulse's icons, then the kit's icons for stock components.

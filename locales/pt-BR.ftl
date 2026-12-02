@@ -309,7 +309,8 @@ map-teleport = Teleportar
 map-teleport-here = Teleportar aqui
 map-teleport-height = Altura do teleporte
 map-teleport-height-hint = Somada à altura do teleporte até os marcadores e pontos do mapa, em unidades do jogo
-map-pin-position = Um marcador onde o jogador está
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Confirmar
 map-delete = Excluir
 map-add-pin = + Marcador
@@ -356,6 +357,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -378,8 +390,6 @@ overlay-zoom-in-hotkey = Aproximar minimapa
 overlay-zoom-in-hotkey-hint = aproxima o minimapa; só funciona com o jogo em primeiro plano
 overlay-zoom-out-hotkey = Afastar minimapa
 overlay-zoom-out-hotkey-hint = afasta o minimapa; só funciona com o jogo em primeiro plano
-overlay-pin-here-hotkey = Marcador aqui
-overlay-pin-here-hotkey-hint = coloca um marcador onde o jogador está, com uma captura do jogo; só funciona com o jogo em primeiro plano
 overlay-exclusive-title = Tela cheia exclusiva
 overlay-exclusive-body = Em tela cheia exclusiva, o overlay pode não aparecer e o jogo pode acabar minimizado. Para evitar isso, escolha Janela sem bordas nas configurações de vídeo do jogo.
 overlay-exclusive-chip = Tela cheia exclusiva: use janela sem bordas

@@ -304,7 +304,8 @@ map-teleport = Teletransportar
 map-teleport-here = Teletransportar aquí
 map-teleport-height = Altura del teletransporte
 map-teleport-height-hint = Se suma a la altura del teletransporte a los marcadores y puntos del mapa, en unidades del juego
-map-pin-position = Un marcador donde está el jugador
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Confirmar
 map-delete = Eliminar
 map-add-pin = Añadir marcador
@@ -350,6 +351,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -372,8 +384,6 @@ overlay-zoom-in-hotkey = Acercar minimapa
 overlay-zoom-in-hotkey-hint = acerca el minimapa; solo funciona con el juego en primer plano
 overlay-zoom-out-hotkey = Alejar minimapa
 overlay-zoom-out-hotkey-hint = aleja el minimapa; solo funciona con el juego en primer plano
-overlay-pin-here-hotkey = Marcador aquí
-overlay-pin-here-hotkey-hint = pone un marcador donde está el jugador, con una captura del juego; solo funciona con el juego en primer plano
 overlay-exclusive-title = Pantalla completa exclusiva
 overlay-exclusive-body = En pantalla completa exclusiva, el overlay puede no aparecer y el juego puede minimizarse. El overlay funciona mejor en modo ventana sin bordes. Puedes activarlo en los ajustes de video del juego.
 overlay-exclusive-chip = Pantalla completa exclusiva: usa ventana sin bordes

@@ -1,0 +1,235 @@
+//! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys on a map that places the player, TELEPORT
+//! HEIGHT on a map that teleports, the map's own keys, REFRESH.
+
+use gpui_kit::{
+    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
+    component::{
+        h_flex,
+        input::{InputEvent, InputState},
+        v_flex,
+    },
+    prelude::*,
+    px,
+};
+use i18n::Key;
+use tweak_ui::{
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, button, icon, keycap, pop, pressable, rule, text, text_field},
+};
+
+use super::{
+    Maps,
+    board::{Board, BoardEvent},
+    decimal,
+};
+use crate::{
+    Load,
+    ui::{assets::Icon, key, text::t},
+};
+
+const WIDTH: f32 = 300.;
+// The height field's box.
+const FIELD: f32 = 72.;
+
+pub struct More {
+    maps: Entity<Maps>,
+    board: Entity<Board>,
+    // TELEPORT HEIGHT, kept as typed: a teleport may come before the field loses the focus.
+    lift: Entity<InputState>,
+    // PIN HERE's and WITH A SHOT's hotkey caps, the overlay's.
+    caps: [AnyView; 2],
+    // The pin rows', given away with the rows.
+    pins_focus: FocusHandle,
+    // Takes the focus a row held when the row goes.
+    fallback: FocusHandle,
+    // Whether the pin buttons work; a fix changes it by `Moved`, which notifies no one.
+    pins: bool,
+}
+
+impl More {
+    pub fn new(maps: Entity<Maps>, caps: [AnyView; 2], fallback: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let board = maps.read(cx).board().clone();
+        let lift = cx.new(|cx| InputState::new(window, cx).default_value(board.read(cx).lift().to_string()));
+        cx.subscribe_in(&lift, window, |more, _, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => more.keep_lift(cx),
+            InputEvent::PressEnter { .. } | InputEvent::Blur => more.show_lift(window, cx),
+            _ => {}
+        })
+        .detach();
+        cx.observe_in(&board, window, |more, _, window, cx| {
+            more.drop_focus(window, cx);
+            if !more.lift.focus_handle(cx).is_focused(window) {
+                more.show_lift(window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe(&board, |more, board, event: &BoardEvent, cx| {
+            // A disabled button keeps its focus: it stays focusable.
+            if matches!(event, BoardEvent::Moved) && pinnable(board.read(cx)) != more.pins {
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { maps, board, lift, caps, pins_focus: cx.focus_handle(), fallback, pins: false }
+    }
+
+    /// A row about to go with the focus in it gives the focus to the map.
+    fn drop_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let board = self.board.read(cx);
+        let pins_go = !framed(board) && self.pins_focus.contains_focused(window, cx);
+        let lift_goes = !teleports(board) && self.lift.focus_handle(cx).is_focused(window);
+        if pins_go || lift_goes {
+            window.focus(&self.fallback, cx);
+        }
+    }
+
+    /// What is not a number, a blank field too, is 0: a teleport never adds a lift the field does not show.
+    fn keep_lift(&mut self, cx: &mut Context<Self>) {
+        let lift = decimal(&self.lift.read(cx).value()).unwrap_or(0.);
+        if lift != self.board.read(cx).lift() {
+            self.maps.update(cx, |maps, cx| maps.set_lift(lift, cx));
+        }
+    }
+
+    /// The board's lift in the field, unless it shows that already.
+    fn show_lift(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let lift = self.board.read(cx).lift().to_string();
+        if *self.lift.read(cx).value() != lift {
+            self.lift.update(cx, |field, cx| field.set_value(lift, window, cx));
+        }
+    }
+
+    fn item(&self, id: &'static str, label: Key, cx: &App) -> Stateful<Div> {
+        button(id, t(cx, label), Variant::Ghost, Role::Neutral, Size::Sm, cx).w_full().justify_start()
+    }
+
+    /// An action that works only while the player's place is known, beside its hotkey's cap.
+    fn pin_row(&self, pin: Pin, cap: &AnyView, cx: &Context<Self>) -> Div {
+        let tk = tokens(cx);
+        let (id, label, glyph) = match pin {
+            Pin::Here => ("map-pin-here", key::MAP_PIN_HERE, Icon::Place),
+            Pin::Shot => ("map-pin-shot", key::MAP_PIN_SHOT, Icon::Camera),
+        };
+        let name = t(cx, label);
+        // Off, it stays focusable and does nothing: a focus that goes with a row would leave the map's keys.
+        let action = pressable(id, name.clone(), Variant::Ghost, Role::Neutral, Size::Sm, cx)
+            .flex_1()
+            .min_w_0()
+            .justify_start()
+            .px(tk.u(1.5))
+            .gap(tk.u(2.))
+            .child(icon(glyph.path(), 14., tk.color.text_3))
+            .child(text(Text::Body, name, cx).min_w_0().text_color(tk.color.text_2))
+            .on_press(cx.listener(move |more, _, _, cx| match pin {
+                _ if !more.pins => {}
+                Pin::Here => more.board.update(cx, |board, cx| board.mark_player(cx)),
+                Pin::Shot => more.maps.update(cx, |maps, cx| maps.ask_shot_pin(cx)),
+            }));
+        // The cap lines up with the map keys' below.
+        h_flex()
+            .h(px(32.))
+            .pl(tk.u(1.))
+            .pr(tk.u(2.5))
+            .gap(tk.u(2.5))
+            .child(action.when(!self.pins, |action| action.unavailable()))
+            .child(cap.clone())
+    }
+}
+
+impl Render for More {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
+        let board = self.board.read(cx);
+        let (framed, teleports) = (framed(board), teleports(board));
+        self.pins = pinnable(board);
+        let title = |label: Key| menu_title(label, cx);
+        let pins = framed.then(|| {
+            let [here, shot] = &self.caps.clone();
+            v_flex()
+                .track_focus(&self.pins_focus)
+                .child(title(key::MAP_KEYS_GAME))
+                .child(self.pin_row(Pin::Here, here, cx))
+                .child(self.pin_row(Pin::Shot, shot, cx))
+                .when(!self.pins, |pins| {
+                    pins.child(text(Text::Hint, t(cx, key::MAP_PIN_OFF), cx).px(tk.u(2.5)).pb(tk.u(1.)).text_color(tk.color.text_4))
+                })
+                .child(rule(cx))
+        });
+        let lift = teleports.then(|| {
+            let title = t(cx, key::MAP_TELEPORT_HEIGHT);
+            let field = text_field(&self.lift, title.clone()).w(px(FIELD)).editor(|editor| editor.text_center());
+            v_flex()
+                .gap(tk.u(1.))
+                .px(tk.u(2.5))
+                .py(tk.u(1.5))
+                .child(h_flex().justify_between().child(text(Text::Meta, title, cx).text_color(tk.color.text_3)).child(field))
+                .child(text(Text::Hint, t(cx, key::MAP_TELEPORT_HEIGHT_HINT), cx).text_color(tk.color.text_4))
+        });
+        let keys = MAP_KEYS
+            .into_iter()
+            .filter(|&(label, _)| (label != key::MAP_FOLLOW || framed) && (label != key::MAP_TELEPORT || teleports))
+            .map(|(label, keys)| menu_row(t(cx, label), keycap(label.0, t(cx, keys), cx), cx));
+        let refresh = self.item("map-refresh", key::MAP_REFRESH, cx).on_press(cx.listener(|more, _, _, cx| {
+            more.maps.update(cx, |maps, cx| maps.refresh(cx));
+        }));
+        pop(cx)
+            .w(px(WIDTH))
+            .p(tk.u(1.))
+            .flex()
+            .flex_col()
+            .children(pins)
+            .children(lift)
+            .child(title(key::MAP_KEYS_MAP))
+            .children(keys)
+            .child(rule(cx))
+            .child(refresh)
+    }
+}
+
+/// A corner menu's section title.
+pub(super) fn menu_title(label: Key, cx: &App) -> impl IntoElement + use<> {
+    let tk = tokens(cx);
+    text(Text::Meta, t(cx, label), cx).px(tk.u(2.5)).pt(tk.u(2.)).pb(tk.u(1.)).text_color(tk.color.text_3)
+}
+
+/// A corner menu's row: a name, and its control at the end.
+pub(super) fn menu_row(name: SharedString, control: impl IntoElement, cx: &App) -> Div {
+    let tk = tokens(cx);
+    h_flex()
+        .h(px(30.))
+        .px(tk.u(2.5))
+        .gap(tk.u(2.5))
+        .justify_between()
+        .child(text(Text::Body, name, cx).min_w_0().text_color(tk.color.text_2))
+        .child(control)
+}
+
+#[derive(Clone, Copy)]
+enum Pin {
+    Here,
+    Shot,
+}
+
+/// The map's keys, fixed (`keys.rs`), and their caps: FOLLOW only on a map that places the player, TELEPORT on one that
+/// teleports.
+const MAP_KEYS: [(Key, Key); 5] = [
+    (key::MAP_SIDEBAR, key::MAP_SIDEBAR_KEY),
+    (key::MAP_FIND, key::MAP_SEARCH_KEY),
+    (key::MAP_FOLLOW, key::MAP_FOLLOW_KEY),
+    (key::MAP_MARK_FOUND, key::MAP_FOUND_KEY),
+    (key::MAP_TELEPORT, key::MAP_TELEPORT_KEY),
+];
+
+/// The player's place on a shown map that places them.
+fn pinnable(board: &Board) -> bool {
+    board.here && framed(board)
+}
+
+fn framed(board: &Board) -> bool {
+    matches!(&board.map, Load::Ready(map) if map.frame.is_some())
+}
+
+fn teleports(board: &Board) -> bool {
+    matches!(&board.map, Load::Ready(map) if map.teleport)
+}

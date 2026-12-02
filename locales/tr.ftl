@@ -286,7 +286,8 @@ map-teleport = Işınlan
 map-teleport-here = Buraya ışınlan
 map-teleport-height = Işınlanma yüksekliği
 map-teleport-height-hint = Haritadaki işaretlere ve noktalara ışınlanma yüksekliğine eklenir, oyun birimiyle
-map-pin-position = Oyuncunun durduğu yerde bir işaret
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Onayla
 map-delete = Sil
 map-add-pin = İşaret ekle
@@ -329,6 +330,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -351,8 +363,6 @@ overlay-zoom-in-hotkey = Yakınlaştır
 overlay-zoom-in-hotkey-hint = mini haritayı yakınlaştırır; sadece oyun penceresi öndeyken çalışır
 overlay-zoom-out-hotkey = Uzaklaştır
 overlay-zoom-out-hotkey-hint = mini haritayı uzaklaştırır; sadece oyun penceresi öndeyken çalışır
-overlay-pin-here-hotkey = Buraya işaret koy
-overlay-pin-here-hotkey-hint = oyuncunun durduğu yere oyun görüntüsüyle işaret koyar; sadece oyun penceresi öndeyken çalışır
 overlay-exclusive-title = Özel tam ekran
 overlay-exclusive-body = Özel tam ekranda overlay görünmeyebilir veya oyun simge durumuna küçülebilir. En iyi sonuç için oyunun görüntü ayarlarından kenarlıksız pencere moduna geç.
 overlay-exclusive-chip = Özel tam ekran · kenarlıksız pencereye geç

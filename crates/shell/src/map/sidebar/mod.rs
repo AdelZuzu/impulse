@@ -6,7 +6,6 @@ mod head;
 mod hidden;
 mod list;
 mod marks;
-mod teleport;
 mod tree;
 
 use std::{collections::HashSet, sync::Arc};
@@ -46,10 +45,8 @@ pub const WIDTH: f32 = 320.;
 const ICON: f32 = 16.;
 
 pub struct Sidebar {
-    maps: Entity<Maps>,
     board: Entity<Board>,
     search: Entity<InputState>,
-    lift: Entity<InputState>,
     // The search's placeholder, in the user's language and for a group while one is open (`labeled`).
     _relabel: Subscription,
     labeled: bool,
@@ -81,7 +78,6 @@ impl Sidebar {
         .detach();
         let relabel = cx.observe_global_in::<Texts>(window, |sidebar, window, cx| sidebar.relabel(window, cx));
         cx.observe_in(&board, window, |sidebar, board, window, cx| {
-            sidebar.follow_lift(window, cx);
             if board.read(cx).scope().is_some() != sidebar.labeled {
                 sidebar.relabel(window, cx);
             }
@@ -101,12 +97,9 @@ impl Sidebar {
             _ => {}
         })
         .detach();
-        let lift = teleport::lift_field(board.read(cx).lift(), window, cx);
         Self {
-            maps,
             board,
             search,
-            lift,
             _relabel: relabel,
             labeled: false,
             focus: cx.focus_handle(),

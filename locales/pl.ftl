@@ -308,7 +308,8 @@ map-teleport = Teleportuj
 map-teleport-here = Teleportuj tutaj
 map-teleport-height = Wysokość teleportu
 map-teleport-height-hint = Dodawana do wysokości teleportu do pinezek i punktów mapy, w jednostkach gry
-map-pin-position = Pinezka tam, gdzie stoi gracz
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Potwierdź
 map-delete = Usuń
 map-add-pin = Dodaj pinezkę
@@ -356,6 +357,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -378,8 +390,6 @@ overlay-zoom-in-hotkey = Przybliż minimapę
 overlay-zoom-in-hotkey-hint = przybliża minimapę; skrót jest zajęty tylko w aktywnym oknie gry
 overlay-zoom-out-hotkey = Oddal minimapę
 overlay-zoom-out-hotkey-hint = oddala minimapę; skrót jest zajęty tylko w aktywnym oknie gry
-overlay-pin-here-hotkey = Pinezka tutaj
-overlay-pin-here-hotkey-hint = stawia pinezkę tam, gdzie stoi gracz, ze zrzutem gry; skrót jest zajęty tylko w aktywnym oknie gry
 overlay-exclusive-title = Wyłączny pełny ekran
 overlay-exclusive-body = W trybie wyłącznego pełnego ekranu nakładka może się nie pojawić, a gra może się zminimalizować. Nakładka działa najlepiej w trybie okna bez ramek. Można go włączyć w ustawieniach obrazu w grze.
 overlay-exclusive-chip = Wyłączny pełny ekran: wybierz okno bez ramek

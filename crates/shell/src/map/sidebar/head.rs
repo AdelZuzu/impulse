@@ -90,18 +90,20 @@ impl Sidebar {
     /// them show as CUSTOM.
     fn view_row(&self, map: &Map, board: &Board, Tally { found, total }: Tally, cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
-        let views = Builtin::ALL.map(|view| {
-            let count = match view {
-                Builtin::Everything => total,
-                Builtin::Unfound => total - found,
-                Builtin::Found => found,
-                Builtin::Nothing => return t(cx, name(view)),
-            };
-            tf(cx, key::MAP_VIEW_COUNT, &[("view", Arg::Str(&t(cx, name(view)))), ("count", Arg::Num(count as f64))])
+        let counted =
+            |view: Key, count: usize| tf(cx, key::MAP_VIEW_COUNT, &[("view", Arg::Str(&t(cx, view))), ("count", Arg::Num(count as f64))]);
+        let views = Builtin::ALL.map(|view| match view {
+            Builtin::Everything => counted(name(view), total),
+            Builtin::Unfound => counted(name(view), total - found),
+            Builtin::Found => counted(name(view), found),
+            Builtin::Nothing => t(cx, name(view)),
         });
         let current = board.saved.view().builtin(map);
         let at = current.and_then(|current| Builtin::ALL.iter().position(|view| *view == current));
-        let shown = at.map_or_else(|| t(cx, key::MAP_VIEW_CUSTOM), |at| views[at].clone());
+        let shown = at.map_or_else(
+            || counted(key::MAP_VIEW_CUSTOM, (0..map.pins.len()).filter(|&index| board.shows(map, index)).count()),
+            |at| views[at].clone(),
+        );
         let at = at.unwrap_or(usize::MAX);
         let sidebar = cx.weak_entity();
         let on_event = move |event, _: &mut Window, cx: &mut App| {

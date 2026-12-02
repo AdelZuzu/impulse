@@ -285,7 +285,8 @@ map-teleport = 传送
 map-teleport-here = 传送到此处
 map-teleport-height = 传送高度
 map-teleport-height-hint = 叠加在传送到地图标记和地点的高度上，单位为游戏单位
-map-pin-position = 在玩家所在位置放一个标记
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = 确认
 map-delete = 删除
 map-add-pin = 添加我的标记
@@ -328,6 +329,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -350,8 +362,6 @@ overlay-zoom-in-hotkey = 小地图放大
 overlay-zoom-in-hotkey-hint = 拉近小地图；只在游戏位于前台时生效
 overlay-zoom-out-hotkey = 小地图缩小
 overlay-zoom-out-hotkey-hint = 拉远小地图；只在游戏位于前台时生效
-overlay-pin-here-hotkey = 在此放置标记
-overlay-pin-here-hotkey-hint = 在玩家所在位置放置标记并附游戏截图；只在游戏位于前台时生效
 overlay-exclusive-title = 独占全屏
 overlay-exclusive-body = 这个游戏运行在独占全屏下，悬浮窗可能无法显示，游戏也可能被最小化。为获得最佳效果，请在游戏的画面设置中改为无边框窗口。
 overlay-exclusive-chip = 独占全屏：请把游戏改为无边框窗口

@@ -308,7 +308,8 @@ map-teleport = Телепорт
 map-teleport-here = Телепорт сюда
 map-teleport-height = Высота телепорта
 map-teleport-height-hint = Добавляется к высоте телепорта к точкам и местам карты, в единицах игры
-map-pin-position = Точка там, где стоит игрок
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Подтвердить
 map-delete = Удалить
 map-add-pin = Поставить точку
@@ -356,6 +357,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -378,8 +390,6 @@ overlay-zoom-in-hotkey = Приблизить
 overlay-zoom-in-hotkey-hint = приближает миникарту; работает, только пока окно игры на переднем плане
 overlay-zoom-out-hotkey = Отдалить
 overlay-zoom-out-hotkey-hint = отдаляет миникарту; работает, только пока окно игры на переднем плане
-overlay-pin-here-hotkey = Точка здесь
-overlay-pin-here-hotkey-hint = ставит точку там, где стоит игрок, со снимком игры; работает, только пока окно игры на переднем плане
 overlay-exclusive-title = Полный экран
 overlay-exclusive-body = В режиме «Полный экран» оверлей может не появиться, а игра — свернуться. Выберите «Окно без рамки» в настройках графики игры.
 overlay-exclusive-chip = Полный экран: выберите окно без рамки

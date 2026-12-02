@@ -129,6 +129,15 @@ impl Board {
         self.toggle_found_id(&original, cx);
     }
 
+    /// M: the open card's FOUND, a map pin's or a copy's.
+    pub fn toggle_selected_found(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.mark.clone() {
+            self.toggle_mark_found(&id, cx);
+        } else if let Some(pin) = self.selected {
+            self.toggle_found(pin, cx);
+        }
+    }
+
     /// Changes the open mark; the caller saves once the edit is done.
     pub fn edit_mark(&mut self, edit: PinEdit, cx: &mut Context<Self>) {
         let Some(id) = self.mark.clone() else { return };

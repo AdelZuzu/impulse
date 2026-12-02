@@ -87,7 +87,7 @@ impl Card {
         let pin = &map.pins[index];
         let category = &map.categories[pin.group.0];
         let found = board.saved.found(&pin.id);
-        let teleport = pin.position.filter(|_| board.can_teleport(map));
+        let teleport = board.pin_teleport(map, index);
         let badge = h_flex()
             .size(px(BADGE))
             .flex_none()

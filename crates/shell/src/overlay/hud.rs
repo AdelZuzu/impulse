@@ -2,6 +2,7 @@
 //! the docks' toggles between them, and the docks with the slices' views in them.
 
 use client::{library::Game, storage::Paths};
+use futures::future;
 use gpui_kit::{
     App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Hsla, IntoElement, KeyBinding, Pixels, Render, Size, Window, actions,
     component::{h_flex, scroll::ScrollableElement, v_flex},
@@ -26,7 +27,7 @@ use crate::{
     cheats::{CheatList, EditorClosed},
     hotkeys::{Hotkeys, hotkeys_scope},
     library::{GamePicker, Library, LibraryEvent, vacant},
-    map::{MapView, Maps, Minimap},
+    map::{MapView, Maps, MapsEvent, Minimap},
     run::{Ask, AskClosed, Runs, run_button, session_panel},
     settings::Settings,
     trainer::{Trainers, title},
@@ -198,11 +199,18 @@ impl Hud {
             cx.notify();
         })
         .detach();
+        cx.subscribe(&maps, |hud, _, event: &MapsEvent, cx| {
+            if let MapsEvent::PinWithShot = event {
+                hud.pin_here(cx);
+            }
+        })
+        .detach();
         cx.subscribe(&layer, |hud, _, &Pressed(slot), cx| match slot {
             Slot::Minimap => hud.minimap_key(cx),
             Slot::ZoomIn => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(ZOOM_STEP, cx)),
             Slot::ZoomOut => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(-ZOOM_STEP, cx)),
-            Slot::PinHere => hud.pin_here(cx),
+            Slot::PinHere => hud.maps.update(cx, |maps, cx| maps.pin_here(|_| future::ready(None), cx)),
+            Slot::PinShot => hud.pin_here(cx),
         })
         .detach();
         cx.observe_in(&docks, window, |hud, _, window, cx| {

@@ -23,6 +23,11 @@ impl Board {
         map.teleport && self.run.as_ref().is_some_and(|run| run.teleport)
     }
 
+    /// Where a map pin's TELEPORT goes, while it can.
+    pub fn pin_teleport(&self, map: &Map, pin: usize) -> Option<[f64; 3]> {
+        map.pins[pin].position.filter(|_| self.can_teleport(map))
+    }
+
     /// Whether the player can be moved to a plane point: the height comes from where the player is.
     pub fn can_teleport_to_plane(&self, map: &Map) -> bool {
         self.player.is_some() && self.can_teleport(map)
@@ -47,6 +52,18 @@ impl Board {
         match position {
             Some(position) => self.teleport_exact(position, cx),
             None => self.teleport_to_plane(plane(at), cx),
+        }
+    }
+
+    /// T: to the open card's pin or mark, as its TELEPORT would.
+    pub fn teleport_to_selected(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        if let Some(id) = self.mark.clone() {
+            if self.saved.pin(&id).is_some_and(|mark| self.can_teleport_to_mark(map, mark)) {
+                self.teleport_to_mark(&id, cx);
+            }
+        } else if let Some(to) = self.selected.and_then(|pin| self.pin_teleport(map, pin)) {
+            self.teleport(to, cx);
         }
     }
 

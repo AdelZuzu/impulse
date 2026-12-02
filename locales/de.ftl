@@ -295,7 +295,8 @@ map-teleport = Teleport
 map-teleport-here = Teleport hierher
 map-teleport-height = Teleport-Höhe
 map-teleport-height-hint = Wird zur Höhe von Teleports zu Markern und Punkten der Karte addiert, in Spieleinheiten
-map-pin-position = Ein Marker dort, wo der Spieler steht
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Bestätigen
 map-delete = Löschen
 map-add-pin = Neuer Marker
@@ -341,6 +342,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -363,8 +375,6 @@ overlay-zoom-in-hotkey = Minimap-Zoom +
 overlay-zoom-in-hotkey-hint = zoomt auf der Minimap rein, nur bei aktivem Spielfenster
 overlay-zoom-out-hotkey = Minimap-Zoom −
 overlay-zoom-out-hotkey-hint = zoomt auf der Minimap raus, nur bei aktivem Spielfenster
-overlay-pin-here-hotkey = Marker hier setzen
-overlay-pin-here-hotkey-hint = setzt einen Marker an der Spielerposition, mit Spielbild; nur bei aktivem Spielfenster
 overlay-exclusive-title = Exklusives Vollbild
 overlay-exclusive-body = Im exklusiven Vollbild kann es sein, dass das Overlay nicht erscheint oder sich das Spiel minimiert. Am besten in den Videoeinstellungen des Spiels auf „Randloses Fenster“ umstellen.
 overlay-exclusive-chip = Exklusives Vollbild · auf randlos wechseln

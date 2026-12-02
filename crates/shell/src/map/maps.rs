@@ -40,6 +40,8 @@ type Camera = Box<dyn Fn(&App) -> Option<(f64, f64, f64)>>;
 pub enum MapsEvent {
     /// The tiles remembered absent may be there now: the stage asks for them again.
     Retile,
+    /// PIN HERE WITH A SHOT in the map: whoever takes the shot answers with `pin_here`.
+    PinWithShot,
 }
 
 pub struct Maps {
@@ -221,11 +223,18 @@ impl Maps {
         });
     }
 
+    pub(super) fn ask_shot_pin(&mut self, cx: &mut Context<Self>) {
+        cx.emit(MapsEvent::PinWithShot);
+    }
+
     /// Marks the chosen map stale at its source, forgets its tiles remembered absent and loads it again.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(offer) = self.offers.get(self.chosen).cloned() else { return };
-        let Load::Ready(map) = &self.board.read(cx).map else { return };
-        let templates: Vec<String> = map.tile_sets.iter().map(|set| set.tiles.template.clone()).collect();
+        // A map that failed or still loads is asked again too; it has no tiles to forget yet.
+        let templates: Vec<String> = match &self.board.read(cx).map {
+            Load::Ready(map) => map.tile_sets.iter().map(|set| set.tiles.template.clone()).collect(),
+            _ => Vec::new(),
+        };
         self.registry.refresh(&offer.id);
         let (tiles, board) = (self.tiles.clone(), self.board.downgrade());
         // As `_load`: choosing another map or language drops it.

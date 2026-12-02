@@ -1,5 +1,5 @@
-//! The sidebar's tree: TELEPORT HEIGHT, the user's pins, the hidden ones, regions, then the categories, whose boxes
-//! show or hide all their groups and whose groups open their lists.
+//! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories, whose boxes show or hide all
+//! their groups and whose groups open their lists.
 
 use std::collections::HashSet;
 
@@ -12,7 +12,7 @@ use tweak_ui::{
     widgets::{Check, Press, checkbox, clipped, control, icon, list_row, text},
 };
 
-use super::{ICON, Sidebar, section, teleport, tri};
+use super::{ICON, Sidebar, section, tri};
 use crate::{
     map::{board::Board, markers::legible},
     ui::{assets::Icon, key, text::t},
@@ -21,9 +21,6 @@ use crate::{
 impl Sidebar {
     pub(super) fn tree(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        if teleport::lift_shown(board) {
-            rows.push(self.lift_row(cx).into_any_element());
-        }
         rows.extend(self.marks_section(board, cx));
         rows.extend(self.hidden_section(map, board, cx));
         rows.extend(self.regions(map, board, cx));

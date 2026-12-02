@@ -35,7 +35,7 @@ use crate::{
     library::{GamePicker, Library, Marks, Sidebar, sidebar_edge, vacant},
     log_view::{LogEvent, LogView},
     map::{MapEvent, MapView, Maps, map_panel, paneled},
-    overlay::{Entered, Hud, InGame, Layer, OverlaySettings},
+    overlay::{Entered, Hud, InGame, Layer, OverlaySettings, pin_caps},
     plugins::{Plugins, PluginsView},
     remote::{Remote, RemoteView, Serve},
     resources::{Resources, ResourcesEvent, ResourcesView},
@@ -124,15 +124,6 @@ impl Page {
         let maps = cx.new(|cx| Maps::new(registry.clone(), &paths, library.clone(), runs.clone(), trainers.clone(), &sources, cx));
         // The map panel reads the open game's offers and the titles to link.
         cx.observe(&maps, |_, _, cx| cx.notify()).detach();
-        let map = cx.new(|cx| MapView::new(maps.clone(), &library, &paths, window, cx));
-        cx.subscribe_in(&map, window, |page, map, _: &MapEvent, window, cx| {
-            // Over a game the map is a dock, and Escape's last step leaves the overlay.
-            if page.layer.read(cx).is_over() {
-                return page.layer.read(cx).leave();
-            }
-            map.update(cx, |map, cx| map.hide(window, cx));
-        })
-        .detach();
         let resources = cx.new(|cx| Resources::new(registry.clone(), &paths, &sources, cx));
         let plugins = cx.new(|cx| Plugins::new(plugins, cx));
         // Only a source the page reads from reloads it: a plugin's answer cache must not stop a live trainer.
@@ -152,6 +143,16 @@ impl Page {
         });
         let hotkeys = cx.new(|cx| Hotkeys::new(&paths, &library, trainers.clone(), runs.clone(), input, window, cx));
         cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
+        let pin_caps = pin_caps(&layer, &hotkeys, &trainers, cx);
+        let map = cx.new(|cx| MapView::new(maps.clone(), &library, &paths, pin_caps, window, cx));
+        cx.subscribe_in(&map, window, |page, map, _: &MapEvent, window, cx| {
+            // Over a game the map is a dock, and Escape's last step leaves the overlay.
+            if page.layer.read(cx).is_over() {
+                return page.layer.read(cx).leave();
+            }
+            map.update(cx, |map, cx| map.hide(window, cx));
+        })
+        .detach();
         let cheat_list =
             cx.new(|cx| CheatList::new(library.clone(), trainers.clone(), runs.clone(), hotkeys.clone(), picker.clone(), window, cx));
         cx.observe(&cheat_list, |_, _, cx| cx.notify()).detach();

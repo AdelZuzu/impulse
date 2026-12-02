@@ -286,7 +286,8 @@ map-teleport = เทเลพอร์ต
 map-teleport-here = เทเลพอร์ตมาที่นี่
 map-teleport-height = ความสูงเทเลพอร์ต
 map-teleport-height-hint = บวกเพิ่มกับความสูงเมื่อเทเลพอร์ตไปยังหมุดและจุดของแผนที่ ในหน่วยของเกม
-map-pin-position = ปักหมุดที่ตำแหน่งผู้เล่น
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = ยืนยัน
 map-delete = ลบ
 map-add-pin = เพิ่มหมุดของฉัน
@@ -329,6 +330,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -351,8 +363,6 @@ overlay-zoom-in-hotkey = ซูมเข้ามินิแมพ
 overlay-zoom-in-hotkey-hint = ขยายมินิแมพเข้าใกล้ ใช้ได้เฉพาะตอนเกมอยู่หน้าสุด
 overlay-zoom-out-hotkey = ซูมออกมินิแมพ
 overlay-zoom-out-hotkey-hint = ย่อมินิแมพให้ไกลออก ใช้ได้เฉพาะตอนเกมอยู่หน้าสุด
-overlay-pin-here-hotkey = ปักหมุดที่นี่
-overlay-pin-here-hotkey-hint = ปักหมุดที่ตำแหน่งของคุณ พร้อมภาพจากเกม ใช้ได้เฉพาะตอนเกมอยู่หน้าสุด
 overlay-exclusive-title = เต็มจอแบบเอ็กซ์คลูซีฟ
 overlay-exclusive-body = เกมนี้รันแบบเต็มจอเอ็กซ์คลูซีฟ โอเวอร์เลย์อาจไม่แสดง และเกมอาจย่อหน้าต่าง เพื่อผลลัพธ์ที่ดีที่สุด ให้เปลี่ยนเกมเป็นหน้าต่างไร้ขอบในการตั้งค่าภาพ
 overlay-exclusive-chip = เต็มจอแบบเอ็กซ์คลูซีฟ: เปลี่ยนเกมเป็นหน้าต่างไร้ขอบ

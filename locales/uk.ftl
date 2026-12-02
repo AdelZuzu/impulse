@@ -308,7 +308,8 @@ map-teleport = Телепорт
 map-teleport-here = Телепорт сюди
 map-teleport-height = Висота телепорту
 map-teleport-height-hint = Додається до висоти телепорту до міток і місць карти, в одиницях гри
-map-pin-position = Мітка там, де стоїть гравець
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Підтвердити
 map-delete = Видалити
 map-add-pin = Додати мітку
@@ -356,6 +357,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -378,8 +390,6 @@ overlay-zoom-in-hotkey = Мінікарта +
 overlay-zoom-in-hotkey-hint = збільшує масштаб мінікарти, лише коли вікно гри активне
 overlay-zoom-out-hotkey = Мінікарта −
 overlay-zoom-out-hotkey-hint = зменшує масштаб мінікарти, лише коли вікно гри активне
-overlay-pin-here-hotkey = Мітка тут
-overlay-pin-here-hotkey-hint = ставить мітку там, де стоїть гравець, зі знімком гри; працює, лише коли вікно гри активне
 overlay-exclusive-title = Ексклюзивний повний екран
 overlay-exclusive-body = В ексклюзивному повноекранному режимі оверлей може не з'явитися, а гра може згорнутися. Щоб оверлей працював краще, виберіть віконний режим без рамки в налаштуваннях графіки гри.
 overlay-exclusive-chip = Ексклюзивний екран: виберіть режим без рамки

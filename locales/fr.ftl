@@ -304,7 +304,8 @@ map-teleport = Téléporter
 map-teleport-here = Téléporter ici
 map-teleport-height = Hauteur de téléportation
 map-teleport-height-hint = S'ajoute à la hauteur d'une téléportation vers les repères et points de la carte, en unités du jeu
-map-pin-position = Un repère là où se trouve le joueur
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = Confirmer
 map-delete = Supprimer
 map-add-pin = Nouveau repère
@@ -350,6 +351,17 @@ map-axis-z = Z
 # map-zoom-in = Zoom in
 # map-zoom-out = Zoom out
 # map-layers = Layers
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -372,8 +384,6 @@ overlay-zoom-in-hotkey = Zoom + minicarte
 overlay-zoom-in-hotkey-hint = zoome sur la minicarte, uniquement quand le jeu est au premier plan
 overlay-zoom-out-hotkey = Zoom − minicarte
 overlay-zoom-out-hotkey-hint = élargit la vue sur la minicarte, uniquement quand le jeu est au premier plan
-overlay-pin-here-hotkey = Repère ici
-overlay-pin-here-hotkey-hint = place un repère là où se trouve le joueur, avec une capture du jeu, uniquement quand le jeu est au premier plan
 overlay-exclusive-title = Plein écran exclusif
 overlay-exclusive-body = En plein écran exclusif, l'overlay risque de ne pas s'afficher et la fenêtre du jeu peut se réduire. Pour éviter ça, choisissez le mode « Fenêtré sans bordure » dans les réglages vidéo du jeu.
 overlay-exclusive-chip = Plein écran exclusif : passez en fenêtré sans bordure

@@ -20,7 +20,10 @@ use tweak_ui::{
 use super::{Card, found_button, media::paste_into};
 use crate::{
     Load,
-    map::board::{Board, Target, plane},
+    map::{
+        board::{Board, Target, plane},
+        decimal,
+    },
     ui::{
         assets::Icon,
         input::{input, relabel},
@@ -115,8 +118,7 @@ impl Card {
         let Some(old) = shown_position(self.board.read(cx), &target) else { return };
         let mut position = old;
         for (value, field) in position.iter_mut().zip(&self.mark_axes) {
-            let text = field.read(cx).value().trim().replace(',', ".");
-            if let Some(typed) = text.parse::<f64>().ok().filter(|typed| typed.is_finite())
+            if let Some(typed) = decimal(&field.read(cx).value())
                 && axis(typed) != axis(*value)
             {
                 *value = typed;

@@ -285,7 +285,8 @@ map-teleport = テレポート
 map-teleport-here = ここにテレポート
 map-teleport-height = テレポート時の高さ
 map-teleport-height-hint = マップのピンや地点にテレポートする際に加算する高さ（ゲーム内の単位）
-map-pin-position = プレイヤーの現在位置にピンを配置
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = 確認
 map-delete = 削除
 map-add-pin = カスタムピンを追加
@@ -328,6 +329,17 @@ map-follow = プレイヤーに追従
 map-zoom-in = 拡大
 map-zoom-out = 縮小
 map-layers = レイヤー
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -350,8 +362,6 @@ overlay-zoom-in-hotkey = ミニマップを拡大
 overlay-zoom-in-hotkey-hint = ミニマップを拡大します。ゲームが最前面にある間のみ有効
 overlay-zoom-out-hotkey = ミニマップを縮小
 overlay-zoom-out-hotkey-hint = ミニマップを縮小します。ゲームが最前面にある間のみ有効
-overlay-pin-here-hotkey = 現在位置にピンを追加
-overlay-pin-here-hotkey-hint = 現在位置にゲームのスクリーンショット付きのピンを追加します。ゲームが最前面にある間のみ有効
 overlay-exclusive-title = 排他フルスクリーン
 overlay-exclusive-body = このゲームは排他フルスクリーンで実行されています。オーバーレイが表示されなかったり、ゲームが最小化されたりする場合があります。快適に使用するには、ゲームの画面設定でボーダーレスウィンドウに切り替えてください。
 overlay-exclusive-chip = 排他フルスクリーン：ボーダーレスに切り替えてください

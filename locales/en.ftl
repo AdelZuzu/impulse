@@ -286,7 +286,8 @@ map-teleportable-only = Teleportable only
 map-teleport-here = Teleport here
 map-teleport-height = Teleport height
 map-teleport-height-hint = Added to the height of a teleport to the map's pins and points, in the game's units
-map-pin-position = A pin where the player stands
+map-pin-here = Pin here
+map-pin-shot = Pin here with a shot
 map-confirm = Confirm
 map-delete = Delete
 map-add-pin = Add my pin
@@ -329,6 +330,17 @@ map-follow = Follow player
 map-zoom-in = Zoom in
 map-zoom-out = Zoom out
 map-layers = Layers
+map-style = Map style
+map-show-on-map = Show on map
+map-more = More
+map-keys-game = With the game in front
+map-pin-off = Start the game to pin where you stand
+map-keys-map = In the map
+map-find = Search
+map-sidebar-key = Ctrl B
+map-follow-key = F
+map-found-key = M
+map-teleport-key = T
 
 ## Overlay
 
@@ -351,8 +363,6 @@ overlay-zoom-in-hotkey = Minimap zoom in
 overlay-zoom-in-hotkey-hint = zooms the minimap in
 overlay-zoom-out-hotkey = Minimap zoom out
 overlay-zoom-out-hotkey-hint = zooms the minimap out
-overlay-pin-here-hotkey = Pin here
-overlay-pin-here-hotkey-hint = pins where you stand, with a screenshot
 overlay-exclusive-title = Exclusive fullscreen
 overlay-exclusive-body = This game runs in exclusive fullscreen, where the overlay may not show and the game may minimize. For the best result, switch the game to borderless windowed in its video settings.
 overlay-exclusive-chip = Exclusive fullscreen: switch the game to borderless

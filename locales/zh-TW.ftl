@@ -285,7 +285,8 @@ map-teleport = 傳送
 map-teleport-here = 傳送到這裡
 map-teleport-height = 傳送高度
 map-teleport-height-hint = 疊加在傳送到地圖標記與地點的高度上，單位為遊戲單位
-map-pin-position = 在玩家所在位置放一個標記
+# map-pin-here = Pin here
+# map-pin-shot = Pin here with a shot
 map-confirm = 確認
 map-delete = 刪除
 map-add-pin = 新增我的標記
@@ -328,6 +329,17 @@ map-follow = 追蹤玩家
 map-zoom-in = 放大
 map-zoom-out = 縮小
 map-layers = 圖層
+# map-style = Map style
+# map-show-on-map = Show on map
+# map-more = More
+# map-keys-game = With the game in front
+# map-pin-off = Start the game to pin where you stand
+# map-keys-map = In the map
+# map-find = Search
+# map-sidebar-key = Ctrl B
+# map-follow-key = F
+# map-found-key = M
+# map-teleport-key = T
 
 ## Overlay
 
@@ -350,8 +362,6 @@ overlay-zoom-in-hotkey = 小地圖放大
 overlay-zoom-in-hotkey-hint = 拉近小地圖視野；只在遊戲位於前景時生效
 overlay-zoom-out-hotkey = 小地圖縮小
 overlay-zoom-out-hotkey-hint = 拉遠小地圖視野；只在遊戲位於前景時生效
-overlay-pin-here-hotkey = 在此放置標記
-overlay-pin-here-hotkey-hint = 在玩家所在位置放置標記並附遊戲截圖；只在遊戲位於前景時生效
 overlay-exclusive-title = 獨佔全螢幕
 overlay-exclusive-body = 此遊戲正以獨佔全螢幕模式執行，重疊介面可能無法顯示，且遊戲視窗可能會被最小化。為獲得最佳體驗，請在遊戲的影像設定中改為「無邊框視窗化」。
 overlay-exclusive-chip = 獨佔全螢幕：請將遊戲改為無邊框視窗化

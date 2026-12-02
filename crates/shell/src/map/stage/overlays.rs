@@ -1,5 +1,5 @@
-//! What floats over the map and moves with it: the hovered pin's chip, the right click menu,
-//! the buttons and layers, the player's readout.
+//! What floats over the map and moves with it: the hovered pin's chip, the right click menu, the corner's buttons
+//! and menus, the player's readout.
 
 use client::map::state::View;
 use gpui_kit::{
@@ -9,19 +9,21 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use i18n::Key;
 use model::Map;
 use tweak_ui::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Size, Tip, Variant, WithTip, button, control as kit_control, icon, list_row, pop, text, tip},
+    widgets::{Press, Size, Variant, button, control as kit_control, icon, pop, radio_group, rule, switch, text},
 };
 
-use super::{Stage, input::KEY_ZOOM};
+use super::{Menu, Stage, input::KEY_ZOOM};
 use crate::{
     map::{
         BUTTON, MARGIN,
         board::Board,
         kind,
         markers::HEAD_ABOVE,
+        more::{menu_row, menu_title},
         picture::{fill, picture, stand_in},
         plain,
     },
@@ -39,6 +41,7 @@ const CHIP_WIDTH: f32 = 260.;
 const CHIP_PICTURE: f32 = 146.;
 // The chip's height below its picture, about.
 const CHIP_TEXT: f32 = 76.;
+const LAYERS_WIDTH: f32 = 260.;
 
 impl Stage {
     /// The pin the cursor rests on, beside it: its picture across the top, then what it is.
@@ -126,47 +129,56 @@ impl Stage {
         Some(menu.into_any_element())
     }
 
-    /// Bottom right: follow the player, pin the player's position, zoom, layers.
-    pub(super) fn buttons(&self, map: &Map, board: &Board, cx: &Context<Self>) -> impl IntoElement {
+    /// Bottom right: follow the player, zoom, layers and `⋯`, whose REFRESH stays while no map shows; the menu open
+    /// beside them. None on the minimap.
+    pub(super) fn corner(&self, map: Option<&Map>, board: &Board, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let more = self.more.as_ref()?;
         let tk = tokens(cx);
-        let locate = board.player.filter(|_| map.frame.is_some()).map(|_| {
-            let pin = board.here;
-            let (first, last) = (if pin { Corner::Top } else { Corner::All }, Corner::Bottom);
-            let follow = control("map-follow", t(cx, key::MAP_FOLLOW), Icon::Player, self.follow, first, cx)
+        let follow = map.filter(|map| board.player.is_some() && map.frame.is_some()).map(|_| {
+            let follow = control("map-follow", t(cx, key::MAP_FOLLOW), Icon::Player, self.follow, Corner::All, cx)
                 .aria_toggled(if self.follow { Toggled::True } else { Toggled::False })
-                .on_press(cx.listener(|stage, _, _, cx| {
-                    stage.follow ^= true;
-                    stage.center_on_player();
-                    cx.notify();
-                }));
-            let hint = t(cx, key::MAP_PIN_POSITION);
-            let at_player = pin.then(|| {
-                control("map-pin-position", hint.clone(), Icon::Pin, false, last, cx)
-                    .on_press(cx.listener(|stage, _, _, cx| stage.board.update(cx, |board, cx| board.mark_player(cx))))
-            });
-            let cells = [(follow, None)].into_iter().chain(at_player.map(|button| (button, Some(tip(hint))))).collect();
-            plate(self.follow, cells, cx)
+                .on_press(cx.listener(|stage, _, _, cx| stage.toggle_follow(cx)));
+            plate(self.follow, vec![follow], cx)
         });
-        let zoom_in = control("map-zoom-in", t(cx, key::MAP_ZOOM_IN), Icon::Plus, false, Corner::Top, cx)
-            .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(KEY_ZOOM, cx)));
-        let zoom_out = control("map-zoom-out", t(cx, key::MAP_ZOOM_OUT), Icon::Minus, false, Corner::Bottom, cx)
-            .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(1. / KEY_ZOOM, cx)));
-        let layers = control("map-layers", t(cx, key::MAP_LAYERS), Icon::Layers, self.layers_open, Corner::All, cx)
-            .aria_expanded(self.layers_open)
-            .on_press(cx.listener(|stage, _, _, cx| {
-                stage.layers_open ^= true;
-                cx.notify();
-            }));
-        let layers = plate(self.layers_open, vec![(layers, None)], cx);
-        h_flex()
-            .occlude()
-            .absolute()
-            .right(px(MARGIN))
-            .bottom(px(MARGIN))
-            .items_end()
-            .gap(tk.u(2.))
-            .when(self.layers_open, |row| row.child(layers_menu(map, board, cx)))
-            .child(v_flex().gap(tk.u(2.)).children(locate).child(plate(false, vec![(zoom_in, None), (zoom_out, None)], cx)).child(layers))
+        let zoom = map.map(|_| {
+            let zoom_in = control("map-zoom-in", t(cx, key::MAP_ZOOM_IN), Icon::Plus, false, Corner::Top, cx)
+                .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(KEY_ZOOM, cx)));
+            let zoom_out = control("map-zoom-out", t(cx, key::MAP_ZOOM_OUT), Icon::Minus, false, Corner::Bottom, cx)
+                .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(1. / KEY_ZOOM, cx)));
+            plate(false, vec![zoom_in, zoom_out], cx)
+        });
+        let (layers_open, more_open) = (self.menu == Menu::Layers, self.menu == Menu::More);
+        let layers = map.map(|_| {
+            control("map-layers", t(cx, key::MAP_LAYERS), Icon::Layers, layers_open, Corner::Top, cx)
+                .aria_expanded(layers_open)
+                .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::Layers, window, cx)))
+        });
+        let dots =
+            control("map-more", t(cx, key::MAP_MORE), Icon::More, more_open, if map.is_some() { Corner::Bottom } else { Corner::All }, cx)
+                .aria_expanded(more_open)
+                .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::More, window, cx)));
+        let menus = plate(layers_open || more_open, layers.into_iter().chain([dots]).collect(), cx);
+        let menu = match (self.menu, map) {
+            (Menu::Layers, Some(map)) => Some(layers_menu(map, board, cx).into_any_element()),
+            (Menu::More, _) => Some(more.clone().into_any_element()),
+            _ => None,
+        };
+        // A short stage, a small MAP dock's, scrolls the menu rather than cutting its top; unpainted, it has no height.
+        let room = self.bounds.size.height - px(2. * MARGIN);
+        let menu =
+            menu.map(|menu| div().id("map-corner-menu").when(room > px(0.), |scroll| scroll.max_h(room)).overflow_y_scroll().child(menu));
+        Some(
+            h_flex()
+                .track_focus(&self.corner_focus)
+                .occlude()
+                .absolute()
+                .right(px(MARGIN))
+                .bottom(px(MARGIN))
+                .items_end()
+                .gap(tk.u(2.))
+                .children(menu)
+                .child(v_flex().gap(tk.u(2.)).children(follow).children(zoom).child(menus)),
+        )
     }
 
     /// Where the player is, and what went wrong last.
@@ -199,58 +211,43 @@ impl Stage {
     }
 }
 
-/// The map's tile sets, when it has more than one, then its layers: grouping on the minimap for a map it shows, the
-/// rises while the player's height is told.
-fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> impl IntoElement {
+/// MAP STYLE, the map's tile sets when it has more than one, then SHOW ON MAP: its layers, grouping on the minimap for a
+/// map it shows, the rises while the player's height is told.
+fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> Div {
     let (tk, view) = (tokens(cx), board.saved.view());
-    let option = |id: (&'static str, usize), role: Aria, label: SharedString, on: bool| {
-        let row = list_row(id, false, cx)
-            .h(px(28.))
-            .px(tk.u(2.5))
-            .gap(tk.u(2.5))
-            .child(
-                div()
-                    .size(px(11.))
-                    .flex_none()
-                    .rounded(tk.radius(Radius::Sm))
-                    .border_1()
-                    .border_color(if on { tk.color.accent.base } else { tk.color.stroke_3 })
-                    .when(on, |check| check.bg(tk.color.accent.base)),
-            )
-            .child(text(Text::Tag, label.clone(), cx).text_color(if on { tk.color.text_1 } else { tk.color.text_3 }));
-        kit_control(row, role, label, cx).aria_toggled(if on { Toggled::True } else { Toggled::False })
+    let title = |label: Key| menu_title(label, cx);
+    let layer = |slot: usize, label: Key, on: bool, flip: fn(&mut View)| {
+        let label = t(cx, label);
+        let switch = switch(("map-layer", slot), label.clone(), on, cx)
+            .on_press(cx.listener(move |stage, _, _, cx| stage.board.update(cx, |board, cx| board.filter(flip, cx))));
+        menu_row(label, switch, cx)
     };
-    let layer = |slot: usize, label: SharedString, on: bool, flip: fn(&mut View)| {
-        option(("map-layer", slot), Aria::CheckBox, label, on)
-            .on_press(cx.listener(move |stage, _, _, cx| stage.board.update(cx, |board, cx| board.filter(flip, cx))))
-    };
-    let chosen = view.tile_set_of(map).0;
-    let sets = map.tile_sets.iter().enumerate().map(|(index, set)| {
-        let id = set.id.clone();
-        option(("map-tiles", index), Aria::RadioButton, source_text(cx, &set.name), index == chosen).on_press(cx.listener(
-            move |stage, _, _, cx| {
-                let id = id.clone();
-                stage.board.update(cx, |board, cx| board.filter(|view| view.tile_set = Some(id), cx));
-            },
-        ))
+    let style = (map.tile_sets.len() > 1).then(|| {
+        let ids: Vec<String> = map.tile_sets.iter().map(|set| set.id.clone()).collect();
+        let names = map.tile_sets.iter().map(|set| source_text(cx, &set.name));
+        let stage = cx.weak_entity();
+        let pick = move |at: usize, _: &mut Window, cx: &mut App| {
+            let id = ids[at].clone();
+            stage.update(cx, |stage, cx| stage.board.update(cx, |board, cx| board.filter(|view| view.tile_set = Some(id), cx))).ok();
+        };
+        let sets = radio_group("map-style", t(cx, key::MAP_STYLE), names, view.tile_set_of(map).0, pick).px(tk.u(2.5)).pb(tk.u(1.5));
+        v_flex().child(title(key::MAP_STYLE)).child(sets).child(rule(cx))
     });
     pop(cx)
-        .w(px(170.))
+        .w(px(LAYERS_WIDTH))
         .p(tk.u(1.))
         .flex()
         .flex_col()
-        .when(map.tile_sets.len() > 1, |menu| menu.child(v_flex().children(sets)).child(div().h(px(1.)).my(tk.u(1.)).bg(tk.color.stroke_1)))
-        .when(!map.labels.is_empty(), |menu| menu.child(layer(0, t(cx, key::MAP_LAYER_LABELS), view.labels, |view| view.labels ^= true)))
-        .when(!map.regions.is_empty(), |menu| {
-            menu.child(layer(1, t(cx, key::MAP_LAYER_REGIONS), view.regions, |view| view.regions ^= true))
-        })
-        .child(layer(2, t(cx, key::MAP_LAYER_CLUSTERS), view.clusters, |view| view.clusters ^= true))
+        .children(style)
+        .child(title(key::MAP_SHOW_ON_MAP))
+        .when(!map.labels.is_empty(), |menu| menu.child(layer(0, key::MAP_LAYER_LABELS, view.labels, |view| view.labels ^= true)))
+        .when(!map.regions.is_empty(), |menu| menu.child(layer(1, key::MAP_LAYER_REGIONS, view.regions, |view| view.regions ^= true)))
+        .child(layer(2, key::MAP_LAYER_CLUSTERS, view.clusters, |view| view.clusters ^= true))
         .when(view.clusters && map.frame.is_some(), |menu| {
-            // Under its square: a choice within the one above.
-            let mini = layer(3, t(cx, key::MAP_LAYER_MINI_CLUSTERS), view.mini_clusters, |view| view.mini_clusters ^= true);
-            menu.child(mini.pl(tk.u(7.5)))
+            let mini = layer(3, key::MAP_LAYER_MINI_CLUSTERS, view.mini_clusters, |view| view.mini_clusters ^= true);
+            menu.child(mini)
         })
-        .when(board.here, |menu| menu.child(layer(4, t(cx, key::MAP_LAYER_RISES), view.rises, |view| view.rises ^= true)))
+        .when(board.here, |menu| menu.child(layer(4, key::MAP_LAYER_RISES, view.rises, |view| view.rises ^= true)))
 }
 
 #[derive(Clone, Copy)]
@@ -281,9 +278,8 @@ fn control(id: &'static str, name: SharedString, glyph: Icon, on: bool, corner: 
     kit_control(face, Aria::Button, name, cx)
 }
 
-/// One panel for its buttons, a hairline between them: a panel each would be a glass each, seamed where they meet. A
-/// button may carry a tip.
-fn plate(on: bool, buttons: Vec<(Stateful<Div>, Option<Tip>)>, cx: &App) -> Div {
+/// One panel for its buttons, a hairline between them: a panel each would be a glass each, seamed where they meet.
+fn plate(on: bool, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
     let tk = tokens(cx);
     let hairline = tk.material.pop.stroke;
     pop(cx)
@@ -293,11 +289,10 @@ fn plate(on: bool, buttons: Vec<(Stateful<Div>, Option<Tip>)>, cx: &App) -> Div 
         .h(px(BUTTON * buttons.len() as f32))
         .flex()
         .flex_col()
-        .children(buttons.into_iter().enumerate().map(|(at, (button, hint))| {
-            let button = button.flex_1().w_full().when(at > 0, |button| button.border_t_1().border_color(hairline));
-            match hint {
-                Some(hint) => button.tip(hint).into_any_element(),
-                None => button.into_any_element(),
-            }
-        }))
+        .children(
+            buttons
+                .into_iter()
+                .enumerate()
+                .map(|(at, button)| button.flex_1().w_full().when(at > 0, |button| button.border_t_1().border_color(hairline))),
+        )
 }
