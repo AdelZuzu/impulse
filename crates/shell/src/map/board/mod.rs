@@ -21,6 +21,7 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Su
 use model::{Failure, Icon, Locale, Map, Point, Ref, Snapshot};
 
 pub use media::{Attach, Target};
+pub use teleport::Abilities;
 
 use listing::Scope;
 
@@ -87,6 +88,8 @@ pub struct Board {
     pub note: Option<Failure>,
     // The open game's TELEPORT HEIGHT, which `Maps` keeps here.
     lift: f64,
+    // What the open game's trainer can do, run or not; `Maps` keeps it here.
+    abilities: Abilities,
     // The player's position is asked for only while the map is on screen, this often.
     open: bool,
     every: Duration,
@@ -135,6 +138,7 @@ impl Board {
             here: false,
             note: None,
             lift: 0.,
+            abilities: Abilities::default(),
             open: false,
             every,
             saves,

@@ -15,7 +15,7 @@ use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Task};
 use model::{Locale, MapOffer, Ref, Snapshot, SourceId};
 
 use super::{
-    board::{Board, show},
+    board::{Abilities, Board, show},
     live::{LiveMap, LiveRun},
     titles::{Titles, TitlesEvent},
 };
@@ -24,7 +24,7 @@ use crate::{
     library::{Library, LibraryEvent},
     run::{RunEvent, Runs},
     sources::{Sources, SourcesChanged},
-    trainer::Trainers,
+    trainer::{TrainerEvent, Trainers},
     ui::text::{Texts, content_locale},
 };
 
@@ -91,6 +91,15 @@ impl Maps {
         cx.subscribe(&runs, |maps, _, event: &RunEvent, cx| {
             if !matches!(event, RunEvent::Pressed(_)) {
                 maps.follow(cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&trainers, |maps, _, event: &TrainerEvent, cx| {
+            // A copy shows (`Installed`), or goes with no other yet (`Changed`, as a switch's load).
+            if let TrainerEvent::Installed(game) | TrainerEvent::Changed(game) = event
+                && maps.game.as_ref() == Some(game)
+            {
+                maps.follow_trainer(Some(game), cx);
             }
         })
         .detach();
@@ -259,6 +268,7 @@ impl Maps {
         if moved {
             let lift = id.as_ref().and_then(|id| self.trainers.read(cx).game_profile(id).teleport_lift).unwrap_or(0.);
             self.board.update(cx, |board, cx| board.set_lift(lift, cx));
+            self.follow_trainer(id.as_ref(), cx);
             (self.game, self.asked, self._offers) = (id, None, Task::ready(()));
             self.discovered.clear();
         }
@@ -407,6 +417,13 @@ impl Maps {
         if self.live_map.read(cx).ready(cx) {
             self.live_map.update(cx, |live, cx| live.zoom_by(levels, cx));
         }
+    }
+
+    /// The board shows what the open game's trainer can do, from its copy on show.
+    fn follow_trainer(&self, game: Option<&GameId>, cx: &mut Context<Self>) {
+        let sheet = game.and_then(|game| self.trainers.read(cx).sheet(game));
+        let abilities = sheet.map_or_else(Abilities::default, |sheet| Abilities { location: sheet.location, teleport: sheet.teleport });
+        self.board.update(cx, |board, cx| board.set_abilities(abilities, cx));
     }
 
     /// The open map follows the live run of its game; the minimap the live run, wherever.

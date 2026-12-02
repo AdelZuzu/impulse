@@ -75,10 +75,10 @@ impl Board {
         self.listed(map, index) && (self.searching() || !self.saved.view().hidden_groups.contains(&group(map, &map.pins[index]).id))
     }
 
-    /// The filters: never a hidden pin; TELEPORTABLE ONLY counts on a map that teleports.
+    /// The filters: never a hidden pin; TELEPORTABLE ONLY counts where the trainer teleports.
     fn passes(&self, map: &Map, pin: &Pin) -> bool {
         let (view, found) = (self.saved.view(), self.saved.found(&pin.id));
-        let unplaced = view.teleport_only && map.teleport && pin.position.is_none();
+        let unplaced = view.teleport_only && self.teleports(map) && pin.position.is_none();
         !(self.saved.hidden(&pin.id) || view.unfound_only && found || view.found_only && !found || unplaced)
     }
 

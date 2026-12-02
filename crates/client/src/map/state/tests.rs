@@ -211,20 +211,20 @@ fn a_builtin_view_sets_the_filters_it_is_told_by() {
     let mut view = View::first(&map);
     view.labels = false;
     view.apply(Builtin::Nothing, &map);
-    assert_eq!(view.builtin(&map), Some(Builtin::Nothing));
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
     view.apply(Builtin::Found, &map);
-    assert_eq!(view.builtin(&map), Some(Builtin::Found));
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Found));
     view.apply(Builtin::Unfound, &map);
-    assert_eq!(view.builtin(&map), Some(Builtin::Unfound));
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Unfound));
     assert!(!view.found_only, "found and unfound at once show nothing");
     view.hidden_groups.insert("g".to_owned());
     view.unfound_only = false;
-    assert_eq!(view.builtin(&map), Some(Builtin::Nothing));
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
     view.unfound_only = true;
-    assert_eq!(view.builtin(&map), None);
+    assert_eq!(view.builtin(&map, map.teleport), None);
     view.hidden_labels.insert("Old title".to_owned());
     view.apply(Builtin::Everything, &map);
-    assert_eq!(view.builtin(&map), Some(Builtin::Everything));
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Everything));
     assert!(view.hidden_labels.is_empty(), "an old build's hidden title would hide its region again");
     assert!(!view.labels, "a layer is no part of a view");
 }

@@ -238,10 +238,10 @@ impl View {
         (self.unfound_only, self.found_only, self.teleport_only) = (view == Builtin::Unfound, view == Builtin::Found, false);
     }
 
-    /// The built-in view the filters are, if any.
-    pub fn builtin(&self, map: &Map) -> Option<Builtin> {
+    /// The built-in view the filters are, if any; TELEPORTABLE ONLY counts only where the player `teleports`.
+    pub fn builtin(&self, map: &Map, teleports: bool) -> Option<Builtin> {
         let regions = map.regions.iter().any(|region| self.hidden_regions.contains(&region.id));
-        if regions || self.teleport_only && map.teleport {
+        if regions || self.teleport_only && teleports {
             return None;
         }
         let (hidden, all) = groups(map).fold((0, 0), |(hidden, all), id| (hidden + usize::from(self.hidden_groups.contains(id)), all + 1));

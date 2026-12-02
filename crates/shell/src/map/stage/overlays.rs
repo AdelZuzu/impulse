@@ -9,11 +9,11 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use i18n::Key;
+use i18n::{Arg, Key};
 use model::Map;
 use tweak_ui::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Size, Variant, button, control as kit_control, icon, pop, radio_group, rule, switch, text},
+    widgets::{Press, Side, Size, Variant, WithTip, button, control as kit_control, icon, pop, radio_group, rule, switch, text, tip},
 };
 
 use super::{Menu, Stage, input::KEY_ZOOM};
@@ -30,7 +30,7 @@ use crate::{
     ui::{
         assets::Icon,
         key,
-        text::{failed, t, text as source_text},
+        text::{failed, t, text as source_text, tf},
     },
 };
 
@@ -134,29 +134,48 @@ impl Stage {
     pub(super) fn corner(&self, map: Option<&Map>, board: &Board, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let more = self.more.as_ref()?;
         let tk = tokens(cx);
-        let follow = map.filter(|map| board.player.is_some() && map.frame.is_some()).map(|_| {
-            let follow = control("map-follow", t(cx, key::MAP_FOLLOW), Icon::Player, self.follow, Corner::All, cx)
+        // Where the trainer places the player: off, saying why, until there is a player to follow.
+        let follow = map.filter(|map| board.tracks(map)).map(|_| {
+            let name = t(cx, key::MAP_FOLLOW);
+            let hint = match board.running() {
+                true => tf(cx, key::MAP_WITH_KEY, &[("name", Arg::Str(&name)), ("key", Arg::Str(&t(cx, key::MAP_FOLLOW_KEY)))]),
+                false => t(cx, key::MAP_FOLLOW_OFF),
+            };
+            let follow = control("map-follow", name, Icon::Player, self.follow, Corner::All, cx)
                 .aria_toggled(if self.follow { Toggled::True } else { Toggled::False })
-                .on_press(cx.listener(|stage, _, _, cx| stage.toggle_follow(cx)));
-            plate(self.follow, vec![follow], cx)
+                // Off, it stays focusable: a focus that goes with it would leave the map's keys.
+                .on_press(cx.listener(|stage, _, _, cx| stage.toggle_follow(cx)))
+                .when(board.player.is_none(), |follow| follow.unavailable());
+            plate(self.follow, vec![(follow, hint)], cx)
         });
         let zoom = map.map(|_| {
-            let zoom_in = control("map-zoom-in", t(cx, key::MAP_ZOOM_IN), Icon::Plus, false, Corner::Top, cx)
-                .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(KEY_ZOOM, cx)));
-            let zoom_out = control("map-zoom-out", t(cx, key::MAP_ZOOM_OUT), Icon::Minus, false, Corner::Bottom, cx)
-                .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(1. / KEY_ZOOM, cx)));
+            let (zoom_in, zoom_out) = (t(cx, key::MAP_ZOOM_IN), t(cx, key::MAP_ZOOM_OUT));
+            let zoom_in = (
+                control("map-zoom-in", zoom_in.clone(), Icon::Plus, false, Corner::Top, cx)
+                    .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(KEY_ZOOM, cx))),
+                zoom_in,
+            );
+            let zoom_out = (
+                control("map-zoom-out", zoom_out.clone(), Icon::Minus, false, Corner::Bottom, cx)
+                    .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(1. / KEY_ZOOM, cx))),
+                zoom_out,
+            );
             plate(false, vec![zoom_in, zoom_out], cx)
         });
         let (layers_open, more_open) = (self.menu == Menu::Layers, self.menu == Menu::More);
         let layers = map.map(|_| {
-            control("map-layers", t(cx, key::MAP_LAYERS), Icon::Layers, layers_open, Corner::Top, cx)
+            let name = t(cx, key::MAP_LAYERS);
+            let button = control("map-layers", name.clone(), Icon::Layers, layers_open, Corner::Top, cx)
                 .aria_expanded(layers_open)
-                .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::Layers, window, cx)))
+                .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::Layers, window, cx)));
+            (button, name)
         });
-        let dots =
-            control("map-more", t(cx, key::MAP_MORE), Icon::More, more_open, if map.is_some() { Corner::Bottom } else { Corner::All }, cx)
-                .aria_expanded(more_open)
-                .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::More, window, cx)));
+        let name = t(cx, key::MAP_MORE);
+        let corner = if map.is_some() { Corner::Bottom } else { Corner::All };
+        let dots = control("map-more", name.clone(), Icon::More, more_open, corner, cx)
+            .aria_expanded(more_open)
+            .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::More, window, cx)));
+        let dots = (dots, name);
         let menus = plate(layers_open || more_open, layers.into_iter().chain([dots]).collect(), cx);
         let menu = match (self.menu, map) {
             (Menu::Layers, Some(map)) => Some(layers_menu(map, board, cx).into_any_element()),
@@ -278,8 +297,9 @@ fn control(id: &'static str, name: SharedString, glyph: Icon, on: bool, corner: 
     kit_control(face, Aria::Button, name, cx)
 }
 
-/// One panel for its buttons, a hairline between them: a panel each would be a glass each, seamed where they meet.
-fn plate(on: bool, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
+/// One panel for its buttons, a hairline between them: a panel each would be a glass each, seamed where they meet. Each
+/// button's tip opens toward the map.
+fn plate(on: bool, buttons: Vec<(Stateful<Div>, SharedString)>, cx: &App) -> Div {
     let tk = tokens(cx);
     let hairline = tk.material.pop.stroke;
     pop(cx)
@@ -289,10 +309,8 @@ fn plate(on: bool, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
         .h(px(BUTTON * buttons.len() as f32))
         .flex()
         .flex_col()
-        .children(
-            buttons
-                .into_iter()
-                .enumerate()
-                .map(|(at, button)| button.flex_1().w_full().when(at > 0, |button| button.border_t_1().border_color(hairline))),
-        )
+        .children(buttons.into_iter().enumerate().map(|(at, (button, hint))| {
+            let button = button.flex_1().w_full().when(at > 0, |button| button.border_t_1().border_color(hairline));
+            button.tip(tip(hint).side(Side::Left))
+        }))
 }

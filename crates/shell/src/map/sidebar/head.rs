@@ -80,7 +80,7 @@ impl Sidebar {
             let note = text(Text::Hint, t(cx, key::MAP_UNFINISHED), cx).flex_1().min_w_0().text_color(tk.color.text_3);
             rows.push(notice.child(note).into_any_element());
         }
-        if map.teleport {
+        if board.teleports(map) {
             rows.push(self.teleportable(board, cx).into_any_element());
         }
         rows
@@ -98,7 +98,7 @@ impl Sidebar {
             Builtin::Found => counted(name(view), found),
             Builtin::Nothing => t(cx, name(view)),
         });
-        let current = board.saved.view().builtin(map);
+        let current = board.saved.view().builtin(map, board.teleports(map));
         let at = current.and_then(|current| Builtin::ALL.iter().position(|view| *view == current));
         let shown = at.map_or_else(
             || counted(key::MAP_VIEW_CUSTOM, (0..map.pins.len()).filter(|&index| board.shows(map, index)).count()),

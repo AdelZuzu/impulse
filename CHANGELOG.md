@@ -14,6 +14,7 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - The map's sidebar: VIEW picks Everything, Unfound, Found or Nothing, each with its count of places, and the found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; the map shows only that group meanwhile.
 - The map's corner: LAYERS splits into MAP STYLE and SHOW ON MAP switches; the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT and REFRESH, which also retries a map that failed to load.
 - The map's keys: Ctrl+B the sidebar, F follow, M found, T teleport to the selected place, listed in `⋯`. PIN HERE now pins without a shot (Ctrl+Shift+P) and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in the map's `⋯`.
+- The map shows what needs the player's place or a teleport only where the game's trainer can do it; until the game runs it shows off, saying why. The map's corner buttons have tips.
 
 ## [0.8.1] - 2026-12-01
 

@@ -1,5 +1,5 @@
-//! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys on a map that places the player, TELEPORT
-//! HEIGHT on a map that teleports, the map's own keys, REFRESH.
+//! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys where the trainer places the player (off until
+//! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, REFRESH.
 
 use gpui_kit::{
     AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
@@ -77,8 +77,9 @@ impl More {
     /// A row about to go with the focus in it gives the focus to the map.
     fn drop_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let board = self.board.read(cx);
-        let pins_go = !framed(board) && self.pins_focus.contains_focused(window, cx);
-        let lift_goes = !teleports(board) && self.lift.focus_handle(cx).is_focused(window);
+        let (tracks, teleports) = abilities(board);
+        let pins_go = !tracks && self.pins_focus.contains_focused(window, cx);
+        let lift_goes = !teleports && self.lift.focus_handle(cx).is_focused(window);
         if pins_go || lift_goes {
             window.focus(&self.fallback, cx);
         }
@@ -141,17 +142,17 @@ impl Render for More {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
         let board = self.board.read(cx);
-        let (framed, teleports) = (framed(board), teleports(board));
+        let (tracks, teleports) = abilities(board);
         self.pins = pinnable(board);
         let title = |label: Key| menu_title(label, cx);
-        let pins = framed.then(|| {
+        let pins = tracks.then(|| {
             let [here, shot] = &self.caps.clone();
             v_flex()
                 .track_focus(&self.pins_focus)
                 .child(title(key::MAP_KEYS_GAME))
                 .child(self.pin_row(Pin::Here, here, cx))
                 .child(self.pin_row(Pin::Shot, shot, cx))
-                .when(!self.pins, |pins| {
+                .when(!board.running(), |pins| {
                     pins.child(text(Text::Hint, t(cx, key::MAP_PIN_OFF), cx).px(tk.u(2.5)).pb(tk.u(1.)).text_color(tk.color.text_4))
                 })
                 .child(rule(cx))
@@ -168,7 +169,7 @@ impl Render for More {
         });
         let keys = MAP_KEYS
             .into_iter()
-            .filter(|&(label, _)| (label != key::MAP_FOLLOW || framed) && (label != key::MAP_TELEPORT || teleports))
+            .filter(|&(label, _)| (label != key::MAP_FOLLOW || tracks) && (label != key::MAP_TELEPORT || teleports))
             .map(|(label, keys)| menu_row(t(cx, label), keycap(label.0, t(cx, keys), cx), cx));
         let refresh = self.item("map-refresh", key::MAP_REFRESH, cx).on_press(cx.listener(|more, _, _, cx| {
             more.maps.update(cx, |maps, cx| maps.refresh(cx));
@@ -211,7 +212,7 @@ enum Pin {
     Shot,
 }
 
-/// The map's keys, fixed (`keys.rs`), and their caps: FOLLOW only on a map that places the player, TELEPORT on one that
+/// The map's keys, fixed (`keys.rs`), and their caps: FOLLOW only where the trainer places the player, TELEPORT where it
 /// teleports.
 const MAP_KEYS: [(Key, Key); 5] = [
     (key::MAP_SIDEBAR, key::MAP_SIDEBAR_KEY),
@@ -223,13 +224,13 @@ const MAP_KEYS: [(Key, Key); 5] = [
 
 /// The player's place on a shown map that places them.
 fn pinnable(board: &Board) -> bool {
-    board.here && framed(board)
+    board.here && abilities(board).0
 }
 
-fn framed(board: &Board) -> bool {
-    matches!(&board.map, Load::Ready(map) if map.frame.is_some())
-}
-
-fn teleports(board: &Board) -> bool {
-    matches!(&board.map, Load::Ready(map) if map.teleport)
+/// Whether the trainer places the player, and teleports, on the shown map.
+fn abilities(board: &Board) -> (bool, bool) {
+    match &board.map {
+        Load::Ready(map) => (board.tracks(map), board.teleports(map)),
+        _ => (false, false),
+    }
 }
