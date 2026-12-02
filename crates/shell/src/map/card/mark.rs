@@ -136,8 +136,7 @@ impl Card {
             return mark.position.map(|position| self.coordinates(position, cx).into_any_element());
         }
         let tk = tokens(cx);
-        let labels = [key::MAP_AXIS_X, key::MAP_AXIS_Y, key::MAP_AXIS_Z];
-        let fields = labels.into_iter().zip(&self.mark_axes).map(|(label, field)| {
+        let fields = key::MAP_AXES.into_iter().zip(&self.mark_axes).map(|(label, field)| {
             let name = t(cx, label);
             h_flex()
                 .gap(tk.u(1.))

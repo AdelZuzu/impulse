@@ -125,6 +125,9 @@ impl Board {
             }
             board
                 .update(cx, |board, cx| {
+                    if moved.is_ok() {
+                        cx.emit(BoardEvent::Teleported { to });
+                    }
                     board.note = moved.err();
                     cx.notify();
                 })

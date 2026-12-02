@@ -372,9 +372,9 @@ impl Saved {
     }
 
     /// A pin of the user's at `at`, of the player's game `position` if given, shown with the rest; its id.
-    pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>) -> Rc<str> {
+    pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>, name: String) -> Rc<str> {
         let color = PALETTE[self.pins().count() % PALETTE.len()];
-        self.push(UserPin::new(at, position, color))
+        self.push(UserPin { name, ..UserPin::new(at, position, color) })
     }
 
     /// The map's `pin` as one of the user's, standing in for it: the original hides. Its id.

@@ -30,6 +30,8 @@ use crate::{
 
 mod pin_here;
 
+pub use pin_here::NewPin;
+
 // A closed map keeps its pins this long, so opening it again soon is instant; later they are read from disk again.
 // While a trainer is live in its game, it keeps them until the run ends.
 const KEPT_CLOSED: Duration = Duration::from_secs(3 * 60);

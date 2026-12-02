@@ -10,6 +10,7 @@ mod overlays;
 mod paint;
 mod pins;
 mod rise;
+mod spot;
 mod tiles;
 
 use crate::ui::{
@@ -135,6 +136,7 @@ pub struct Stage {
     more: Option<Entity<More>>,
     // The corner's buttons and menus.
     corner_focus: FocusHandle,
+    spot_focus: FocusHandle,
     follow: bool,
     // The player as drawn, easing toward the board's fixes.
     player: Option<Walk>,
@@ -172,7 +174,7 @@ impl Stage {
                 stage.hover(None, cx);
             }
             BoardEvent::Selected => (stage.shown.target, stage.shown.hovered_mark) = (None, None),
-            BoardEvent::MarkAdded | BoardEvent::MarkMoved => {}
+            BoardEvent::MarkAdded | BoardEvent::MarkMoved | BoardEvent::Teleported { .. } | BoardEvent::MarkDeleted => {}
             BoardEvent::Bring { to, close } => {
                 let board = board.read(cx);
                 if let Load::Ready(map) = &board.map {
@@ -208,6 +210,7 @@ impl Stage {
             menu: Menu::Closed,
             more: None,
             corner_focus: cx.focus_handle(),
+            spot_focus: cx.focus_handle(),
             follow: false,
             player: None,
             live,
@@ -236,16 +239,25 @@ impl Stage {
         }
     }
 
-    /// Escape: the corner's menu or the right click menu; false when neither was open.
+    /// Escape: the corner's menu or THIS SPOT; false when neither was open.
     pub fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.menu != Menu::Closed {
             self.set_menu(Menu::Closed, window, cx);
-        } else if self.shown.target.take().is_some() {
-            cx.notify();
+        } else if self.shown.target.is_some() {
+            self.close_spot(window, cx);
         } else {
             return false;
         }
         true
+    }
+
+    /// A focus in THIS SPOT, a Tab's, goes back to the map with it.
+    fn close_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.spot_focus.contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        self.shown.target = None;
+        cx.notify();
     }
 
     /// FOLLOW ME, while the map places the player.
@@ -412,11 +424,8 @@ impl Render for Stage {
         }
         // The stage's keys (`-`, the arrows) reach the map itself only, never the corner's fields.
         let layer = div().id("map-canvas").relative().size_full().track_focus(&self.focus).key_context(STAGE);
-        let layer = self
-            .bind_keys(layer, cx)
-            .child(canvas)
-            .children(self.chip(&map, board, window, cx))
-            .children(self.target_menu(&map, board, cx));
+        let layer =
+            self.bind_keys(layer, cx).child(canvas).children(self.chip(&map, board, window, cx)).children(self.spot(&map, board, cx));
         stage.child(layer).child(self.readout(board, cx)).children(corner(self, Some(&map))).into_any_element()
     }
 }

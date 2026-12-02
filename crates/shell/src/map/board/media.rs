@@ -43,6 +43,12 @@ pub struct Target {
     id: Rc<str>,
 }
 
+impl Target {
+    pub(super) fn id(&self) -> Rc<str> {
+        self.id.clone()
+    }
+}
+
 impl Board {
     /// The open mark, taken before a picker opens.
     pub fn mark_target(&self) -> Option<Target> {

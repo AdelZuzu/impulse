@@ -44,12 +44,16 @@ pub enum BoardEvent {
     Filtered,
     /// A pin or a mark of the user's was opened or closed.
     Selected,
-    /// The new mark is already open.
+    /// A new mark's card is open: its name takes the focus.
     MarkAdded,
     /// The open mark's place changed: dragged or typed.
     MarkMoved,
     /// The view should show `to`; `close`: near enough to tell pins apart.
     Bring { to: Point, close: bool },
+    /// The trainer moved the player to `to`.
+    Teleported { to: [f64; 3] },
+    /// A pin of the user's was deleted.
+    MarkDeleted,
 }
 
 impl EventEmitter<BoardEvent> for Board {}

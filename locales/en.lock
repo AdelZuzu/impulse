@@ -249,7 +249,7 @@ map-pin-here f4f69fe57cac77dc
 map-pin-shot 7db57b96d0d9c2d1
 map-confirm 9594ea43b65cd25b
 map-delete 0464ccb28cdd8a33
-map-add-pin 65daa4ce8bb7f1a8
+map-add-pin d7f6990a22f3fcf6
 map-my-pin ef0e8c64869e0c86
 map-my-pins db3a9ff2cf893e42
 map-pin-name 9d9a419fb2925672
@@ -293,6 +293,11 @@ map-more 1b861608c191331b
 map-keys-game 4e5309969ce982f7
 map-pin-off 50c03a0ba52926ab
 map-follow-off 2803a5d369a80977
+map-teleport-off bcc1b002b34ec4cb
+map-this-spot 2d70c1cb2864734a
+map-pin-name-new ccead818effaa4e1
+map-teleported 83f9754d12db1ad9
+map-pin-deleted 5814823ecc21075c
 map-with-key e3568f9313786594
 map-keys-map 4d51111d5642ea90
 map-find ed1a3ef7a07dafca

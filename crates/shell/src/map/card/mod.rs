@@ -118,7 +118,13 @@ impl Card {
                 card.near = pin::nearest(board.read(cx));
                 card.fill_mark(board, window, cx);
             }
-            BoardEvent::MarkAdded => card.mark_name.update(cx, |input, cx| input.focus(window, cx)),
+            BoardEvent::MarkAdded => {
+                // Typing replaces the name it was given.
+                card.mark_name.update(cx, |input, cx| {
+                    input.focus(window, cx);
+                    input.select_all(window, cx);
+                });
+            }
             BoardEvent::MarkMoved => card.fill_axes(window, cx),
             _ => {}
         })

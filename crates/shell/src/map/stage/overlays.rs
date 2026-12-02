@@ -1,5 +1,5 @@
-//! What floats over the map and moves with it: the hovered pin's chip, the right click menu, the corner's buttons
-//! and menus, the player's readout.
+//! What floats over the map and moves with it: the hovered pin's chip, the corner's buttons and menus, the player's
+//! readout.
 
 use client::map::state::View;
 use gpui_kit::{
@@ -12,8 +12,8 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use model::Map;
 use tweak_ui::{
-    Radius, Role, Text, tokens,
-    widgets::{Press, Side, Size, Variant, WithTip, button, control as kit_control, icon, pop, radio_group, rule, switch, text, tip},
+    Radius, Text, tokens,
+    widgets::{Press, Side, WithTip, control as kit_control, icon, pop, radio_group, rule, switch, text, tip},
 };
 
 use super::{Menu, Stage, input::KEY_ZOOM};
@@ -34,8 +34,6 @@ use crate::{
     },
 };
 
-// The right click menu's size, about.
-const MENU: (f64, f64) = (150., 70.);
 const CHIP_WIDTH: f32 = 260.;
 // 16:9 across the chip.
 const CHIP_PICTURE: f32 = 146.;
@@ -92,41 +90,6 @@ impl Stage {
             .children(preview)
             .child(info);
         Some(chip.into_any_element())
-    }
-
-    /// What a right click beside the pins offers: a pin of the user's own, the player moved there.
-    pub(super) fn target_menu(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Option<AnyElement> {
-        let (target, camera) = (self.shown.target?, self.camera?);
-        let tk = tokens(cx);
-        let ((x, y), (width, height)) = (camera.to_view(target, self.size()), self.size());
-        let (x, y) = (x.min(width - MENU.0).max(0.), y.min(height - MENU.1).max(0.));
-        let teleport = board.can_teleport_to_plane(map).then(|| {
-            button("map-teleport", t(cx, key::MAP_TELEPORT_HERE), Variant::Soft, Role::Accent, Size::Sm, cx).on_press(cx.listener(
-                move |stage, _, _, cx| {
-                    stage.shown.target = None;
-                    stage.board.update(cx, |board, cx| board.teleport_to_plane(target, cx));
-                },
-            ))
-        });
-        let add = button("map-add-mark", t(cx, key::MAP_ADD_PIN), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(cx.listener(
-            move |stage, _, _, cx| {
-                stage.board.update(cx, |board, cx| {
-                    board.add_mark(target, None, cx);
-                })
-            },
-        ));
-        let menu = pop(cx)
-            .occlude()
-            .absolute()
-            .left(px(x as f32))
-            .top(px(y as f32))
-            .p(tk.u(1.))
-            .flex()
-            .flex_col()
-            .gap(tk.u(1.))
-            .child(add)
-            .children(teleport);
-        Some(menu.into_any_element())
     }
 
     /// Bottom right: follow the player, zoom, layers and `⋯`, whose REFRESH stays while no map shows; the menu open

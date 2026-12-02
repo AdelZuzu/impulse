@@ -27,20 +27,20 @@ use gpui_kit::{
 use model::{Group, Map, MapOffer, Pin};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Edge, Press, Size, Variant, bar, button, icon, icon_button, text, toggle},
+    widgets::{Edge, Press, Size, Toasts, Variant, bar, button, icon, icon_button, text, toast, toggle},
 };
 
 use crate::{
     library::{Library, LibraryEvent},
     ui::{assets::Icon, key, text::t},
 };
-use board::Board;
+use board::{Board, BoardEvent};
 use card::Card;
 pub use keys::bind_keys;
 use keys::{CONTEXT, CloseMap, FindPlace, ToggleSidebar};
 pub use link::TitlePicker;
 pub use live::LiveMap;
-pub use maps::{Maps, MapsEvent};
+pub use maps::{Maps, MapsEvent, NewPin};
 use more::More;
 use panel::{linkable, linked, unlink};
 pub use panel::{map_panel, paneled};
@@ -103,6 +103,18 @@ impl MapView {
         })
         .detach();
         cx.observe(&board, |_, _, cx| cx.notify()).detach();
+        // What the map did where no view shows it.
+        cx.subscribe_in(&board, window, |_, _, event: &BoardEvent, window, cx| {
+            let note = match event {
+                BoardEvent::Teleported { to } => toast(t(cx, key::MAP_TELEPORTED)).description(position_text(*to, cx)),
+                BoardEvent::MarkDeleted => toast(t(cx, key::MAP_PIN_DELETED)),
+                _ => return,
+            };
+            if let Some(toasts) = Toasts::of(window, cx) {
+                toasts.push(note, cx);
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         let more = cx.new(|cx| More::new(maps.clone(), pin_caps, focus.clone(), window, cx));
         let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more, cx));
@@ -256,6 +268,12 @@ impl Render for Minimap {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.stage.clone()
     }
+}
+
+/// A game position as the map prints it: X, Y and Z, whole.
+fn position_text([x, y, z]: [f64; 3], cx: &App) -> String {
+    let [ax, ay, az] = key::MAP_AXES.map(|axis| t(cx, axis));
+    format!("{ax} {x:.0}  {ay} {y:.0}  {az} {z:.0}")
 }
 
 /// A typed number, `,` as the decimal point too; never infinite.

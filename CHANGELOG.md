@@ -15,6 +15,10 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - The map's corner: LAYERS splits into MAP STYLE and SHOW ON MAP switches; the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT and REFRESH, which also retries a map that failed to load.
 - The map's keys: Ctrl+B the sidebar, F follow, M found, T teleport to the selected place, listed in `⋯`. PIN HERE now pins without a shot (Ctrl+Shift+P) and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in the map's `⋯`.
 - The map shows what needs the player's place or a teleport only where the game's trainer can do it; until the game runs it shows off, saying why. The map's corner buttons have tips.
+- A right click on the map opens THIS SPOT beside it: the spot's coordinates, ADD MY PIN HERE and TELEPORT HERE.
+- A new pin is named My pin N, its name selected to type over; PIN HERE's brings the map to it.
+- In the game, PIN HERE and PIN HERE WITH A SHOT bring the overlay up on the new pin's card, its name ready to type.
+- The map tells with a toast when it teleported you (where to) and when a pin was deleted.
 
 ## [0.8.1] - 2026-12-01
 

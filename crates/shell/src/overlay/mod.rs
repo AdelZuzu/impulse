@@ -62,6 +62,8 @@ enum Mode {
 #[derive(Clone, Copy)]
 enum Ask {
     Toggle,
+    /// Over the live game; nothing while over it.
+    Enter,
     Leave,
     Foreground,
     /// A run started or ended.
@@ -217,6 +219,11 @@ impl Layer {
         let _ = self.asks.unbounded_send(Ask::Leave);
     }
 
+    /// Over the live game, as `toggle`, but never back: a toggle asked meanwhile is not undone.
+    pub fn enter(&self) {
+        let _ = self.asks.unbounded_send(Ask::Enter);
+    }
+
     pub fn hotkey(&self) -> Key {
         self.keys.hotkey()
     }
@@ -330,7 +337,7 @@ async fn switch(layer: WeakEntity<Layer>, hwnd: isize, mut asked: mpsc::Unbounde
         let of_live = |window: isize| live.is_some_and(|pid| topmost::owner(window) == pid);
         match (mode, ask) {
             (_, Ask::Extra(slot)) => layer.update(cx, |_, cx| cx.emit(Pressed(slot)))?,
-            (Mode::Window { armed }, Ask::Toggle) => {
+            (Mode::Window { armed }, Ask::Toggle | Ask::Enter) => {
                 let in_front = front.filter(|&front| of_live(front));
                 let armed = armed.filter(|&game| topmost::is_window(game) && of_live(game));
                 if let Some(game) = in_front.or(armed).or_else(|| live.and_then(topmost::window_of)) {

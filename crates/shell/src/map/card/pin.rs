@@ -23,6 +23,7 @@ use crate::{
         group, kind,
         markers::{MarkerPalette, ink, legible},
         picture::{fill, picture, stand_in},
+        position_text,
     },
     ui::{
         assets::Icon,
@@ -54,7 +55,7 @@ impl Card {
     /// A game position, copied on a click; the map's pins and the user's pins of the player's position show it.
     pub(super) fn coordinates(&self, [x, y, z]: [f64; 3], cx: &Context<Self>) -> Stateful<Div> {
         let tk = tokens(cx);
-        let coords = format!("{} {x:.0}  {} {y:.0}  {} {z:.0}", t(cx, key::MAP_AXIS_X), t(cx, key::MAP_AXIS_Y), t(cx, key::MAP_AXIS_Z));
+        let coords = position_text([x, y, z], cx);
         let copy = coords.clone();
         let hover_stroke = tk.color.stroke_3;
         let row = well(cx)

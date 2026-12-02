@@ -65,8 +65,8 @@ fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     saved.toggle_found("p2");
     saved.toggle_found("p2");
     saved.view_mut().camera = Some((0.5, 0.25, 4096.));
-    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]));
-    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None);
+    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]), String::new());
+    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None, String::new());
     saved.edit_pin(&kept, PinEdit::Name("Camp".to_owned()));
     saved.delete_pin(&gone);
     saved.flush();
