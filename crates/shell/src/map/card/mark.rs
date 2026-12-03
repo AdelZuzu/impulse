@@ -1,28 +1,36 @@
 //! The card of a pin of the user's own: named, noted, colored, kept with the map's state.
 
+use std::rc::Rc;
+
 use client::map::state::{PALETTE, PinEdit, UserPin};
 use gpui_kit::{
     AnyElement, Context, Entity, EventEmitter, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState, TextareaState},
+        v_flex,
     },
-    div,
     prelude::*,
     px, rgb,
 };
 use model::Map;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, button, icon, icon_button, swatch, text, text_field, textarea},
+    widgets::{Press, Size, Variant, button, icon, swatch, text, text_field, textarea},
 };
 
-use super::{Card, found_button, media::paste_into};
+use super::{
+    Card, Confirm,
+    media::paste_into,
+    parts::{action, badge, foot, found, head, named, section, title},
+};
 use crate::{
     Load,
     map::{
+        axis,
         board::{Board, Target, plane},
         decimal,
+        markers::{MarkerPalette, ink},
     },
     ui::{
         assets::Icon,
@@ -33,7 +41,7 @@ use crate::{
 };
 
 // A typed axis value's box, in px.
-const AXIS: f32 = 66.;
+const AXIS: f32 = 60.;
 
 /// The open mark's name and note fields; edits go straight into the mark.
 pub(super) fn inputs(window: &mut Window, cx: &mut Context<Card>) -> (Entity<InputState>, Entity<TextareaState>, Subscription) {
@@ -82,12 +90,6 @@ fn shown_position(board: &Board, target: &Target) -> Option<[f64; 3]> {
     Some(mark.position.unwrap_or_else(|| frame.to_game(plane(mark.at), 0.)))
 }
 
-/// As typed: two decimals at most, no trailing zeros.
-fn axis(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 impl Card {
     /// What was typed for the mark shown before goes to it first: its card may close before its field blurs.
     pub(super) fn fill_mark(&mut self, board: &Entity<Board>, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,7 +132,7 @@ impl Card {
         self.fill_axes(window, cx);
     }
 
-    /// With a frame, the typed axes; without one, a game position as it is.
+    /// With a frame, the typed axes and COPY; without one, a game position as it is.
     fn axes_row(&self, map: &Map, mark: &UserPin, cx: &Context<Self>) -> Option<AnyElement> {
         if map.frame.is_none() {
             return mark.position.map(|position| self.coordinates(position, cx).into_any_element());
@@ -143,7 +145,25 @@ impl Card {
                 .child(text(Text::Tag, name.clone(), cx).text_color(tk.color.text_3))
                 .child(text_field(field, name).w(px(AXIS)).editor(|editor| editor.text_center()))
         });
-        Some(h_flex().gap(tk.u(2.)).children(fields).into_any_element())
+        // What was typed counts first: the press may come before the field's blur.
+        let copy = button(
+            "mark-copy",
+            t(cx, if self.copied { key::MAP_COPIED } else { key::MAP_COPY }),
+            Variant::Ghost,
+            Role::Neutral,
+            Size::Sm,
+            cx,
+        )
+        .ml_auto()
+        .keeps_focus()
+        .on_press(cx.listener(|card, _, window, cx| {
+            card.place_mark(window, cx);
+            let position = card.axes_for.as_ref().and_then(|target| shown_position(card.board.read(cx), target));
+            if let Some(position) = position {
+                card.copy_position(position, axis, cx);
+            }
+        }));
+        Some(h_flex().gap(tk.u(2.)).children(fields).child(copy).into_any_element())
     }
 
     pub(super) fn mark_card(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Option<AnyElement> {
@@ -158,49 +178,50 @@ impl Card {
                 })
             }))
         });
-        let teleport = board.can_teleport_to_mark(map, mark).then(|| {
-            let id = id.clone();
-            button("mark-teleport", t(cx, key::MAP_TELEPORT), Variant::Outline, Role::Neutral, Size::Sm, cx)
-                .keeps_focus()
-                .flex_1()
-                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.teleport_to_mark(&id, cx))))
-        });
-        // A copy of a map's pin carries its FOUND.
-        let found = board.saved.found_of(mark).map(|found| {
-            let id = id.clone();
-            found_button("mark-found", found, cx)
-                .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
-        });
-        // These take the card away: the focus stays on the stage, whose keys work on.
-        let delete = button("mark-delete", t(cx, key::MAP_DELETE), Variant::Outline, Role::Danger, Size::Sm, cx)
-            .keeps_focus()
-            .flex_1()
-            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.delete_mark(&id, cx))));
-        let close = icon_button("mark-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx)
-            .keeps_focus()
-            .on_press(cx.listener(|card, _, _, cx| {
-                card.board.update(cx, |board, cx| board.deselect(cx));
-            }));
-        let head = h_flex()
-            .gap(tk.u(2.5))
-            .child(div().size(px(14.)).flex_none().bg(rgb(color)))
-            .child(text(Text::Meta, t(cx, key::MAP_MY_PIN), cx).flex_1().text_color(tk.color.text_3))
-            .child(close);
         // A picture or files pasted into either field go to the mark.
         let (paste_name, paste_note) = (paste_into(self.board.clone()), paste_into(self.board.clone()));
         let name = text_field(&self.mark_name, t(cx, key::MAP_NAME_FIELD)).editor(move |editor| editor.on_paste(paste_name));
         let note = textarea(&self.mark_note, t(cx, key::MAP_NOTE_FIELD), cx).editor(move |editor| editor.on_paste(paste_note));
-        let card = self
-            .panel("mark-card", cx)
-            .p(tk.u(3.5))
-            .child(head)
+        let glyph = icon(Icon::Pin.path(), 20., rgb(ink(color, MarkerPalette::of(cx))));
+        let head = head(self.mark_picture(mark, cx), badge(color, glyph, cx), title(name, t(cx, key::MAP_MY_PIN), cx), cx);
+        let edits = v_flex()
+            .px(tk.u(3.5))
+            .gap(tk.u(3.))
             .children(self.axes_row(map, mark, cx))
-            .child(self.mark_media(mark, cx))
-            .child(name)
             .child(note)
             .child(h_flex().gap(tk.u(2.)).children(swatches))
-            .child(h_flex().gap(tk.u(2.)).children(found).children(teleport).child(delete))
-            .child(text(Text::Tag, t(cx, key::MAP_PIN_DRAG), cx).text_color(tk.color.text_4));
-        Some(card.into_any_element())
+            .child(self.mark_strip(mark, cx));
+        let parts = [head.into_any_element(), edits.into_any_element(), self.this_mark(&id, cx)];
+        // A copy of a map's pin carries its FOUND.
+        let found = board.saved.found_of(mark).map(|on| {
+            let id = id.clone();
+            found(on, cx).on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
+        });
+        let teleport = board.teleports(map).then(|| {
+            let id = id.clone();
+            self.teleport(board.can_teleport_to_mark(map, mark), move |board, cx| board.teleport_to_mark(&id, cx), cx)
+        });
+        Some(self.frame("mark-card", parts, foot(found, teleport, board.running(), cx), cx))
+    }
+
+    /// DELETE PIN, which asks to be pressed again, and how the pin moves.
+    fn this_mark(&self, id: &Rc<str>, cx: &Context<Self>) -> AnyElement {
+        let tk = tokens(cx);
+        let (name, hint) = match self.confirm == Some(Confirm::Delete) {
+            true => (key::MAP_CONFIRM_DELETE, key::MAP_CONFIRM_DELETE_HINT),
+            false => (key::MAP_DELETE_PIN, key::MAP_DELETE_PIN_HINT),
+        };
+        let id = id.clone();
+        let delete =
+            action("mark-delete", Icon::Trash, t(cx, name), hint, Role::Danger, cx).on_press(cx.listener(move |card, _, _, cx| {
+                if card.confirm == Some(Confirm::Delete) {
+                    card.board.update(cx, |board, cx| board.delete_mark(&id, cx));
+                } else {
+                    card.confirm = Some(Confirm::Delete);
+                    cx.notify();
+                }
+            }));
+        let drag = text(Text::Hint, t(cx, key::MAP_PIN_DRAG), cx).px(tk.u(1.5)).pt(tk.u(1.)).text_color(tk.color.text_4);
+        section(cx).child(named(key::MAP_THIS_PIN, cx)).child(delete).child(drag).into_any_element()
     }
 }

@@ -19,6 +19,8 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - A new pin is named My pin N, its name selected to type over; PIN HERE's brings the map to it.
 - In the game, PIN HERE and PIN HERE WITH A SHOT bring the overlay up on the new pin's card, its name ready to type.
 - The map tells with a toast when it teleported you (where to) and when a pin was deleted.
+- The pin card: MARK AS FOUND (with its key) and TELEPORT stay at its foot while the rest scrolls; HIDE THIS PIN, HIDE ALL of its group and MAKE MY OWN COPY say what they do; NEARBY is folded. Your own pin's card has its shot on top, COPY beside the X Y Z, and DELETE PIN asks to be pressed again, as TELEPORT does.
+- Picking a place glides the map to it, beside the card; a pin clicked under the card moves out from under it.
 - Sign in to Wand from Impulse: without a Wand sign-in on this PC, SIGN IN asks for your login and password, which go only to Wand.
 - Wand no longer has to be installed. MISSING lists what Impulse lacks (Wand's trainer files, WebView2) with DOWNLOAD and its progress, and on Windows a link to install Wand itself, the recommended way; COMPONENTS in Settings, App checks for newer trainer files.
 - The first-launch notice lists what Impulse does and does not do, and nothing reaches your account before I AGREE.

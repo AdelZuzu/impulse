@@ -95,6 +95,9 @@ impl Stage {
         if self.camera.is_none() {
             self.camera = Some(home(&map, pyramid, area, &spans));
         }
+        if let Some((to, close)) = self.brought.take() {
+            self.bring(to, close, pyramid);
+        }
         let mini = self.live.as_ref().map(|live| live.read(cx).span(pyramid.max_zoom, self.tile));
         // Within this set's levels: a view kept from another set may lie outside them.
         if let Some(camera) = &mut self.camera {
@@ -106,15 +109,7 @@ impl Stage {
         }
         let Some(camera) = self.camera else { return };
         // Tiles load where a zoom ends and a followed player's last fix is: the views passed would only take loads.
-        let mut end = self.glide.map_or(camera, |glide| glide.end(camera, area, &spans));
-        if self.follow
-            && let Some(player) = player
-        {
-            end.center = player.at;
-        }
-        if let Some(within) = pyramid.bounds {
-            end.keep_in(within, area);
-        }
+        let end = self.rest(camera, player.filter(|_| self.follow).map(|player| player.at), pyramid);
 
         // On the window, not the element: a drag goes on outside the map. The minimap only zooms.
         let view = cx.entity();

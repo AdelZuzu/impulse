@@ -31,7 +31,7 @@ use tweak_ui::{
 };
 
 use super::{
-    board::{Board, BoardEvent},
+    board::{Board, BoardEvent, plane},
     keys::STAGE,
     live::LiveMap,
     markers::{Images, MarkerPalette},
@@ -120,6 +120,8 @@ pub struct Stage {
     // `None` until the map is first painted: the view's size decides it.
     camera: Option<Camera>,
     glide: Option<Glide>,
+    // A pin brought before the camera was made, and whether close.
+    brought: Option<(Point, bool)>,
     // When the last frame that moved something was painted.
     clock: Option<Instant>,
     // As last painted: the map's place in the window and a tile's side in its pixels.
@@ -173,7 +175,16 @@ impl Stage {
                 stage.shown.markers = None;
                 stage.hover(None, cx);
             }
-            BoardEvent::Selected => (stage.shown.target, stage.shown.hovered_mark) = (None, None),
+            BoardEvent::Selected => {
+                (stage.shown.target, stage.shown.hovered_mark) = (None, None);
+                let board = board.read(cx);
+                if let Load::Ready(map) = &board.map {
+                    let at = board.selected.map(|pin| map.pins[pin].at).or_else(|| board.open_mark().map(|mark| plane(mark.at)));
+                    if let Some(at) = at {
+                        stage.clear_card(at, &board.saved.view().tile_set_of(map).1.tiles);
+                    }
+                }
+            }
             BoardEvent::MarkAdded | BoardEvent::MarkMoved | BoardEvent::Teleported { .. } | BoardEvent::MarkDeleted => {}
             BoardEvent::Bring { to, close } => {
                 let board = board.read(cx);
@@ -200,6 +211,7 @@ impl Stage {
             stale: Vec::new(),
             camera: None,
             glide: None,
+            brought: None,
             clock: None,
             bounds: Bounds::default(),
             tile: 256.,
@@ -296,7 +308,7 @@ impl Stage {
         }
         self.stale.extend(self.images.clear());
         // A gesture begun on another map ends with it.
-        (self.shown, self.glide, self.clock, self.drag) = (Shown::of(map), None, None, None);
+        (self.shown, self.glide, self.brought, self.clock, self.drag) = (Shown::of(map), None, None, None, None);
         if first {
             self.camera = board.saved.view().camera.map(|(x, y, span)| Camera { center: Point { x, y }, span });
         }
@@ -312,18 +324,6 @@ impl Stage {
     fn drop_tiles(&mut self) {
         self.epoch += 1;
         self.stale.extend(self.tiles.clear());
-    }
-
-    /// Centers on `to`; `close` also zooms in near enough to tell pins apart.
-    fn bring(&mut self, to: Point, close: bool, tiles: &model::Tiles) {
-        let Some(camera) = &mut self.camera else { return };
-        camera.center = to;
-        if close {
-            // Not deeper: many maps declare levels their CDN does not have, which shows as blur.
-            let level = self.tile * 2f64.powi(i32::from(tiles.max_zoom.saturating_sub(3).max(tiles.min_zoom)));
-            camera.span = camera.span.max(level);
-        }
-        (self.glide, self.follow) = (None, false);
     }
 
     // A run that ended leaves nothing to follow; the next frame moves the view with the player.

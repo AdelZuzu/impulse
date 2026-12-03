@@ -31,11 +31,17 @@ impl Stage {
     }
 
     fn key_pan(&mut self, by: Pixel, cx: &mut Context<Self>) {
+        self.hand_pan(by);
+        // The pins move away from a resting cursor; its next move finds the one under it.
+        self.hover(None, cx);
+    }
+
+    /// The player is no longer followed, nor a pin brought.
+    fn hand_pan(&mut self, by: Pixel) {
+        self.follow = false;
+        self.end_bring(None);
         if let Some(camera) = &mut self.camera {
             camera.pan(by);
-            self.follow = false;
-            // The pins move away from a resting cursor; its next move finds the one under it.
-            self.hover(None, cx);
         }
     }
 
@@ -120,10 +126,7 @@ impl Stage {
                     cx.notify();
                     return;
                 }
-                self.follow = false;
-                if let Some(camera) = &mut self.camera {
-                    camera.pan((by.x.into(), by.y.into()));
-                }
+                self.hand_pan((by.x.into(), by.y.into()));
                 cx.notify();
             }
             return;

@@ -78,6 +78,8 @@ icons! {
     Download = "download",
     Place = "place",
     Camera = "camera",
+    Eye = "eye",
+    Trash = "trash",
 }
 
 /// Impulse's icons, then the kit's icons for stock components.

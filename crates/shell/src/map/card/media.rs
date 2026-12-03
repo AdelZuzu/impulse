@@ -7,8 +7,8 @@ use anyhow::Result;
 use blocking::unblock;
 use client::map::{media, state::UserPin};
 use gpui_kit::{
-    AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, IntoElement, PathPromptOptions, RenderImage, Role as Aria, Task,
-    Window, component::h_flex, div, img, prelude::*, px,
+    AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, IntoElement, PathPromptOptions, RenderImage, Role as Aria,
+    Stateful, Task, Window, component::h_flex, div, img, prelude::*, px,
 };
 use image::Frame;
 use tweak_ui::{
@@ -16,19 +16,17 @@ use tweak_ui::{
     widgets::{Press, Size, Variant, button, control, icon, icon_button},
 };
 
-use super::{Card, Playing, lightbox_frame};
+use super::{Card, PICTURE, Playing, lightbox_frame};
 use crate::{
     map::{
         CARD_WIDTH,
         board::{Attach, Board},
-        picture::{ASPECT, fill, picture},
+        picture::{fill, picture},
     },
     ui::{art, assets::Icon, key, text::t},
 };
 
 const THUMB: (f32, f32) = (56., 32.);
-// Inside the mark card's padding.
-const WIDTH: f32 = CARD_WIDTH - 30.;
 // The card's and the strip's copy of a picture: the full one is decoded only for the lightbox.
 const SMALL: u32 = 640;
 const LARGEST: u32 = 16384;
@@ -124,25 +122,29 @@ impl Card {
         self.shown_item().filter(|item| item.clip).map(|item| &*item.name)
     }
 
-    pub(super) fn mark_media(&self, mark: &UserPin, cx: &Context<Self>) -> impl IntoElement {
+    /// The shown picture or clip across the card's top.
+    pub(super) fn mark_picture(&self, mark: &UserPin, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let item = self.shown_item()?;
+        let layer = self.layer(item, !self.lightbox, || item.small.clone().map(|small| fill(img(small), "mark-small")));
+        let picture = div().id("mark-picture").h(px(PICTURE)).flex_none().cursor_pointer().child(framed(
+            ("mark-pictures", mark.created as usize),
+            layer,
+            (CARD_WIDTH - 2., PICTURE),
+            cx,
+        ));
+        Some(control(picture, Aria::Button, t(cx, key::MAP_MEDIA), cx).on_press(cx.listener(|card, _, _, cx| {
+            card.lightbox = true;
+            cx.notify();
+        })))
+    }
+
+    /// A thumb per picture or clip, to show it or drop it, and ADD MEDIA.
+    pub(super) fn mark_strip(&self, mark: &UserPin, cx: &Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
         let add = button("mark-add-media", t(cx, key::MAP_ADD_MEDIA), Variant::Outline, Role::Neutral, Size::Sm, cx)
             .on_press(cx.listener(|card, _, _, cx| card.pick(cx)));
-        let shown = self.shown_item().map(|item| {
-            let layer = self.layer(item, !self.lightbox, || item.small.clone().map(|small| fill(img(small), "mark-small")));
-            let picture = div().id("mark-picture").flex_none().cursor_pointer().child(framed(
-                ("mark-pictures", mark.created as usize),
-                layer,
-                (WIDTH, WIDTH / ASPECT),
-                cx,
-            ));
-            control(picture, Aria::Button, t(cx, key::MAP_MEDIA), cx).on_press(cx.listener(|card, _, _, cx| {
-                card.lightbox = true;
-                cx.notify();
-            }))
-        });
         let thumbs = self.kept.items.iter().enumerate().map(|(index, item)| self.thumb(mark, index, item, cx));
-        div().flex().flex_col().gap(tk.u(2.)).children(shown).child(h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).child(add))
+        h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).child(add)
     }
 
     /// The open mark's shown picture full size, or its clip, over the whole map.

@@ -4,13 +4,14 @@
 mod clip;
 mod mark;
 mod media;
+mod parts;
 mod pin;
 
 use std::{mem, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, Entity, Hsla, IntoElement, Pixels, Render, RenderImage, SharedString, Stateful, Subscription,
-    Task, Window, canvas,
+    AnyElement, Bounds, Context, Div, Entity, Hsla, IntoElement, Pixels, Render, RenderImage, SharedString, Subscription, Task, Window,
+    canvas,
     component::{
         h_flex,
         input::{InputState, TextareaState},
@@ -20,13 +21,9 @@ use gpui_kit::{
     px,
 };
 use model::Map;
-use tweak_ui::{
-    Role, tokens,
-    widgets::{Size, Variant, button, icon, pop, segmented},
-};
+use tweak_ui::{tokens, widgets::segmented};
 
 use super::{
-    CARD_WIDTH, CONTROLS, MARGIN,
     board::{Board, BoardEvent, Target},
     markers::Images,
     picture::{ASPECT, fill, picture, stand_in},
@@ -34,13 +31,12 @@ use super::{
 use crate::{
     Load,
     ui::{
-        Look,
-        assets::Icon,
-        key,
+        Look, key,
         text::{Texts, t},
     },
 };
 use clip::{ClipView, Source};
+use parts::Confirm;
 use video::ID3D11Device;
 
 // The card's picture, 16:9 across it.
@@ -72,8 +68,9 @@ pub struct Card {
     lightbox: bool,
     // The lightbox shows the picture, not the clip.
     photo: bool,
-    // Teleport was pressed once and waits for the second press.
-    confirm: bool,
+    // An action pressed once that waits for the second press.
+    confirm: Option<Confirm>,
+    near_open: bool,
     copied: bool,
     mark_name: Entity<InputState>,
     mark_note: Entity<TextareaState>,
@@ -109,12 +106,12 @@ impl Card {
         cx.subscribe_in(&board, window, |card, board, event: &BoardEvent, window, cx| match event {
             // Pin indexes may point elsewhere in a fresher copy.
             BoardEvent::Installed { .. } => {
-                (card.lightbox, card.confirm, card.clip) = (false, false, None);
+                (card.lightbox, card.confirm, card.clip) = (false, None, None);
                 (card.near, card.hide) = (Vec::new(), None);
                 card.stale.extend(card.images.clear());
             }
             BoardEvent::Selected => {
-                (card.lightbox, card.confirm, card.mark_shown) = (false, false, None);
+                (card.lightbox, card.confirm, card.mark_shown) = (false, None, None);
                 card.near = pin::nearest(board.read(cx));
                 card.fill_mark(board, window, cx);
             }
@@ -137,7 +134,8 @@ impl Card {
             kept: media::Kept::default(),
             lightbox: false,
             photo: false,
-            confirm: false,
+            confirm: None,
+            near_open: false,
             copied: false,
             mark_name,
             mark_note,
@@ -163,7 +161,7 @@ impl Card {
 
     pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.place_mark(window, cx);
-        (self.lightbox, self.clip) = (false, None);
+        (self.lightbox, self.clip, self.confirm) = (false, None, None);
         self.stale.extend(self.images.clear());
         let kept = self.forget_kept();
         self.stale.extend(kept);
@@ -222,24 +220,6 @@ impl Card {
         let area = |side: Pixels| (f32::from(side) - LIGHTBOX_PADDING * 2.).max(1.);
         let width = area(self.bounds.size.width).min(area(self.bounds.size.height) * ASPECT);
         (width, width / ASPECT)
-    }
-
-    /// A card's frame at the map's top right.
-    fn panel(&self, id: &'static str, cx: &App) -> Stateful<Div> {
-        let tk = tokens(cx);
-        pop(cx)
-            .id(id)
-            .occlude()
-            .absolute()
-            .top(px(MARGIN))
-            .right(px(MARGIN))
-            .w(px(CARD_WIDTH))
-            // Above the stage's buttons, which stay at the bottom right.
-            .max_h(self.bounds.size.height - px(MARGIN * 3. + CONTROLS))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(tk.u(2.5))
     }
 
     /// The selected pin's clip or picture over the whole map; a click anywhere but the switch closes it.
@@ -309,15 +289,6 @@ impl Render for Card {
         let lightbox = self.lightbox(map, board, window, cx).or_else(|| self.mark_lightbox(board, cx));
         root.children(pin).children(self.mark_card(map, board, cx)).children(lightbox)
     }
-}
-
-/// MARK FOUND, or FOUND in the accent with a check.
-fn found_button(id: &'static str, found: bool, cx: &App) -> Stateful<Div> {
-    let (variant, role) = if found { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
-    let ink = tokens(cx).color.accent.ink;
-    button(id, t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND }), variant, role, Size::Sm, cx)
-        .flex_1()
-        .when(found, |button| button.child(icon(Icon::Check.path(), 11., ink)))
 }
 
 /// A picture or clip over the whole map; a click anywhere but `over` closes it.

@@ -9,6 +9,8 @@ pub type Pixel = (f64, f64);
 
 // Seconds a glide takes to cover about two thirds of what is left.
 const GLIDE: f64 = 0.07;
+// A glide the view's bounds hold back from its end stops after this long.
+const GLIDE_MOST: f64 = 1.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -40,11 +42,9 @@ impl Camera {
         self.center = Point { x: keep(self.center.x, low.x, high.x, size.0), y: keep(self.center.y, low.y, high.y, size.1) };
     }
 
-    /// Scales by `factor` within `spans`; the plane point under `pixel` stays under it.
-    pub fn zoom(&mut self, factor: f64, pixel: Pixel, size: Pixel, spans: &RangeInclusive<f64>) {
-        let held = self.to_plane(pixel, size);
-        self.span = (self.span * factor).clamp(*spans.start(), *spans.end());
-        let moved = self.to_view(held, size);
+    /// Pans `at` under `pixel`, as far as the plane's edge lets it.
+    fn hold(&mut self, at: Point, pixel: Pixel, size: Pixel) {
+        let moved = self.to_view(at, size);
         self.pan((pixel.0 - moved.0, pixel.1 - moved.1));
     }
 
@@ -90,28 +90,70 @@ pub fn extent(points: impl IntoIterator<Item = Point>) -> Option<(Point, Point)>
     }))
 }
 
-/// A zoom on its way: the span it ends at, about the pixel that stays put.
+/// A zoom on its way: the span it ends at, about the pixel that stays put; or, with `to`, the plane point that comes
+/// to that pixel. The pixel is from the middle of what `beside` (the view's right a card covers) leaves, all of the
+/// view once it leaves nothing: the view may change size meanwhile.
 #[derive(Clone, Copy)]
 pub struct Glide {
     pub span: f64,
-    pub pixel: Pixel,
+    pub to: Option<Point>,
+    from_middle: Pixel,
+    beside: f64,
+    // Seconds on its way.
+    age: f64,
 }
 
 impl Glide {
+    pub fn zoom(span: f64, pixel: Pixel, size: Pixel) -> Self {
+        Self { span, to: None, from_middle: (pixel.0 - size.0 / 2., pixel.1 - size.1 / 2.), beside: 0., age: 0. }
+    }
+
+    /// `to` brought to `from_middle` of what `beside` leaves, at `span`.
+    pub fn bring(to: Point, beside: f64, from_middle: Pixel, span: f64) -> Self {
+        Self { span, to: Some(to), from_middle, beside, age: 0. }
+    }
+
+    fn pixel(self, size: Pixel) -> Pixel {
+        let free = if size.0 > self.beside { -self.beside / 2. } else { 0. };
+        (size.0 / 2. + free + self.from_middle.0, size.1 / 2. + self.from_middle.1)
+    }
+
     /// Moves `camera` toward the end for `seconds`; true once it is there.
-    pub fn step(self, camera: &mut Camera, seconds: f64, size: Pixel, spans: &RangeInclusive<f64>) -> bool {
-        // The spans change with the window's scale.
-        let left = (self.span.clamp(*spans.start(), *spans.end()) / camera.span).ln();
-        let done = left.abs() < 1e-3;
-        let part = if done { 1. } else { 1. - (-seconds / GLIDE).exp() };
-        camera.zoom((left * part).exp(), self.pixel, size, spans);
+    pub fn step(&mut self, camera: &mut Camera, seconds: f64, size: Pixel, spans: &RangeInclusive<f64>) -> bool {
+        self.age += seconds;
+        let gap = self.gap(*camera, size);
+        let done = self.left(*camera, spans).abs() < 1e-3 && gap.0.abs().max(gap.1.abs()) < 0.5 || self.age > GLIDE_MOST;
+        self.advance(camera, if done { 1. } else { 1. - (-seconds / GLIDE).exp() }, size, spans);
         done
     }
 
     /// Where `camera` is once the glide is over.
     pub fn end(self, mut camera: Camera, size: Pixel, spans: &RangeInclusive<f64>) -> Camera {
-        camera.zoom(self.span / camera.span, self.pixel, size, spans);
+        self.advance(&mut camera, 1., size, spans);
         camera
+    }
+
+    /// Eases the span and the held point's place on the view by `part`: a brought point crosses the view once, not
+    /// out of it and back as a zoom about its end would swing it.
+    fn advance(self, camera: &mut Camera, part: f64, size: Pixel, spans: &RangeInclusive<f64>) {
+        let pixel = self.pixel(size);
+        let held = self.to.unwrap_or_else(|| camera.to_plane(pixel, size));
+        let at = camera.to_view(held, size);
+        camera.span = (camera.span * (self.left(*camera, spans) * part).exp()).clamp(*spans.start(), *spans.end());
+        camera.hold(held, (at.0 + (pixel.0 - at.0) * part, at.1 + (pixel.1 - at.1) * part), size);
+    }
+
+    /// The zoom left, as a log; the spans change with the window's scale.
+    fn left(self, camera: Camera, spans: &RangeInclusive<f64>) -> f64 {
+        (self.span.clamp(*spans.start(), *spans.end()) / camera.span).ln()
+    }
+
+    /// How far `to` is from the pixel it comes to, in view pixels.
+    fn gap(self, camera: Camera, size: Pixel) -> Pixel {
+        self.to.map_or((0., 0.), |to| {
+            let (at, pixel) = (camera.to_view(to, size), self.pixel(size));
+            (pixel.0 - at.0, pixel.1 - at.1)
+        })
     }
 }
 
@@ -135,28 +177,62 @@ mod tests {
     }
 
     #[test]
-    fn zoom_keeps_the_point_under_the_cursor_and_stops_at_the_limits() {
-        let mut camera = camera();
-        let held = camera.to_plane((100., 50.), SIZE);
-        camera.zoom(2., (100., 50.), SIZE, &SPANS);
-        let (x, y) = camera.to_view(held, SIZE);
-        assert!((x - 100.).abs() < 1e-9 && (y - 50.).abs() < 1e-9 && camera.span == 2048.);
-        camera.zoom(1e9, (0., 0.), SIZE, &SPANS);
-        assert_eq!(camera.span, 65536.);
+    fn a_zoom_stops_at_the_limits() {
+        assert!((Glide::zoom(1e9, (0., 0.), SIZE).end(camera(), SIZE, &SPANS).span - 65536.).abs() < 1e-6);
     }
 
     #[test]
     fn a_glide_eases_to_its_span_about_its_pixel() {
         let mut camera = camera();
         let held = camera.to_plane((100., 50.), SIZE);
-        let glide = Glide { span: 4096., pixel: (100., 50.) };
+        let mut glide = Glide::zoom(4096., (100., 50.), SIZE);
         let end = glide.end(camera, SIZE, &SPANS);
         assert!(!glide.step(&mut camera, 0.07, SIZE, &SPANS));
         assert!(camera.span > 1024. && camera.span < 4096.);
-        while !glide.step(&mut camera, 0.016, SIZE, &SPANS) {}
+        assert!((0..70).any(|_| glide.step(&mut camera, 0.016, SIZE, &SPANS)));
         let (x, y) = camera.to_view(held, SIZE);
         assert!((camera.span - 4096.).abs() < 1e-6 && (x - 100.).abs() < 1e-6 && (y - 50.).abs() < 1e-6);
         assert!((end.span - camera.span).abs() < 1e-6 && (end.center.x - camera.center.x).abs() < 1e-9, "it ends where its steps do");
+    }
+
+    #[test]
+    fn a_brought_point_glides_to_its_pixel() {
+        let mut camera = camera();
+        let to = Point { x: 0.6, y: 0.4 };
+        // What a 400 px card leaves is the left half.
+        let mut glide = Glide::bring(to, 400., (0., 0.), 2048.);
+        let end = glide.end(camera, SIZE, &SPANS);
+        assert!(!glide.step(&mut camera, 0.07, SIZE, &SPANS));
+        assert!((0..70).any(|_| glide.step(&mut camera, 0.016, SIZE, &SPANS)));
+        let (x, y) = camera.to_view(to, SIZE);
+        assert!((camera.span - 2048.).abs() < 1e-6 && (x - 200.).abs() < 1e-6 && (y - 300.).abs() < 1e-6);
+        assert!((end.center.x - camera.center.x).abs() < 1e-9 && (end.center.y - camera.center.y).abs() < 1e-9);
+        // A view the card leaves nothing of brings it to its middle.
+        let end = Glide::bring(to, 400., (0., 0.), 2048.).end(camera, (300., 600.), &SPANS);
+        assert!((end.to_view(to, (300., 600.)).0 - 150.).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_brought_point_crosses_the_view_once() {
+        let mut camera = Camera { center: Point { x: 0.45, y: 0.5 }, span: 1024. };
+        let to = Point { x: 0.65, y: 0.5 };
+        let mut glide = Glide::bring(to, 400., (0., 0.), 32768.);
+        let mut x = camera.to_view(to, SIZE).0;
+        assert!((0..70).any(|_| {
+            let done = glide.step(&mut camera, 0.016, SIZE, &SPANS);
+            let now = camera.to_view(to, SIZE).0;
+            assert!(now <= x + 1e-6 && now >= 200. - 1e-6, "it moves toward its pixel only");
+            x = now;
+            done
+        }));
+    }
+
+    #[test]
+    fn a_glide_held_back_stops_in_time() {
+        let mut camera = camera();
+        // Past the plane's edge: the camera's center stays within it.
+        let mut glide = Glide::bring(Point { x: 1.5, y: 0.5 }, 0., (0., 0.), 1024.);
+        assert!((0..70).any(|_| glide.step(&mut camera, 0.016, SIZE, &SPANS)));
     }
 
     #[test]

@@ -106,7 +106,7 @@ impl MapView {
         // What the map did where no view shows it.
         cx.subscribe_in(&board, window, |_, _, event: &BoardEvent, window, cx| {
             let note = match event {
-                BoardEvent::Teleported { to } => toast(t(cx, key::MAP_TELEPORTED)).description(position_text(*to, cx)),
+                BoardEvent::Teleported { to } => toast(t(cx, key::MAP_TELEPORTED)).description(position_text(*to, whole, cx)),
                 BoardEvent::MarkDeleted => toast(t(cx, key::MAP_PIN_DELETED)),
                 _ => return,
             };
@@ -270,10 +270,22 @@ impl Render for Minimap {
     }
 }
 
-/// A game position as the map prints it: X, Y and Z, whole.
-fn position_text([x, y, z]: [f64; 3], cx: &App) -> String {
+/// A game position: X, Y and Z, each as `number` writes it.
+fn position_text(position: [f64; 3], number: fn(f64) -> String, cx: &App) -> String {
     let [ax, ay, az] = key::MAP_AXES.map(|axis| t(cx, axis));
-    format!("{ax} {x:.0}  {ay} {y:.0}  {az} {z:.0}")
+    let [x, y, z] = position.map(number);
+    format!("{ax} {x}  {ay} {y}  {az} {z}")
+}
+
+/// As the map prints a position.
+fn whole(value: f64) -> String {
+    format!("{value:.0}")
+}
+
+/// As typed: two decimals at most, no trailing zeros.
+fn axis(value: f64) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// A typed number, `,` as the decimal point too; never infinite.
