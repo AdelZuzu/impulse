@@ -10,6 +10,7 @@ mod overlays;
 mod paint;
 mod pins;
 mod rise;
+mod spot;
 mod tiles;
 
 use crate::ui::{
@@ -34,12 +35,21 @@ use super::{
     keys::STAGE,
     live::LiveMap,
     markers::{Images, MarkerPalette},
+    more::More,
 };
 use crate::{Load, ui::Look};
 use camera::{Camera, Glide, Pixel, extent};
 use motion::Walk;
 use pins::Marker;
 use tiles::Tiles;
+
+/// What the corner shows beside its buttons.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Closed,
+    Layers,
+    More,
+}
 
 struct Drag {
     last: gpui_kit::Point<Pixels>,
@@ -121,7 +131,12 @@ pub struct Stage {
     corners: Vec<gpui_kit::Point<Pixels>>,
     wanted: Vec<(bool, u32, tiles::Key)>,
     drag: Option<Drag>,
-    layers_open: bool,
+    menu: Menu,
+    // The `⋯` menu's body; the minimap has none.
+    more: Option<Entity<More>>,
+    // The corner's buttons and menus.
+    corner_focus: FocusHandle,
+    spot_focus: FocusHandle,
     follow: bool,
     // The player as drawn, easing toward the board's fixes.
     player: Option<Walk>,
@@ -132,8 +147,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(board: Entity<Board>, tile_dir: PathBuf, cx: &mut Context<Self>) -> Self {
-        Self::with(board, tile_dir, None, cx)
+    pub fn new(board: Entity<Board>, tile_dir: PathBuf, more: Entity<More>, cx: &mut Context<Self>) -> Self {
+        Self { more: Some(more), ..Self::with(board, tile_dir, None, cx) }
     }
 
     pub fn mini(live: Entity<LiveMap>, cx: &mut Context<Self>) -> Self {
@@ -159,7 +174,7 @@ impl Stage {
                 stage.hover(None, cx);
             }
             BoardEvent::Selected => (stage.shown.target, stage.shown.hovered_mark) = (None, None),
-            BoardEvent::MarkAdded | BoardEvent::MarkMoved => {}
+            BoardEvent::MarkAdded | BoardEvent::MarkMoved | BoardEvent::Teleported { .. } | BoardEvent::MarkDeleted => {}
             BoardEvent::Bring { to, close } => {
                 let board = board.read(cx);
                 if let Load::Ready(map) = &board.map {
@@ -192,7 +207,10 @@ impl Stage {
             corners: Vec::new(),
             wanted: Vec::new(),
             drag: None,
-            layers_open: false,
+            menu: Menu::Closed,
+            more: None,
+            corner_focus: cx.focus_handle(),
+            spot_focus: cx.focus_handle(),
             follow: false,
             player: None,
             live,
@@ -213,7 +231,7 @@ impl Stage {
     /// Lets go of what only an open map needs.
     pub fn hide(&mut self, window: &mut Window) {
         // Markers are grouped again on the next frame.
-        (self.drag, self.layers_open, self.shown.markers, self.player) = (None, false, None, None);
+        (self.drag, self.menu, self.shown.markers, self.player) = (None, Menu::Closed, None, None);
         self.drop_tiles();
         self.stale.extend(self.images.clear());
         for image in self.stale.drain(..) {
@@ -221,16 +239,53 @@ impl Stage {
         }
     }
 
-    /// Escape: the layers or the right click menu; false when neither was open.
-    pub fn close_top(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.layers_open || self.shown.target.is_some();
-        if self.layers_open {
-            self.layers_open = false;
+    /// Escape: the corner's menu or THIS SPOT; false when neither was open.
+    pub fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.menu != Menu::Closed {
+            self.set_menu(Menu::Closed, window, cx);
+        } else if self.shown.target.is_some() {
+            self.close_spot(window, cx);
         } else {
+            return false;
+        }
+        true
+    }
+
+    /// A focus in THIS SPOT, a Tab's, goes back to the map with it.
+    fn close_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.spot_focus.contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        self.shown.target = None;
+        cx.notify();
+    }
+
+    /// FOLLOW ME, while the map places the player.
+    fn toggle_follow(&mut self, cx: &mut Context<Self>) {
+        let board = self.board.read(cx);
+        if board.player.is_some() && matches!(&board.map, Load::Ready(map) if map.frame.is_some()) {
+            self.follow ^= true;
+            self.center_on_player();
+            cx.notify();
+        }
+    }
+
+    /// Opens `menu`, or closes it when it shows already.
+    fn toggle_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_menu(if self.menu == menu { Menu::Closed } else { menu }, window, cx);
+    }
+
+    /// One menu at a time, the right click one too. A menu going with the focus in the corner gives the focus to the
+    /// map, where Escape and the map's keys still reach.
+    fn set_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != menu && self.menu != Menu::Closed && self.corner_focus.contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        if menu != Menu::Closed {
             self.shown.target = None;
         }
+        self.menu = menu;
         cx.notify();
-        open
     }
 
     /// A fresher copy of the same map keeps its tiles; its icons may have changed.
@@ -316,9 +371,11 @@ impl Render for Stage {
         let tk = tokens(cx);
         let board = self.board.clone();
         let board = board.read(cx);
-        // Keeps the focus in the map, so Escape still closes it.
+        // Keeps the focus in the map, so Escape still closes it; the corner stays, for REFRESH.
+        let corner = |stage: &Self, map: Option<&Map>| stage.corner(map, board, cx);
         let waiting = |tag: SharedString, heading: SharedString, body: SharedString| -> AnyElement {
             div()
+                .relative()
                 .size_full()
                 .p(tk.u(6.))
                 .track_focus(&self.focus)
@@ -334,6 +391,7 @@ impl Render for Stage {
                         .child(styled_text(Text::Title, heading, cx).text_center().text_color(tk.color.text_1))
                         .child(styled_text(Text::Body, body, cx).max_w(px(420.)).text_center().text_color(tk.color.text_2)),
                 )
+                .children(corner(self, None))
                 .into_any_element()
         };
         let map = match &board.map {
@@ -364,12 +422,10 @@ impl Render for Stage {
         if self.live.is_some() {
             return stage.on_scroll(cx.listener(Self::mini_wheel)).child(canvas).into_any_element();
         }
-        self.bind_keys(stage.track_focus(&self.focus).key_context(STAGE), cx)
-            .child(canvas)
-            .children(self.chip(&map, board, window, cx))
-            .children(self.target_menu(&map, board, cx))
-            .child(self.readout(board, cx))
-            .child(self.buttons(&map, board, cx))
-            .into_any_element()
+        // The stage's keys (`-`, the arrows) reach the map itself only, never the corner's fields.
+        let layer = div().id("map-canvas").relative().size_full().track_focus(&self.focus).key_context(STAGE);
+        let layer =
+            self.bind_keys(layer, cx).child(canvas).children(self.chip(&map, board, window, cx)).children(self.spot(&map, board, cx));
+        stage.child(layer).child(self.readout(board, cx)).children(corner(self, Some(&map))).into_any_element()
     }
 }

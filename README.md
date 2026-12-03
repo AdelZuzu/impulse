@@ -29,14 +29,42 @@
 
 ## Usage
 
-1. On Windows 10 or 11 (x64), install Wand (WeMod) and sign in there. It's the trainer source in the current release.
-2. Download `Impulse.exe` from the [latest release](https://github.com/tweak-for-me/impulse/releases/latest) and run it. Impulse uses your existing sign-in and trainer runtime. It ships no Wand binaries.
-3. Pick a game from your library, or add its executable with **+ Add**. Click **Launch + Attach** to start the game and trainer or attach to a game that's already running.
+1. On Windows 10 or 11 (x64), download `Impulse.exe` from the [latest release](https://github.com/tweak-for-me/impulse/releases/latest), run it and follow the steps in the app. They set up Wand (WeMod), the trainer source in the current release, and your sign-in. Impulse ships no Wand binaries.
+2. Pick a game from your library, or add its executable with **+ Add**. Click **Launch + Attach** to start the game and trainer or attach to a game that's already running.
 
 > [!TIP]
 > **Overlay:** press **Ctrl+Shift+O** while your game is in front.
 >
 > **Phone:** click the phone icon in the title bar, turn on **Phone access**, and scan the QR code. Use the same trusted network for your phone and PC.
+
+### Linux (Proton, experimental)
+
+Tested with Proton Experimental and UMU-Proton 11 on KDE Wayland. Impulse runs in the game's own Proton prefix and starts the game itself. You need Steam from your distribution (not the Flatpak) and `curl`.
+
+1. Install it with one command:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/tweak-for-me/impulse/master/scripts/linux/impulse-proton | sh
+   ```
+
+   This puts `impulse-proton` in `~/.local/bin` and `Impulse.exe` in `~/.local/share/impulse`, downloads the WebView2 installer and adds the **Impulse** compatibility tool to Steam. If Steam has no Proton yet, it asks Steam to install Proton Experimental. Run it again to update the script. Impulse updates itself.
+2. Restart Steam, then pick **Impulse** as the compatibility tool:
+   - **One game:** its **Properties** > **Compatibility** > **Force the use of a specific Steam Play compatibility tool**.
+   - **All games:** **Settings** > **Compatibility** > **Default compatibility tool**.
+
+   <img src=".github/media/linux-compat-tool.webp" alt="Steam's Compatibility settings with Impulse picked as the default compatibility tool" width="560">
+
+   Impulse runs the game with your newest Proton. To choose one, add `IMPULSE_PROTON="Proton 10.0" %command%` to the game's launch options.
+3. Pick how to sign in:
+   - **In Impulse:** on the first start it asks for your Wand login and password.
+   - **From Windows:** before the first start, copy `%APPDATA%\wemod` from a PC where Wand is signed in to `~/.local/share/impulse/Roaming/wemod`. If you also copy `%LOCALAPPDATA%\Wand` to `~/.local/share/impulse/Local/Wand`, Impulse uses those trainer files and doesn't download its own.
+4. Start the game from Steam. The first time, Impulse opens before the game: download what it lists as missing, and sign in if it asks. Then the game starts. If Impulse has a trainer for it, the trainer attaches once the game is up. Impulse quits with the game.
+
+To play without Impulse, switch back to Proton: in **Settings** > **Compatibility**, pick **Default** or a Proton such as **Proton Experimental**; for one game, turn off **Force the use of a specific Steam Play compatibility tool** or pick a Proton there. The game then starts as it did before, in the same prefix.
+
+All game prefixes share these folders, so Wand's trainer files and the WebView2 installer download only once. WebView2 still has to be installed in each new prefix, which takes a minute or two. Proton can't make a prefix on an NTFS or exFAT drive. For a game on NTFS, Impulse moves the new prefix to `~/.local/share/impulse/compatdata`. exFAT can't hold the link this needs, so move such a game to a Linux drive.
+
+The overlay works inside the game's own picture only. In some Vulkan games, such as Enshrouded, it can't attach under Proton. Use the remote panel there instead, on your phone or in the Steam overlay's browser (**Shift+Tab**).
 
 <a href="https://github.com/tweak-for-me/impulse"><img src=".github/media/star.svg" alt="Star Impulse on GitHub to follow updates" width="100%"></a>
 
@@ -74,7 +102,7 @@
 
 ## Build from source
 
-Install current stable Rust, the Windows SDK (`rc.exe` and `fxc.exe` for release builds), Node.js (22.22.2+ on 22.x or 24.15.0+ on 24.x), and pnpm. Clone [tweak-ui](https://github.com/tweak-for-me/tweak-ui) beside this repository (`..	weak-ui`): Cargo takes its GPUI fork by path. From the repository root:
+Install current stable Rust, the Windows SDK (`rc.exe` and `fxc.exe` for release builds), Node.js (22.22.2+ on 22.x or 24.15.0+ on 24.x), and pnpm. Clone [tweak-ui](https://github.com/tweak-for-me/tweak-ui) beside this repository (`..\tweak-ui`): Cargo takes its GPUI fork by path. From the repository root:
 
 ```powershell
 .\scripts\panel.ps1

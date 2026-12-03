@@ -9,6 +9,7 @@ mod link;
 mod live;
 mod maps;
 mod markers;
+mod more;
 mod panel;
 mod picture;
 mod sidebar;
@@ -17,7 +18,7 @@ mod titles;
 
 use client::{media::Media, storage::Paths};
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, StyleRefinement, Window,
+    AnyView, App, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, StyleRefinement, Window,
     component::{h_flex, v_flex},
     div,
     prelude::*,
@@ -26,21 +27,21 @@ use gpui_kit::{
 use model::{Group, Map, MapOffer, Pin};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Edge, Press, Size, Variant, bar, button, icon, icon_button, text, toggle},
+    widgets::{Edge, Press, Size, Toasts, Variant, bar, button, icon, icon_button, text, toast, toggle},
 };
 
 use crate::{
     library::{Library, LibraryEvent},
     ui::{assets::Icon, key, text::t},
 };
-use board::Board;
+use board::{Board, BoardEvent};
 use card::Card;
 pub use keys::bind_keys;
-use keys::{CONTEXT, CloseMap, FindPlace};
+use keys::{CONTEXT, CloseMap, FindPlace, ToggleSidebar};
 pub use link::TitlePicker;
 pub use live::LiveMap;
-pub use maps::Maps;
-use maps::MapsEvent;
+pub use maps::{Maps, MapsEvent, NewPin};
+use more::More;
 use panel::{linkable, linked, unlink};
 pub use panel::{map_panel, paneled};
 use sidebar::Sidebar;
@@ -49,9 +50,10 @@ use stage::Stage;
 const CARD_WIDTH: f32 = 340.;
 // Between the map's edges and what floats over it.
 const MARGIN: f32 = 12.;
-// The stage's buttons at the bottom right. The card ends above their tallest stack: follow, the zoom pair, layers.
+// The stage's buttons at the bottom right. The card ends above their tallest stack: follow, the zoom pair, layers and
+// `⋯`, three plates.
 const BUTTON: f32 = 34.;
-const CONTROLS: f32 = BUTTON * 4. + 16.;
+const CONTROLS: f32 = BUTTON * 5. + 16.;
 
 pub enum MapEvent {
     Close,
@@ -75,7 +77,15 @@ pub struct MapView {
 }
 
 impl MapView {
-    pub fn new(maps: Entity<Maps>, library: &Entity<Library>, paths: &Paths, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `pin_caps`: PIN HERE's and WITH A SHOT's hotkey caps, for `⋯`.
+    pub fn new(
+        maps: Entity<Maps>,
+        library: &Entity<Library>,
+        paths: &Paths,
+        pin_caps: [AnyView; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // The open map is the open game's.
         cx.subscribe_in(library, window, |view, _, event: &LibraryEvent, window, cx| {
             if matches!(event, LibraryEvent::Opened) {
@@ -93,9 +103,24 @@ impl MapView {
         })
         .detach();
         cx.observe(&board, |_, _, cx| cx.notify()).detach();
-        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), cx));
+        // What the map did where no view shows it.
+        cx.subscribe_in(&board, window, |_, _, event: &BoardEvent, window, cx| {
+            let note = match event {
+                BoardEvent::Teleported { to } => toast(t(cx, key::MAP_TELEPORTED)).description(position_text(*to, cx)),
+                BoardEvent::MarkDeleted => toast(t(cx, key::MAP_PIN_DELETED)),
+                _ => return,
+            };
+            if let Some(toasts) = Toasts::of(window, cx) {
+                toasts.push(note, cx);
+            }
+        })
+        .detach();
+        let focus = cx.focus_handle();
+        let more = cx.new(|cx| More::new(maps.clone(), pin_caps, focus.clone(), window, cx));
+        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more, cx));
         cx.subscribe(&maps, |view, _, event: &MapsEvent, cx| match event {
             MapsEvent::Retile => view.stage.update(cx, |stage, cx| stage.retile(cx)),
+            MapsEvent::PinWithShot => {}
         })
         .detach();
         let sidebar = cx.new(|cx| Sidebar::new(maps.clone(), window, cx));
@@ -105,7 +130,7 @@ impl MapView {
         let camera = stage.downgrade();
         maps.update(cx, |maps, _| maps.set_camera(move |cx| camera.upgrade().and_then(|stage| stage.read(cx).view())));
         let library = library.clone();
-        Self { maps, library, board, stage, sidebar, card, linker, sidebar_open: true, docked: false, focus: cx.focus_handle() }
+        Self { maps, library, board, stage, sidebar, card, linker, sidebar_open: true, docked: false, focus }
     }
 
     /// The LINK A MAP dialog; whoever draws the page draws it while it is open.
@@ -153,16 +178,10 @@ impl MapView {
             .items_center()
             .px(tk.u(1.5))
             .gap(tk.u(2.5))
-            .child(icon_button("map-sidebar", t(cx, key::MAP_SIDEBAR), icon(Icon::Sidebar.path(), 14., tk.color.text_3), 32., cx).on_press(
-                cx.listener(|view, _, window, cx| {
-                    view.sidebar_open ^= true;
-                    // A focused search leaving the tree would take the map's keys with it.
-                    if !view.sidebar_open && view.sidebar.read(cx).has_focus(window, cx) {
-                        view.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
-                    }
-                    cx.notify();
-                }),
-            ))
+            .child(
+                icon_button("map-sidebar", t(cx, key::MAP_SIDEBAR), icon(Icon::Sidebar.path(), 14., tk.color.text_3), 32., cx)
+                    .on_press(cx.listener(|view, _, window, cx| view.toggle_sidebar(&ToggleSidebar, window, cx))),
+            )
             .child(text(Text::Meta, t(cx, key::MAP_TITLE), cx).text_color(tk.color.text_3))
             .child(
                 h_flex()
@@ -198,16 +217,25 @@ impl MapView {
 
     /// Escape: the innermost open thing closes first, the map last.
     fn back(&mut self, _: &CloseMap, window: &mut Window, cx: &mut Context<Self>) {
-        let closed = self.card.update(cx, |card, cx| card.close_top(cx)) || self.stage.update(cx, |stage, cx| stage.close_top(cx));
+        let closed = self.card.update(cx, |card, cx| card.close_top(cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
         if closed {
             return;
         }
         // A card's field may have held the focus: the next Escape must still reach the map.
         if self.board.update(cx, |board, cx| board.deselect(cx)) {
             self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
-        } else {
+        } else if !self.sidebar.update(cx, |sidebar, cx| sidebar.back(window, cx)) {
             cx.emit(MapEvent::Close);
         }
+    }
+
+    fn toggle_sidebar(&mut self, _: &ToggleSidebar, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar_open ^= true;
+        // A focused search leaving the tree would take the map's keys with it.
+        if !self.sidebar_open && self.sidebar.read(cx).has_focus(window, cx) {
+            self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+        }
+        cx.notify();
     }
 
     fn find_place(&mut self, _: &FindPlace, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,12 +270,54 @@ impl Render for Minimap {
     }
 }
 
+/// A game position as the map prints it: X, Y and Z, whole.
+fn position_text([x, y, z]: [f64; 3], cx: &App) -> String {
+    let [ax, ay, az] = key::MAP_AXES.map(|axis| t(cx, axis));
+    format!("{ax} {x:.0}  {ay} {y:.0}  {az} {z:.0}")
+}
+
+/// A typed number, `,` as the decimal point too; never infinite.
+fn decimal(typed: &str) -> Option<f64> {
+    typed.trim().replace(',', ".").parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 fn group<'a>(map: &'a Map, pin: &Pin) -> &'a Group {
     &map.categories[pin.group.0].groups[pin.group.1]
 }
 
-fn kind(map: &Map, pin: &Pin) -> String {
-    format!("{} / {}", map.categories[pin.group.0].name, group(map, pin).name)
+/// `Category / Group` of a group by its category and place in it.
+fn kind(map: &Map, (category, group): (usize, usize)) -> String {
+    format!("{} / {}", map.categories[category].name, map.categories[category].groups[group].name)
+}
+
+/// The first paragraph of markdown as plain text.
+fn plain(markdown: &str) -> String {
+    let mut rest = markdown.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    // Links keep their text.
+    let mut text = String::new();
+    while let Some(at) = rest.find("](") {
+        text.push_str(&rest[..at]);
+        rest = closing(&rest[at + 1..]).map_or("", |end| &rest[at + end + 2..]);
+    }
+    text.push_str(rest);
+    // An underscore between letters is the text's own (`red_key`); one at a word's edge marks emphasis.
+    let chars: Vec<char> = text.chars().collect();
+    let inner = |at: usize| at > 0 && chars[at - 1].is_alphanumeric() && chars.get(at + 1).is_some_and(|next| next.is_alphanumeric());
+    let kept = chars.iter().enumerate().filter(|&(at, &c)| if c == '_' { inner(at) } else { !"*#>`[".contains(c) });
+    kept.map(|(_, c)| c).collect::<String>().trim().to_owned()
+}
+
+/// The `)` closing the `(` that `text` starts with, past pairs inside it.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    text.char_indices().find_map(|(at, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        (depth == 0).then_some(at)
+    })
 }
 
 impl Render for MapView {
@@ -268,7 +338,24 @@ impl Render for MapView {
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::find_place))
+            .on_action(cx.listener(Self::toggle_sidebar))
             .child(self.toolbar(cx))
             .child(h_flex().flex_1().min_h_0().items_start().children(sidebar).child(map))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_text_keeps_what_links_say() {
+        assert_eq!(
+            super::plain(
+                "
+**Read** [Fallout](https://w/Fallout_(series)) or [Gate](pin:a).
+More"
+            ),
+            "Read Fallout or Gate."
+        );
+        assert_eq!(super::plain("Use the red_key, _not_ this"), "Use the red_key, not this");
     }
 }

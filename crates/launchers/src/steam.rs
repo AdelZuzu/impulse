@@ -33,38 +33,56 @@ pub(crate) fn launcher() -> Option<PathBuf> {
 }
 
 pub(crate) fn install_dir() -> Option<PathBuf> {
+    // Proton's prefix holds a stub Steam; the real one is where Steam says it is, a Linux path.
+    let proton = env::var("STEAM_COMPAT_CLIENT_INSTALL_PATH").ok().map(|p| from_unix(&p));
     let program_files = env::var_os("ProgramFiles(x86)").map(|p| Path::new(&p).join("Steam"));
-    registered_dirs().into_iter().chain([program_files]).flatten().find(|p| p.is_dir())
+    [proton].into_iter().chain(registered_dirs()).chain([program_files]).flatten().find(|p| p.is_dir())
+}
+
+/// A Linux path as Wine sees it, under its `Z:` drive; a Windows path stays.
+fn from_unix(path: &str) -> PathBuf {
+    match path.strip_prefix('/') {
+        Some(rest) => PathBuf::from(format!(r"Z:\{}", rest.replace('/', r"\"))),
+        None => PathBuf::from(path),
+    }
 }
 
 fn libraries(root: &Path) -> Vec<PathBuf> {
     let mut libs = vec![root.to_path_buf()];
-    let Some(file) = [r"steamapps\libraryfolders.vdf", r"config\libraryfolders.vdf"].into_iter().find_map(|rel| {
-        let text = fs::read_to_string(root.join(rel)).ok()?;
-        vdf::parse(&text).filter(|file| file.get("libraryfolders").is_some())
-    }) else {
-        return libs;
-    };
-    let Some(folders) = file.get("libraryfolders") else {
-        return libs;
-    };
-    for (key, folder) in folders.entries() {
-        // Numbered entries only; old files also hold stats keys. Old entries are bare paths.
-        if !key.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let path = match folder {
-            Node::Str(path) => Some(path.as_str()),
-            Node::Map(_) => folder.str("path"),
-        };
-        if let Some(path) = path.map(PathBuf::from)
-            && path.is_dir()
-            && !libs.iter().any(|lib| same_path(lib, &path))
-        {
+    let launched = env::var("STEAM_COMPAT_LIBRARY_PATHS").unwrap_or_default();
+    for path in listed(root).into_iter().chain(compat_libraries(&launched)) {
+        if path.is_dir() && !libs.iter().any(|lib| same_path(lib, &path)) {
             libs.push(path);
         }
     }
     libs
+}
+
+/// The libraries Steam's own file lists.
+fn listed(root: &Path) -> Vec<PathBuf> {
+    [r"steamapps\libraryfolders.vdf", r"config\libraryfolders.vdf"]
+        .into_iter()
+        .find_map(|rel| {
+            let text = fs::read_to_string(root.join(rel)).ok()?;
+            let file = vdf::parse(&text)?;
+            // Numbered entries only; old files also hold stats keys. Old entries are bare paths.
+            let folders = file.get("libraryfolders")?.entries().iter().filter(|(key, _)| key.bytes().all(|b| b.is_ascii_digit()));
+            Some(
+                folders
+                    .filter_map(|(_, folder)| match folder {
+                        Node::Str(path) => Some(path.as_str()),
+                        Node::Map(_) => folder.str("path"),
+                    })
+                    .map(from_unix)
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// `STEAM_COMPAT_LIBRARY_PATHS`: the libraries of the game Steam launched, set even when its files do not list them.
+fn compat_libraries(list: &str) -> impl Iterator<Item = PathBuf> {
+    list.split(':').filter(|path| !path.is_empty()).map(from_unix)
 }
 
 fn manifests(lib: &Path) -> Vec<App> {
@@ -97,6 +115,19 @@ fn manifest(apps: &Path, file: &Path) -> Option<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_linux_path_goes_under_the_z_drive() {
+        assert_eq!(from_unix("/var/home/me/.steam"), PathBuf::from(r"Z:\var\home\me\.steam"));
+        assert_eq!(from_unix(r"D:\Games\Steam"), PathBuf::from(r"D:\Games\Steam"));
+    }
+
+    #[test]
+    fn the_libraries_steam_launched_with_are_read_as_z_drive_paths() {
+        let libs: Vec<_> = compat_libraries("/run/media/me/Games::/home/me/.local/share/Steam").collect();
+        assert_eq!(libs, [PathBuf::from(r"Z:\run\media\me\Games"), PathBuf::from(r"Z:\home\me\.local\share\Steam")]);
+        assert_eq!(compat_libraries("").count(), 0);
+    }
 
     #[test]
     fn libraries_fall_back_to_config_libraryfolders() {

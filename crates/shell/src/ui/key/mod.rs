@@ -21,6 +21,7 @@ pub const OFF: Key = Key("off");
 pub const ON: Key = Key("on");
 pub const DECREASE: Key = Key("decrease");
 pub const INCREASE: Key = Key("increase");
+pub const REVEAL: Key = Key("reveal");
 pub const CLOSE: Key = Key("close");
 pub const NUMBER_GROUP: Key = Key("number-group");
 pub const NUMBER_DECIMAL: Key = Key("number-decimal");

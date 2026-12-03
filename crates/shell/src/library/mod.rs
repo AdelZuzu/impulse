@@ -5,7 +5,11 @@ mod picker;
 mod sidebar;
 mod source_menu;
 
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use blocking::unblock;
 use client::{
@@ -19,7 +23,7 @@ use model::{Ref, Snapshot};
 
 use crate::{Load, settings::Settings};
 pub use picker::GamePicker;
-pub use sidebar::{Marks, Sidebar, WIDTH as SIDEBAR_WIDTH, vacant};
+pub use sidebar::{Marks, Sidebar, edge as sidebar_edge, vacant};
 pub use source_menu::{pick_source, source_options, version_rows};
 
 pub enum LibraryEvent {
@@ -118,6 +122,11 @@ impl Library {
 
     pub fn game(&self, id: &GameId) -> Option<&Arc<Game>> {
         self.games().iter().find(|game| game.id == *id)
+    }
+
+    /// The listed game that `exe` belongs to.
+    pub fn game_of(&self, exe: &Path) -> Option<&Arc<Game>> {
+        self.games().iter().find(|game| game.runs_from(exe))
     }
 
     /// The catalog records of `ids`, listed or not, in one pass and catalog order.

@@ -6,12 +6,12 @@ use gpui_kit::{
 use model::{Map, Point};
 
 use super::{
-    Drag, Moving, Stage,
+    Drag, Menu, Moving, Stage,
     camera::{Camera, Pixel},
     marks::{drawn_at, mark_order},
     pins,
 };
-use crate::map::keys::{PanDown, PanLeft, PanRight, PanUp, ZoomIn, ZoomOut};
+use crate::map::keys::{Follow, MarkFound, PanDown, PanLeft, PanRight, PanUp, TeleportSelected, ZoomIn, ZoomOut};
 
 // Zoom levels per wheel line.
 const WHEEL: f64 = 0.12;
@@ -47,6 +47,9 @@ impl Stage {
             .on_action(cx.listener(|stage, _: &PanRight, _, cx| stage.key_pan((-KEY_PAN, 0.), cx)))
             .on_action(cx.listener(|stage, _: &PanUp, _, cx| stage.key_pan((0., KEY_PAN), cx)))
             .on_action(cx.listener(|stage, _: &PanDown, _, cx| stage.key_pan((0., -KEY_PAN), cx)))
+            .on_action(cx.listener(|stage, _: &Follow, _, cx| stage.toggle_follow(cx)))
+            .on_action(cx.listener(|stage, _: &MarkFound, _, cx| stage.board.update(cx, |board, cx| board.toggle_selected_found(cx))))
+            .on_action(cx.listener(|stage, _: &TeleportSelected, _, cx| stage.board.update(cx, |board, cx| board.teleport_to_selected(cx))))
             .on_scroll(cx.listener(|stage, event, _, cx| stage.wheel(event, cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::pressed))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::pressed_right))
@@ -65,7 +68,7 @@ impl Stage {
 
     fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        (self.shown.target, self.layers_open) = (None, false);
+        (self.shown.target, self.menu) = (None, Menu::Closed);
         let pixel = self.pixel(event.position);
         // Even right after a click on it: Alt on a user's pin moves it.
         let moving = self.camera.filter(|_| event.modifiers.alt).and_then(|camera| {
@@ -81,7 +84,7 @@ impl Stage {
     }
 
     /// On a pin: found or not. On the user's own: its card. Elsewhere: a menu.
-    fn pressed_right(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn pressed_right(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(camera), Some(map)) = (self.camera, self.map(cx)) else { return };
         let pixel = self.pixel(event.position);
         if let Some(mark) = self.hit_mark(&camera, pixel, cx) {
@@ -91,8 +94,8 @@ impl Stage {
             Some(marker) if marker.count == 1 => self.board.update(cx, |board, cx| board.toggle_found(marker.pin, cx)),
             Some(_) => {}
             None => {
+                self.set_menu(Menu::Closed, window, cx);
                 self.shown.target = Some(camera.to_plane(pixel, self.size()));
-                cx.notify();
             }
         }
     }

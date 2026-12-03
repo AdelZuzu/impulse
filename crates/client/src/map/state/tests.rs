@@ -65,8 +65,8 @@ fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     saved.toggle_found("p2");
     saved.toggle_found("p2");
     saved.view_mut().camera = Some((0.5, 0.25, 4096.));
-    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]));
-    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None);
+    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]), String::new());
+    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None, String::new());
     saved.edit_pin(&kept, PinEdit::Name("Camp".to_owned()));
     saved.delete_pin(&gone);
     saved.flush();
@@ -203,4 +203,39 @@ fn a_long_ids_folder_from_0_7_moves_to_its_bounded_name() {
     let back = Saved::load(&paths, &long, &map());
     assert!(paths.map_files(&long).dir().is_dir() && !full.exists() && back.found("p1"));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_builtin_view_sets_the_filters_it_is_told_by() {
+    let map = map();
+    let mut view = View::first(&map);
+    view.labels = false;
+    view.apply(Builtin::Nothing, &map);
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
+    view.apply(Builtin::Found, &map);
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Found));
+    view.apply(Builtin::Unfound, &map);
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Unfound));
+    assert!(!view.found_only, "found and unfound at once show nothing");
+    view.hidden_groups.insert("g".to_owned());
+    view.unfound_only = false;
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
+    view.unfound_only = true;
+    assert_eq!(view.builtin(&map, map.teleport), None);
+    view.hidden_labels.insert("Old title".to_owned());
+    view.apply(Builtin::Everything, &map);
+    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Everything));
+    assert!(view.hidden_labels.is_empty(), "an old build's hidden title would hide its region again");
+    assert!(!view.labels, "a layer is no part of a view");
+}
+
+#[test]
+fn setting_found_twice_keeps_the_first_stamp() {
+    let mut saved = Saved::default();
+    saved.set_found("a", true);
+    let stamp = saved.progress.found["a"].updated;
+    saved.set_found("a", true);
+    assert_eq!(saved.progress.found["a"].updated, stamp);
+    saved.set_found("a", false);
+    assert!(!saved.found("a"));
 }

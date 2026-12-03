@@ -23,6 +23,7 @@ use crate::{
         group, kind,
         markers::{MarkerPalette, ink, legible},
         picture::{fill, picture, stand_in},
+        position_text,
     },
     ui::{
         assets::Icon,
@@ -54,7 +55,7 @@ impl Card {
     /// A game position, copied on a click; the map's pins and the user's pins of the player's position show it.
     pub(super) fn coordinates(&self, [x, y, z]: [f64; 3], cx: &Context<Self>) -> Stateful<Div> {
         let tk = tokens(cx);
-        let coords = format!("{} {x:.0}  {} {y:.0}  {} {z:.0}", t(cx, key::MAP_AXIS_X), t(cx, key::MAP_AXIS_Y), t(cx, key::MAP_AXIS_Z));
+        let coords = position_text([x, y, z], cx);
         let copy = coords.clone();
         let hover_stroke = tk.color.stroke_3;
         let row = well(cx)
@@ -87,7 +88,7 @@ impl Card {
         let pin = &map.pins[index];
         let category = &map.categories[pin.group.0];
         let found = board.saved.found(&pin.id);
-        let teleport = pin.position.filter(|_| board.can_teleport(map));
+        let teleport = board.pin_teleport(map, index);
         let badge = h_flex()
             .size(px(BADGE))
             .flex_none()
@@ -127,7 +128,7 @@ impl Card {
             .min_w_0()
             .gap(tk.u(0.75))
             .child(text(Text::Lead, pin.name.clone(), cx).text_color(tk.color.text_1))
-            .child(text(Text::Meta, kind(map, pin), cx).text_color(tk.color.text_3));
+            .child(text(Text::Meta, kind(map, pin.group), cx).text_color(tk.color.text_3));
         let head = h_flex().items_end().gap(tk.u(3.)).px(tk.u(3.5)).child(badge).child(title);
         let head = match &shown {
             Some(_) => head.mt(px(-BADGE / 2.)),

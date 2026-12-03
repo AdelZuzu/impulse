@@ -15,8 +15,9 @@ use futures::{
     stream::{self, BoxStream},
 };
 use model::{
-    Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Game, Games, Locale, Map, MapOffer, Maps, Offer,
-    Overlays, Process, Ref, SignIn, Snapshot, Source, SourceId, Store, Text, Title, Titles, Trainer, TrainerVersion, Trainers,
+    Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Form, Game, Games, Locale, Map, MapOffer, Maps,
+    Offer, Overlays, Part, Process, Ref, Setup, SignIn, Snapshot, Source, SourceId, Step, Store, Text, Title, Titles, Trainer,
+    TrainerVersion, Trainers,
 };
 
 /// One source's capabilities, added and removed together; each is that source's own.
@@ -31,12 +32,13 @@ pub struct Capabilities {
     pub folders: Option<Arc<dyn Folders>>,
     pub caches: Option<Arc<dyn Caches>>,
     pub overlays: Option<Arc<dyn Overlays>>,
+    pub setup: Option<Arc<dyn Setup>>,
 }
 
 impl Capabilities {
     fn sources(&self) -> impl Iterator<Item = &dyn Source> {
-        let Self { accounts, games, trainers, maps, titles, downloads, folders, caches, overlays } = self;
-        let all: [Option<&dyn Source>; 9] = [
+        let Self { accounts, games, trainers, maps, titles, downloads, folders, caches, overlays, setup } = self;
+        let all: [Option<&dyn Source>; 10] = [
             accounts.as_deref().map(|source| source as _),
             games.as_deref().map(|source| source as _),
             trainers.as_deref().map(|source| source as _),
@@ -46,6 +48,7 @@ impl Capabilities {
             folders.as_deref().map(|source| source as _),
             caches.as_deref().map(|source| source as _),
             overlays.as_deref().map(|source| source as _),
+            setup.as_deref().map(|source| source as _),
         ];
         all.into_iter().flatten()
     }
@@ -74,6 +77,20 @@ struct Entry {
 pub struct Registry {
     entries: RwLock<Vec<Entry>>,
     watchers: Mutex<Vec<UnboundedSender<Change>>>,
+    consent: Consent,
+}
+
+/// Opened once, by `Registry::consent`.
+struct Consent {
+    open: Mutex<Option<oneshot::Sender<()>>>,
+    opened: Shared<oneshot::Receiver<()>>,
+}
+
+impl Default for Consent {
+    fn default() -> Self {
+        let (open, opened) = oneshot::channel();
+        Self { open: Mutex::new(Some(open)), opened: opened.shared() }
+    }
 }
 
 impl Registry {
@@ -151,10 +168,32 @@ impl Registry {
         self.entries().iter().map(|entry| (entry.id.clone(), entry.texts.clone())).collect()
     }
 
+    /// The user agreed to the app's terms: the account's asks (`sign_in`, `log_in`, `trainer`, `map`) stop waiting.
+    pub fn consent(&self) {
+        if let Some(open) = self.consent.open.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            let _ = open.send(());
+        }
+    }
+
+    /// `stream`, not polled before `consent`: a source's work starts as its stream is polled.
+    fn agreed<T: Send + 'static>(&self, stream: BoxStream<'static, T>) -> BoxStream<'static, T> {
+        let opened = self.consent.opened.clone();
+        stream::once(async move { opened.await.ok().map(|()| stream) }).filter_map(future::ready).flatten().boxed()
+    }
+
     /// The first source's account.
     pub fn sign_in(&self) -> BoxStream<'static, SignIn> {
-        self.first(|c| c.accounts.as_ref())
-            .map_or_else(|| stream::iter([SignIn::Failed(unserved("accounts"))]).boxed(), |(source, ended)| cut(source.sign_in(), ended))
+        self.account(|source| source.sign_in())
+    }
+
+    /// The first source's sign-in form, if it has one.
+    pub fn form(&self) -> Option<Form> {
+        self.first(|c| c.accounts.as_ref()).and_then(|(source, _)| source.form())
+    }
+
+    /// The first source's sign-in through its form.
+    pub fn log_in(&self, login: String, password: String) -> BoxStream<'static, SignIn> {
+        self.account(|source| source.log_in(login, password))
     }
 
     /// The first source's catalog.
@@ -170,7 +209,13 @@ impl Registry {
         locale: &Locale,
         version: Option<&str>,
     ) -> BoxStream<'static, Snapshot<Trainer>> {
-        self.snapshot(Some(offer.id.source()), |c| c.trainers.as_ref(), &offer.id, |source| source.trainer(offer, build, locale, version))
+        let trainer = self.snapshot(
+            Some(offer.id.source()),
+            |c| c.trainers.as_ref(),
+            &offer.id,
+            |source| source.trainer(offer, build, locale, version),
+        );
+        self.agreed(trainer)
     }
 
     /// The trainer's releases, newest first; none for a source that keeps no history.
@@ -180,7 +225,7 @@ impl Registry {
     }
 
     pub fn map(&self, offer: &MapOffer, locale: &Locale) -> BoxStream<'static, Snapshot<Map>> {
-        self.snapshot(Some(offer.id.source()), |c| c.maps.as_ref(), &offer.id, |source| source.map(offer, locale))
+        self.agreed(self.snapshot(Some(offer.id.source()), |c| c.maps.as_ref(), &offer.id, |source| source.map(offer, locale)))
     }
 
     pub fn refresh(&self, map: &Ref) {
@@ -241,6 +286,23 @@ impl Registry {
         self.route(id.source(), |c| c.caches.as_ref()).map_or_else(|| future::ready(()).boxed(), |(source, _)| source.clear(id))
     }
 
+    /// Every source's.
+    pub fn parts(&self) -> BoxFuture<'static, Vec<Part>> {
+        let all = future::join_all(self.every(|c| c.setup.as_ref()).iter().map(|source| source.parts()));
+        all.map(|lists| lists.into_iter().flatten().collect()).boxed()
+    }
+
+    /// Every source's; the first failure fails it.
+    pub fn check(&self) -> BoxFuture<'static, Result<Vec<Part>, Failure>> {
+        let all = future::try_join_all(self.every(|c| c.setup.as_ref()).iter().map(|source| source.check()));
+        all.map(|lists| Ok(lists?.into_iter().flatten().collect())).boxed()
+    }
+
+    pub fn get(&self, part: &Ref) -> BoxStream<'static, Step> {
+        self.route(part.source(), |c| c.setup.as_ref())
+            .map_or_else(|| stream::iter([Step::Done(Err(unserved(part)))]).boxed(), |(source, ended)| cut(source.get(part), ended))
+    }
+
     fn entries(&self) -> std::sync::RwLockReadGuard<'_, Vec<Entry>> {
         self.entries.read().unwrap_or_else(PoisonError::into_inner)
     }
@@ -255,6 +317,13 @@ impl Registry {
     fn first<T: ?Sized>(&self, pick: impl Fn(&Capabilities) -> Option<&Arc<T>>) -> Option<(Arc<T>, Ended)> {
         let entries = self.entries();
         entries.iter().find_map(|entry| Some((pick(&entry.capabilities)?.clone(), entry.ended.clone())))
+    }
+
+    fn account(&self, ask: impl FnOnce(&dyn Accounts) -> BoxStream<'static, SignIn>) -> BoxStream<'static, SignIn> {
+        self.first(|c| c.accounts.as_ref()).map_or_else(
+            || stream::iter([SignIn::Failed(unserved("accounts"))]).boxed(),
+            |(source, ended)| self.agreed(cut(ask(&*source), ended)),
+        )
     }
 
     fn every<T: ?Sized>(&self, pick: impl Fn(&Capabilities) -> Option<&Arc<T>>) -> Vec<Arc<T>> {

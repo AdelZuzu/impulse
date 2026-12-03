@@ -37,6 +37,14 @@ impl Collection {
     }
 }
 
+/// How a game's overlay shows: inside its picture, as a window over it, or not at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayMode {
+    InGame,
+    Over,
+    Off,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameProfile {
@@ -46,12 +54,34 @@ pub struct GameProfile {
     /// Seconds live: in all runs, and in the last one.
     pub played: u64,
     pub last: u64,
-    /// The overlay drawn inside this game (IN-GAME) or not (OVER THE GAME); `None`: the app's choice.
+    /// The overlay drawn inside this game (IN-GAME) or not (OVER THE GAME); `None`: the app's choice. `overlay`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub overlay_in_game: Option<bool>,
+    overlay_in_game: Option<bool>,
+    /// No overlay for this game (OFF), whatever the mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    overlay_off: bool,
     /// Game units added to the height of a map's teleports (TELEPORT HEIGHT); `None` is 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teleport_lift: Option<f64>,
+}
+
+impl GameProfile {
+    /// The game's own overlay mode; `None`: the app's.
+    pub fn overlay(&self) -> Option<OverlayMode> {
+        match (self.overlay_off, self.overlay_in_game) {
+            (true, _) => Some(OverlayMode::Off),
+            (false, in_game) => in_game.map(|in_game| if in_game { OverlayMode::InGame } else { OverlayMode::Over }),
+        }
+    }
+
+    pub fn set_overlay(&mut self, mode: Option<OverlayMode>) {
+        self.overlay_off = mode == Some(OverlayMode::Off);
+        self.overlay_in_game = match mode {
+            Some(OverlayMode::InGame) => Some(true),
+            Some(OverlayMode::Over) => Some(false),
+            Some(OverlayMode::Off) | None => None,
+        };
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -193,11 +223,21 @@ mod tests {
 
     #[test]
     fn a_game_keeps_its_own_overlay_mode_and_writes_none_without_one() {
-        let earlier: GameProfile = serde_json::from_str(r#"{"favorite":true}"#).unwrap();
-        assert_eq!(earlier.overlay_in_game, None);
+        let mut earlier: GameProfile = serde_json::from_str(r#"{"favorite":true}"#).unwrap();
+        assert_eq!(earlier.overlay(), None);
         assert!(!serde_json::to_string(&earlier).unwrap().contains("overlay"));
-        let over = GameProfile { overlay_in_game: Some(false), ..earlier };
-        let back: GameProfile = serde_json::from_str(&serde_json::to_string(&over).unwrap()).unwrap();
-        assert_eq!(back.overlay_in_game, Some(false));
+        for mode in [OverlayMode::InGame, OverlayMode::Over, OverlayMode::Off] {
+            earlier.set_overlay(Some(mode));
+            let back: GameProfile = serde_json::from_str(&serde_json::to_string(&earlier).unwrap()).unwrap();
+            assert_eq!(back.overlay(), Some(mode));
+        }
+        earlier.set_overlay(None);
+        assert!(!serde_json::to_string(&earlier).unwrap().contains("overlay"));
+    }
+
+    #[test]
+    fn a_mode_kept_before_off_existed_reads_as_it_was() {
+        let over: GameProfile = serde_json::from_str(r#"{"overlay_in_game":false}"#).unwrap();
+        assert_eq!(over.overlay(), Some(OverlayMode::Over));
     }
 }

@@ -4,10 +4,14 @@ use std::rc::Rc;
 
 use client::map::state::{PinEdit, UserPin};
 use gpui_kit::Context;
+use i18n::Arg;
 use model::{Frame, Point, Ref};
 
 use super::{Attach, Board, BoardEvent, Target, plane};
-use crate::Load;
+use crate::{
+    Load,
+    ui::{key, text::tf},
+};
 
 impl Board {
     /// The pin of the user's whose card is open.
@@ -30,7 +34,7 @@ impl Board {
     pub fn mark_player(&mut self, cx: &mut Context<Self>) {
         let (Load::Ready(map), Some(player)) = (&self.map, self.player.filter(|_| self.here)) else { return };
         let Some(at) = map.frame.as_ref().map(|frame| frame.to_map(player)) else { return };
-        self.add_mark(at, Some(player), cx);
+        self.add_mark(at, Some(player), true, cx);
     }
 
     /// PIN HERE: one of the user's pins at the player's game `position`, placed on `frame`, while the board holds `map`
@@ -43,24 +47,39 @@ impl Board {
         told: bool,
         picture: Option<Vec<u8>>,
         cx: &mut Context<Self>,
-    ) {
-        let Load::Ready(shown) = &self.map else { return };
+    ) -> Option<Target> {
+        let Load::Ready(shown) = &self.map else { return None };
         if self.id.as_ref() != Some(map) || shown.frame.as_ref() != Some(frame) {
-            return;
+            return None;
         }
-        let id = self.add_mark(frame.to_map(position), told.then_some(position), cx);
-        if let (Some(picture), Some(target)) = (picture, self.target(id)) {
-            self.attach(target, vec![Attach::Bytes(picture)], cx);
+        let id = self.add_mark(frame.to_map(position), told.then_some(position), true, cx);
+        let target = self.target(id)?;
+        if let Some(picture) = picture {
+            self.attach(target.clone(), vec![Attach::Bytes(picture)], cx);
+        }
+        Some(target)
+    }
+
+    /// A mark PIN HERE made away from the map, once the map shows: while the board holds its map and it lives.
+    pub fn open_new_mark(&mut self, target: &Target, cx: &mut Context<Self>) {
+        if self.holds(target) {
+            self.show_new(target.id(), true, cx);
         }
     }
 
-    /// Its card opens only on screen.
-    pub fn add_mark(&mut self, at: Point, position: Option<[f64; 3]>, cx: &mut Context<Self>) -> Rc<str> {
-        let id = self.saved_mut().add_pin(at, position);
+    /// A new mark's card, its name to type over; `bring` moves the camera to it.
+    fn show_new(&mut self, id: Rc<str>, bring: bool, cx: &mut Context<Self>) {
+        self.select_mark(id, bring, cx);
+        cx.emit(BoardEvent::MarkAdded);
+    }
+
+    /// MY PIN N, after the user's pins there are; its card opens only on screen.
+    pub fn add_mark(&mut self, at: Point, position: Option<[f64; 3]>, bring: bool, cx: &mut Context<Self>) -> Rc<str> {
+        let name = tf(cx, key::MAP_PIN_NAME_NEW, &[("number", Arg::Num((self.saved.pins().count() + 1) as f64))]);
+        let id = self.saved_mut().add_pin(at, position, name.into());
         self.save();
         if self.open {
-            self.select_mark(id.clone(), false, cx);
-            cx.emit(BoardEvent::MarkAdded);
+            self.show_new(id.clone(), bring, cx);
         }
         cx.notify();
         id
@@ -68,11 +87,16 @@ impl Board {
 
     /// A copy's original stays hidden, out of the counts.
     pub fn delete_mark(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A second press before the card goes.
+        if self.saved.pin(id).is_none() {
+            return;
+        }
         self.saved_mut().delete_pin(id);
         self.mark = None;
         self.recount();
         self.save();
         cx.emit(BoardEvent::Selected);
+        cx.emit(BoardEvent::MarkDeleted);
         cx.notify();
     }
 
@@ -127,6 +151,15 @@ impl Board {
     pub fn toggle_mark_found(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(original) = self.saved.pin(id).and_then(UserPin::stands_for).map(str::to_owned) else { return };
         self.toggle_found_id(&original, cx);
+    }
+
+    /// M: the open card's FOUND, a map pin's or a copy's.
+    pub fn toggle_selected_found(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.mark.clone() {
+            self.toggle_mark_found(&id, cx);
+        } else if let Some(pin) = self.selected {
+            self.toggle_found(pin, cx);
+        }
     }
 
     /// Changes the open mark; the caller saves once the edit is done.

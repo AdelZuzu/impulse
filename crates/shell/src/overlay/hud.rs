@@ -1,6 +1,8 @@
 //! The overlay's layout over the game: the game's title at the top left, its run's button at the top right,
 //! the docks' toggles between them, and the docks with the slices' views in them.
 
+mod pins;
+
 use client::{library::Game, storage::Paths};
 use gpui_kit::{
     App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Hsla, IntoElement, KeyBinding, Pixels, Render, Size, Window, actions,
@@ -19,14 +21,13 @@ use super::{
     docks::{self, Docks, Spec},
     glance::Glance,
     in_game::InGame,
-    shot,
     warning::{Closed, Warning, chip},
 };
 use crate::{
     cheats::{CheatList, EditorClosed},
     hotkeys::{Hotkeys, hotkeys_scope},
     library::{GamePicker, Library, LibraryEvent, vacant},
-    map::{MapView, Maps, Minimap},
+    map::{MapView, Maps, MapsEvent, Minimap, NewPin},
     run::{Ask, AskClosed, Runs, run_button, session_panel},
     settings::Settings,
     trainer::{Trainers, title},
@@ -142,6 +143,8 @@ pub struct Hud {
     // PIN HERE's shots hide its layers.
     in_game: Entity<InGame>,
     warning: Entity<Warning>,
+    // A PIN HERE key's pin, whose card opens once the map shows in its dock.
+    new_pin: Option<NewPin>,
     over: bool,
     focus: FocusHandle,
 }
@@ -198,11 +201,19 @@ impl Hud {
             cx.notify();
         })
         .detach();
-        cx.subscribe(&layer, |hud, _, &Pressed(slot), cx| match slot {
+        // The map's own: its card opens there.
+        cx.subscribe(&maps, |hud, _, event: &MapsEvent, cx| {
+            if let MapsEvent::PinWithShot = event {
+                hud.pin_here(true, cx).detach();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&layer, window, |hud, _, &Pressed(slot), window, cx| match slot {
             Slot::Minimap => hud.minimap_key(cx),
             Slot::ZoomIn => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(ZOOM_STEP, cx)),
             Slot::ZoomOut => hud.maps.update(cx, |maps, cx| maps.zoom_minimap(-ZOOM_STEP, cx)),
-            Slot::PinHere => hud.pin_here(cx),
+            Slot::PinHere => hud.pin_from_key(false, window, cx),
+            Slot::PinShot => hud.pin_from_key(true, window, cx),
         })
         .detach();
         cx.observe_in(&docks, window, |hud, _, window, cx| {
@@ -256,6 +267,7 @@ impl Hud {
             _glance: glance,
             in_game,
             warning,
+            new_pin: None,
             over: false,
             focus: cx.focus_handle(),
         };
@@ -268,6 +280,7 @@ impl Hud {
         self.map.update(cx, |map, cx| map.set_docked(over, cx));
         self.let_go_minimap(window, cx);
         if !over {
+            self.new_pin = None;
             self.warning.update(cx, |warning, cx| warning.hide(window, cx));
             return self.map.update(cx, |map, cx| map.hide(window, cx));
         }
@@ -295,13 +308,6 @@ impl Hud {
     fn dock_minimap(&self, cx: &mut Context<Self>) {
         let wanted = self.docks.read(cx).is_shown(&MINIMAP_DOCK);
         self.maps.update(cx, |maps, cx| maps.set_minimap(wanted, cx));
-    }
-
-    /// The map places the pin; the shot is the overlay's, given to it, so the map never names the overlay.
-    fn pin_here(&mut self, cx: &mut Context<Self>) {
-        let Some(pid) = self.runs.read(cx).pid() else { return };
-        let in_game = self.in_game.clone();
-        self.maps.update(cx, |maps, cx| maps.pin_here(|cx| shot::shot(pid, &in_game, cx), cx));
     }
 
     /// Only a live game with a map has a minimap to toggle.
@@ -336,6 +342,7 @@ impl Hud {
             }
             _ => {}
         }
+        self.open_new_pin(cx);
         refocus_dialog(window, cx);
     }
 

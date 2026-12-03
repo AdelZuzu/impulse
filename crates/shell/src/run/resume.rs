@@ -1,24 +1,25 @@
-//! A restart as administrator continues a launch: once the game is listed it is opened, and started once its trainer
-//! is there. The "game updated" question is not asked again: the user answered it before the restart.
+//! A restart as administrator, or a game Impulse hosts, continues a launch: once the game is listed it is opened,
+//! and started once its trainer is there. The "game updated" question is not asked again: the user answered it
+//! before the restart.
 
 use blocking::unblock;
 use client::library::GameId;
 use gpui_kit::{Context, Entity, Subscription};
 
-use super::Runs;
+use super::{Pending, Runs};
 use crate::{
     library::{Library, LibraryEvent},
     trainer::{TrainerEvent, Trainers},
 };
 
 pub(super) struct Resume {
-    game: GameId,
+    game: Pending,
     opened: bool,
     _watch: [Subscription; 2],
 }
 
 impl Resume {
-    pub fn new(game: GameId, library: &Entity<Library>, trainers: &Entity<Trainers>, cx: &mut Context<Runs>) -> Self {
+    pub fn new(game: Pending, library: &Entity<Library>, trainers: &Entity<Trainers>, cx: &mut Context<Runs>) -> Self {
         let listed = cx.subscribe(library, |runs, _, event: &LibraryEvent, cx| match event {
             LibraryEvent::Listed => runs.resume_open(cx),
             LibraryEvent::Opened | LibraryEvent::Switched => runs.resume_start(cx),
@@ -34,6 +35,12 @@ impl Resume {
 }
 
 impl Runs {
+    /// Continues a launch: `game` opens once listed and starts once it can.
+    pub fn resume(&mut self, game: Pending, cx: &mut Context<Self>) {
+        self.resume = Some(Resume::new(game, &self.library, &self.trainers, cx));
+        self.resume_open(cx);
+    }
+
     /// RESTART AS ADMINISTRATOR: the new Impulse launches `game`; this one quits once the prompt is accepted.
     pub fn restart_elevated(&mut self, game: GameId, cx: &mut Context<Self>) {
         if self.is_active() {
@@ -63,10 +70,16 @@ impl Runs {
     /// The game is listed: open it, since startup may have restored another and only the open game's trainer loads.
     pub(super) fn resume_open(&mut self, cx: &mut Context<Self>) {
         let Some(resume) = self.resume.as_mut().filter(|resume| !resume.opened) else { return };
-        let game = resume.game.clone();
-        if self.library.read(cx).game(&game).is_none() {
-            return;
+        let library = self.library.read(cx);
+        let game = match &resume.game {
+            Pending::Game(game) => library.game(game),
+            Pending::Exe(exe) => library.game_of(exe),
+        };
+        let Some(game) = game.map(|game| game.id.clone()) else { return };
+        if matches!(resume.game, Pending::Exe(_)) {
+            self.hosted = Some(game.clone());
         }
+        resume.game = Pending::Game(game.clone());
         resume.opened = true;
         self.library.update(cx, |library, cx| library.open(game, cx));
         self.resume_start(cx);
@@ -74,7 +87,7 @@ impl Runs {
 
     /// Starts the game once, when it can. The user opening another game drops the request.
     fn resume_start(&mut self, cx: &mut Context<Self>) {
-        let Some(Resume { game, opened: true, .. }) = &self.resume else { return };
+        let Some(Resume { game: Pending::Game(game), opened: true, .. }) = &self.resume else { return };
         let game = game.clone();
         let library = self.library.read(cx);
         if library.open_id() != Some(&game) {

@@ -4,6 +4,7 @@
 //! live game's canvas can draw (IN-GAME), the layer goes inside the game's frame instead (`inside`). It also
 //! tells `Glance` whether the live game is in front, and binds the overlay's keys in `Input`.
 
+mod caps;
 mod docks;
 mod glance;
 mod hud;
@@ -12,7 +13,9 @@ mod inside;
 mod keys;
 mod settings;
 mod shot;
+mod unavailable;
 mod warning;
+mod wine;
 
 use std::{
     iter,
@@ -22,9 +25,10 @@ use std::{
 
 use anyhow::Result;
 use blocking::unblock;
+pub use caps::{overlay_hotkey, pin_caps};
 use futures::{StreamExt, channel::mpsc};
 use gpui_kit::{
-    App, AsyncWindowContext, Context, Entity, EventEmitter, Styled, Task, WeakEntity, Window, WindowBackgroundAppearance,
+    App, AppContext as _, AsyncWindowContext, Context, Entity, EventEmitter, Styled, Task, WeakEntity, Window, WindowBackgroundAppearance,
     base::Root as Surface, transparent_black,
 };
 pub use hud::{Entered, Hud, bind_keys};
@@ -32,8 +36,9 @@ pub use in_game::InGame;
 use in_game::InGameEvent;
 use keyhook::{Key, Trigger};
 use keys::{Keys, Slot};
-pub use settings::{OverlaySettings, overlay_hotkey};
+pub use settings::OverlaySettings;
 use topmost::{Away, Watch};
+use unavailable::Unavailable;
 
 use client::storage::Paths;
 
@@ -60,6 +65,8 @@ enum Mode {
 #[derive(Clone, Copy)]
 enum Ask {
     Toggle,
+    /// Over the live game; nothing while over it.
+    Enter,
     Leave,
     Foreground,
     /// A run started or ended.
@@ -97,8 +104,11 @@ pub(super) struct Layer {
     typing: bool,
     // The game in front was in exclusive fullscreen when the overlay went over it.
     exclusive: bool,
+    // Under Wine: the overlay was asked for before the canvas was ready; it enters once it is.
+    waiting: bool,
     runs: WeakEntity<Runs>,
     in_game: Entity<InGame>,
+    unavailable: Entity<Unavailable>,
     _switches: Task<()>,
     _typing: Task<()>,
 }
@@ -166,11 +176,27 @@ impl Layer {
             let _ = layer.asks.unbounded_send(ask);
         })
         .detach();
-        cx.subscribe(&in_game, |layer, _, event: &InGameEvent, _| layer.in_game_event(*event)).detach();
-        cx.subscribe(runs, |layer, _, event: &RunEvent, _| {
-            if !matches!(event, RunEvent::Pressed(_)) {
-                let _ = layer.asks.unbounded_send(Ask::Recheck);
+        cx.subscribe(&in_game, |layer, _, event: &InGameEvent, cx| {
+            // OFF for the live game: its keys go to the game, and an overlay up leaves.
+            if matches!(event, InGameEvent::Off) {
+                layer.bind_keys(cx);
+                if layer.is_over() {
+                    layer.leave();
+                }
+                cx.notify();
             }
+            layer.in_game_event(*event)
+        })
+        .detach();
+        cx.subscribe(runs, |layer, _, event: &RunEvent, _| {
+            if matches!(event, RunEvent::Pressed(_)) {
+                return;
+            }
+            // A wait for the canvas is its run's: the next run's canvas must not open the overlay unasked.
+            if !matches!(event, RunEvent::Live) {
+                layer.waiting = false;
+            }
+            let _ = layer.asks.unbounded_send(Ask::Recheck);
         })
         .detach();
         let switches = cx.spawn_in(window, async move |layer, cx| {
@@ -188,7 +214,9 @@ impl Layer {
             input,
             typing: false,
             exclusive: false,
+            waiting: false,
             runs: runs.downgrade(),
+            unavailable: cx.new(|_| Unavailable::new(in_game.clone())),
             in_game,
             _switches: switches,
             _typing: typing,
@@ -213,6 +241,16 @@ impl Layer {
 
     pub fn leave(&self) {
         let _ = self.asks.unbounded_send(Ask::Leave);
+    }
+
+    /// Over the live game, as `toggle`, but never back: a toggle asked meanwhile is not undone.
+    pub fn enter(&self) {
+        let _ = self.asks.unbounded_send(Ask::Enter);
+    }
+
+    /// The live game's overlay is OFF.
+    pub fn off(&self, cx: &App) -> bool {
+        self.in_game.read(cx).off()
     }
 
     pub fn hotkey(&self) -> Key {
@@ -245,6 +283,9 @@ impl Layer {
     /// The overlay's and the extras' keys act while the live game is in front or the HUD is up, and only then are
     /// they taken from the other apps.
     fn bind_keys(&self, cx: &mut Context<Self>) {
+        if self.in_game.read(cx).off() {
+            return self.input.update(cx, |input, cx| input.bind(Owner::Overlay, Vec::new(), cx));
+        }
         let extras = Slot::ALL.into_iter().filter_map(|slot| Some((self.keys.key(slot)?, Ask::Extra(slot))));
         let bound = iter::once((self.keys.hotkey(), Ask::Toggle)).chain(extras).map(|(key, ask)| {
             let asks = self.asks.clone();
@@ -322,13 +363,18 @@ fn watch(asks: &mpsc::UnboundedSender<Ask>) -> std::io::Result<Watch> {
 // The window in front is read here too: a foreground event may be late.
 async fn switch(layer: WeakEntity<Layer>, hwnd: isize, mut asked: mpsc::UnboundedReceiver<Ask>, cx: &mut AsyncWindowContext) -> Result<()> {
     while let Some(ask) = asked.next().await {
-        let (mode, live, size) = layer.read_with(cx, |layer, cx| (layer.mode, layer.live(cx), layer.in_game.read(cx).size()))?;
+        let (mode, live, size, off) = layer.read_with(cx, |layer, cx| {
+            let in_game = layer.in_game.read(cx);
+            (layer.mode, layer.live(cx), in_game.size(), in_game.off())
+        })?;
         let front = topmost::foreground();
         // The overlay goes over the live game only, never the desktop or another app.
         let of_live = |window: isize| live.is_some_and(|pid| topmost::owner(window) == pid);
         match (mode, ask) {
             (_, Ask::Extra(slot)) => layer.update(cx, |_, cx| cx.emit(Pressed(slot)))?,
-            (Mode::Window { armed }, Ask::Toggle) => {
+            // OFF: no ask brings the overlay, the tray's neither.
+            (Mode::Window { .. }, Ask::Toggle | Ask::Enter) if off => {}
+            (Mode::Window { armed }, Ask::Toggle | Ask::Enter) => {
                 let in_front = front.filter(|&front| of_live(front));
                 let armed = armed.filter(|&game| topmost::is_window(game) && of_live(game));
                 if let Some(game) = in_front.or(armed).or_else(|| live.and_then(topmost::window_of)) {
@@ -373,7 +419,11 @@ async fn switch(layer: WeakEntity<Layer>, hwnd: isize, mut asked: mpsc::Unbounde
 /// Inside the game's frame where its canvas draws (`size`: the frame it draws in), else over the game.
 async fn enter(layer: &WeakEntity<Layer>, hwnd: isize, game: isize, size: Option<(u32, u32)>, cx: &mut AsyncWindowContext) -> Result<()> {
     if let Some(size) = size {
+        layer.update(cx, |layer, _| layer.waiting = false)?;
         return inside::enter(layer, hwnd, game, size, cx).await;
+    }
+    if client::wine() {
+        return wine::enter(layer, hwnd, cx).await;
     }
     // Asked before our window covers the game: it would change the answer.
     let exclusive = topmost::exclusive(game);

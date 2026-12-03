@@ -12,7 +12,8 @@ use futures::channel::oneshot;
 use model::{Failure, FailureKind};
 use serde::{Deserialize, Serialize};
 use tao::{
-    event::{Event, StartCause},
+    dpi::{LogicalSize, PhysicalPosition},
+    event::{Event, StartCause, WindowEvent},
     event_loop::{ControlFlow, DeviceEventFilter, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget},
     platform::windows::{EventLoopBuilderExtWindows, WindowBuilderExtWindows},
     window::{Window, WindowBuilder},
@@ -24,13 +25,15 @@ use wry::{
     NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows, http::Response as HttpResponse,
 };
 
-use super::{BRIDGE, Cmd, Request, Response, offline};
+use super::{Answer, Asked, BRIDGE, Cmd, Request, Response, TURNSTILE_FRAME, offline};
 use crate::{
     install,
     texts::{PROBE_FAILED, PROBE_OK, text},
 };
 
 type Pending = Arc<Mutex<HashMap<u64, (oneshot::Sender<Result<Response>>, Instant)>>>;
+// The ask's id, its waiter, who hears of a click once, and its deadline.
+type Challenge = (u64, oneshot::Sender<Result<String>>, Option<Asked>, Instant);
 // Fields drop in order: the WebView closes before its window.
 type Bridge = (WebView, WebContext, Window);
 
@@ -38,6 +41,8 @@ type Bridge = (WebView, WebContext, Window);
 const IDLE: Duration = Duration::from_secs(30);
 // Longer than JS's 120 s fetch timeout plus 15 s probe, so only a dead/wedged renderer triggers it.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(150);
+// Long enough for a person to click Cloudflare's box.
+const CHALLENGE_TIMEOUT: Duration = Duration::from_secs(120);
 // wry's defaults, then no GPU process and the network service inside the browser process.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=NetworkServiceInProcess2 \
@@ -70,11 +75,12 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
     let data_dir = data_dir.to_owned();
 
     let mut bridge: Option<Bridge> = None;
-    let (mut ready, mut queue, mut next_id, mut last) = (false, Vec::new(), 0u64, Instant::now());
+    let mut challenge: Option<Challenge> = None;
+    let (mut ready, mut queue, mut next_id, mut last) = (false, Vec::<Cmd>::new(), 0u64, Instant::now());
     event_loop.run(move |event, target, flow| {
         match event {
             Event::UserEvent(Cmd::Ready) => ready = true,
-            Event::UserEvent(Cmd::Fetch(request, tx)) => {
+            Event::UserEvent(job @ (Cmd::Fetch(..) | Cmd::Challenge(..))) => {
                 let new = bridge.is_none();
                 let built = bridge.take().map_or_else(|| build_retrying(&data_dir, target, proxy.clone(), pending.clone()), Ok);
                 // After the build, as its retries can outlast the idle time; a page still loading keeps its deadline.
@@ -84,30 +90,69 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
                 match built {
                     Ok(built) => {
                         bridge = Some(built);
-                        queue.push((request, tx));
+                        queue.push(job);
                     }
                     Err(e) => {
                         // A marked error (no runtime) keeps its mark; any other start failure reads as no connection.
                         let e = if e.downcast_ref::<Failure>().is_some() { e } else { offline(&format!("{e:#}")) };
-                        let _ = tx.send(Err(e));
+                        job.fail(e);
                     }
                 }
+            }
+            Event::UserEvent(Cmd::Answer(answer)) => {
+                if let Some((id, tx, mut asked, at)) = challenge.take() {
+                    match answer {
+                        Answer::Click => {
+                            if let Some((.., window)) = &bridge {
+                                show(window);
+                            }
+                            if let Some(asked) = asked.take() {
+                                asked();
+                            }
+                            challenge = Some((id, tx, asked, at));
+                        }
+                        Answer::Token(token) => {
+                            end(bridge.as_ref());
+                            let _ = tx.send(Ok(token));
+                        }
+                        Answer::Failed(why) => {
+                            end(bridge.as_ref());
+                            let _ = tx.send(Err(offline(&why)));
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(Cmd::Left(id)) => {
+                queue.retain(|job| !matches!(job, Cmd::Challenge(queued, ..) if *queued == id));
+                if challenge.as_ref().is_some_and(|(current, ..)| *current == id) {
+                    challenge = None;
+                    end(bridge.as_ref());
+                }
+            }
+            // The check's window closed by the user: the sign-in waits no longer.
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                if let Some((_, tx, ..)) = challenge.take() {
+                    let _ = tx.send(Err(offline("the check's window was closed")));
+                }
+                end(bridge.as_ref());
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 let now = Instant::now();
                 let idle = now >= last + IDLE;
                 // A page that never loaded would hold its queue forever.
                 if !ready && idle {
-                    for (_, tx) in queue.drain(..) {
-                        let _ = tx.send(Err(offline("the bridge page did not load")));
+                    for job in queue.drain(..) {
+                        job.fail(offline("the bridge page did not load"));
                     }
                 }
                 // A request past its deadline: the renderer is dead or stuck, so everything goes again on a new one.
-                if pending.lock().unwrap().values().any(|(_, at)| now >= *at) {
-                    fail_all(&mut queue, &pending, "webview request timed out");
+                let late =
+                    pending.lock().unwrap().values().any(|(_, at)| now >= *at) || challenge.as_ref().is_some_and(|(.., at)| now >= *at);
+                if late {
+                    fail_all(&mut queue, &pending, &mut challenge, "webview request timed out");
                     (bridge, ready) = (None, false);
                     log::warn!("WebView2 bridge reset after request timeout");
-                } else if !queue.is_empty() || !pending.lock().unwrap().is_empty() {
+                } else if !queue.is_empty() || !pending.lock().unwrap().is_empty() || challenge.is_some() {
                     last = now;
                 } else if idle {
                     (bridge, ready) = (None, false);
@@ -118,7 +163,7 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
         }
         *flow = match bridge {
             Some(_) => {
-                let deadline = pending.lock().unwrap().values().map(|(_, at)| *at).min();
+                let deadline = pending.lock().unwrap().values().map(|(_, at)| *at).chain(challenge.as_ref().map(|(.., at)| *at)).min();
                 let until = deadline.map_or(last + IDLE, |at| at.min(last + IDLE));
                 ControlFlow::WaitUntil(until)
             }
@@ -127,25 +172,62 @@ pub(super) fn run(data_dir: &Path, started: SyncSender<EventLoopProxy<Cmd>>) {
         let Some((webview, ..)) = bridge.as_ref().filter(|_| ready) else {
             return;
         };
-        for (request, tx) in queue.drain(..) {
-            next_id += 1;
-            pending.lock().unwrap().insert(next_id, (tx, Instant::now() + REQUEST_TIMEOUT));
-            let sent = serde_json::to_string(&Call { id: next_id, request: &request })
-                .is_ok_and(|json| webview.evaluate_script(&format!("impulse({json})")).is_ok());
-            if !sent && let Some((tx, _)) = pending.lock().unwrap().remove(&next_id) {
-                let _ = tx.send(Err(offline("webview dispatch failed")));
+        for job in queue.drain(..) {
+            match job {
+                Cmd::Fetch(request, tx) => {
+                    next_id += 1;
+                    pending.lock().unwrap().insert(next_id, (tx, Instant::now() + REQUEST_TIMEOUT));
+                    let sent = serde_json::to_string(&Call { id: next_id, request: &request })
+                        .is_ok_and(|json| webview.evaluate_script(&format!("impulse({json})")).is_ok());
+                    if !sent && let Some((tx, _)) = pending.lock().unwrap().remove(&next_id) {
+                        let _ = tx.send(Err(offline("webview dispatch failed")));
+                    }
+                }
+                // A second ask replaces the first: its sender drops, and its asker reads that as no connection.
+                Cmd::Challenge(id, tx, asked) if webview.evaluate_script("impulseChallenge()").is_ok() => {
+                    challenge = Some((id, tx, Some(asked), Instant::now() + CHALLENGE_TIMEOUT));
+                }
+                Cmd::Challenge(_, tx, _) => drop(tx.send(Err(offline("webview dispatch failed")))),
+                Cmd::Answer(_) | Cmd::Left(_) | Cmd::Ready => {}
             }
         }
     });
 }
 
-fn fail_all(queue: &mut Vec<(Request, oneshot::Sender<Result<Response>>)>, pending: &Pending, why: &str) {
-    for (_, tx) in queue.drain(..) {
-        let _ = tx.send(Err(offline(why)));
+fn fail_all(queue: &mut Vec<Cmd>, pending: &Pending, challenge: &mut Option<Challenge>, why: &str) {
+    for job in queue.drain(..) {
+        job.fail(offline(why));
     }
     for (_, (tx, _)) in pending.lock().unwrap().drain() {
         let _ = tx.send(Err(offline(why)));
     }
+    if let Some((_, tx, ..)) = challenge.take() {
+        let _ = tx.send(Err(offline(why)));
+    }
+}
+
+/// A challenge over: its window hides and its frame goes, so nothing of it runs on.
+fn end(bridge: Option<&Bridge>) {
+    if let Some((webview, _, window)) = bridge {
+        window.set_visible(false);
+        let _ = webview.evaluate_script("impulseChallengeEnd()");
+    }
+}
+
+/// Mid-screen where the cursor is, on top and focused: else it may open behind the app or the game, and the first
+/// click would only focus it.
+fn show(window: &Window) {
+    window.set_inner_size(LogicalSize::new(320., 90.));
+    let size = window.outer_size();
+    let screen = window.cursor_position().ok().and_then(|at| window.monitor_from_point(at.x, at.y)).or_else(|| window.current_monitor());
+    if let Some(screen) = screen {
+        let (at, room) = (screen.position(), screen.size());
+        let centred = |from: i32, room: u32, size: u32| from + (i64::from(room) - i64::from(size)) as i32 / 2;
+        window.set_outer_position(PhysicalPosition::new(centred(at.x, room.width, size.width), centred(at.y, room.height, size.height)));
+    }
+    window.set_always_on_top(true);
+    window.set_visible(true);
+    window.set_focus();
 }
 
 // After some hard kills WebView2 keeps the profile busy for about 50 s; a clean exit frees it at once.
@@ -188,7 +270,8 @@ fn build_retrying(data_dir: &Path, target: &EventLoopWindowTarget<Cmd>, proxy: E
 fn build(data_dir: &Path, target: &EventLoopWindowTarget<Cmd>, proxy: EventLoopProxy<Cmd>, pending: Pending) -> Result<Bridge> {
     // Written for each build: a page removed since the last one would never load.
     disk::replace(&data_dir.join("bridge.html"), BRIDGE.as_bytes())?;
-    let window = WindowBuilder::new().with_visible(false).with_drag_and_drop(false).build(target)?;
+    // Seen only when Cloudflare asks for a click.
+    let window = WindowBuilder::new().with_title("Impulse").with_visible(false).with_drag_and_drop(false).build(target)?;
     let mut context = WebContext::new(Some(data_dir.join(super::PROFILE)));
     let url = Url::from_file_path(data_dir.join("bridge.html")).map_err(|()| anyhow!("data dir is not an absolute path"))?;
     let page = url.clone();
@@ -200,10 +283,12 @@ fn build(data_dir: &Path, target: &EventLoopWindowTarget<Cmd>, proxy: EventLoopP
             match request.uri().path() {
                 "/ready" => drop(proxy.send_event(Cmd::Ready)),
                 "/response" => reply(&pending, request.body()),
+                "/challenge" => Answer::parse(request.body()).into_iter().for_each(|answer| drop(proxy.send_event(Cmd::Answer(answer)))),
                 _ => {}
             }
             HttpResponse::builder().status(204).body(Cow::Borrowed(&[][..])).unwrap()
         })
+        .with_initialization_script(TURNSTILE_FRAME)
         .with_additional_browser_args(BROWSER_ARGS)
         .build(&window)?;
     if let Err(e) = name_wand(&webview) {
@@ -246,12 +331,31 @@ fn reply(pending: &Pending, raw: &[u8]) {
     }
 }
 
+#[derive(Deserialize)]
+struct Message {
+    r#type: String,
+    token: Option<String>,
+}
+
+impl Answer {
+    /// The page's message; one that says nothing new (rendered, expired) is `None`.
+    fn parse(raw: &[u8]) -> Option<Self> {
+        let Message { r#type, token } = serde_json::from_slice(raw).ok()?;
+        match (r#type.as_str(), token) {
+            ("TURNSTILE_INTERACTION_NEEDED", _) => Some(Self::Click),
+            ("TURNSTILE_SUCCESS", Some(token)) => Some(Self::Token(token)),
+            ("TURNSTILE_ERROR" | "TURNSTILE_SCRIPT_ERROR", _) => Some(Self::Failed(format!("Turnstile failed: {}", r#type.to_lowercase()))),
+            _ => None,
+        }
+    }
+}
+
 impl Reply {
     fn result(self) -> Result<Response> {
         match (self.status, self.error.as_deref()) {
             (Some(status), None) => Ok(Response { status, body: self.body.unwrap_or_default() }),
-            // Preserve credential rejection status even if reading the response body fails.
-            (Some(status @ (401 | 403)), Some(_)) => Ok(Response { status, body: String::new() }),
+            // A refusal of the credentials (400 is a wrong login) keeps its status though the body could not be read.
+            (Some(status @ (400 | 401 | 403)), Some(_)) => Ok(Response { status, body: String::new() }),
             (Some(status), Some(error)) => Err(offline(&format!("HTTP {status}: could not read the response body ({error})"))),
             (None, error) => Err(failed(error.unwrap_or("browser request failed"), self.probe_ok)),
         }
@@ -275,8 +379,8 @@ mod tests {
     }
 
     #[test]
-    fn unauthorized_body_read_error_preserves_http_status() {
-        for status in [401, 403] {
+    fn a_refusal_keeps_its_status_without_its_body() {
+        for status in [400, 401, 403] {
             let reply: Reply = serde_json::from_str(&format!(r#"{{"id":1,"status":{status},"error":"TypeError"}}"#)).unwrap();
             let res = reply.result().unwrap();
             assert_eq!(res.status, status);
@@ -288,6 +392,16 @@ mod tests {
         let page = Url::parse("file:///C:/Users/a/bridge.html").unwrap();
         assert!(same_page("file:///C:/Users/a/bridge.html", &page) && same_page("file:///c:/Users/a/bridge.html", &page));
         assert!(!same_page("https://example.com/", &page) && !same_page("file:///C:/Users/a/other.html", &page));
+    }
+
+    #[test]
+    fn the_turnstile_page_is_heard_for_a_click_a_token_or_a_failure_only() {
+        let hear = |json: &str| Answer::parse(json.as_bytes());
+        assert!(matches!(hear(r#"{"type":"TURNSTILE_INTERACTION_NEEDED"}"#), Some(Answer::Click)));
+        assert!(matches!(hear(r#"{"type":"TURNSTILE_SUCCESS","token":"t"}"#), Some(Answer::Token(token)) if token == "t"));
+        assert!(matches!(hear(r#"{"type":"TURNSTILE_SCRIPT_ERROR"}"#), Some(Answer::Failed(_))));
+        assert!(hear(r#"{"type":"TURNSTILE_SUCCESS"}"#).is_none(), "a success without a token");
+        assert!(hear(r#"{"type":"TURNSTILE_RENDERED"}"#).is_none() && hear("not json").is_none());
     }
 
     #[test]

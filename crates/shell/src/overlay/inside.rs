@@ -29,7 +29,17 @@ impl Layer {
     }
 
     /// While inside: the HUD layer's mouse goes to the window; a new size or the canvas's end is an ask.
-    pub(super) fn in_game_event(&self, event: InGameEvent) {
+    pub(super) fn in_game_event(&mut self, event: InGameEvent) {
+        if self.waiting {
+            match event {
+                // The size comes after `Ready`, maybe later: only with it can the overlay go in.
+                InGameEvent::Canvas(CanvasEvent::Resized { .. }) => {
+                    let _ = self.asks.unbounded_send(Ask::Enter);
+                }
+                InGameEvent::Gone | InGameEvent::Off => self.waiting = false,
+                InGameEvent::Canvas(_) => {}
+            }
+        }
         if !self.is_inside() {
             return;
         }
@@ -42,7 +52,7 @@ impl Layer {
             }
             InGameEvent::Canvas(CanvasEvent::Resized { .. }) => Ask::Refit,
             InGameEvent::Gone => Ask::Lost,
-            InGameEvent::Canvas(_) => return,
+            InGameEvent::Canvas(_) | InGameEvent::Off => return,
         };
         let _ = self.asks.unbounded_send(ask);
     }

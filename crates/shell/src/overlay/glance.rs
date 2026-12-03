@@ -123,7 +123,7 @@ impl Glance {
                     glance.delivered.set(false);
                     glance.unmirror(cx);
                 }
-                InGameEvent::Canvas(CanvasEvent::Ready) => {}
+                InGameEvent::Canvas(CanvasEvent::Ready) | InGameEvent::Off => {}
                 InGameEvent::Canvas(CanvasEvent::Resized { .. }) => glance.refit = true,
                 InGameEvent::Canvas(CanvasEvent::Input { .. }) => return,
             }
@@ -162,7 +162,7 @@ impl Glance {
     /// visibility together: a mode switch at the same rect goes through. The window stays topmost until a frame of it
     /// reached the game.
     fn next(&mut self, cx: &mut App) -> Option<Call> {
-        let due = self.docks.read(cx).is_shown(&MINIMAP_DOCK) && self.live.read(cx).ready(cx);
+        let due = self.docks.read(cx).is_shown(&MINIMAP_DOCK) && self.live.read(cx).ready(cx) && !self.in_game.read(cx).off();
         let game = match self.playing {
             Playing::Idle => {
                 self.close(cx);

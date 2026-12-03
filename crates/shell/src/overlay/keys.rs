@@ -16,10 +16,11 @@ pub(crate) enum Slot {
     ZoomIn,
     ZoomOut,
     PinHere,
+    PinShot,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 4] = [Slot::Minimap, Slot::ZoomIn, Slot::ZoomOut, Slot::PinHere];
+    pub const ALL: [Slot; 5] = [Slot::Minimap, Slot::ZoomIn, Slot::ZoomOut, Slot::PinHere, Slot::PinShot];
 
     pub fn default_key(self) -> Key {
         match self {
@@ -28,6 +29,7 @@ impl Slot {
             Slot::ZoomIn => Key::new(CTRL_SHIFT, 0xBB),
             Slot::ZoomOut => Key::new(CTRL_SHIFT, 0xBD),
             Slot::PinHere => Key::new(CTRL_SHIFT, b'P'),
+            Slot::PinShot => Key::new(CTRL_SHIFT, b'S'),
         }
     }
 }
@@ -41,7 +43,11 @@ struct Saved {
     minimap: Option<Vec<u8>>,
     zoom_in: Option<Vec<u8>>,
     zoom_out: Option<Vec<u8>>,
+    #[serde(rename = "pin_plain")]
     pin_here: Option<Vec<u8>>,
+    /// 0.7's PIN HERE took a shot: the key a user gave it stays here.
+    #[serde(rename = "pin_here")]
+    pin_shot: Option<Vec<u8>>,
 }
 
 impl Saved {
@@ -51,6 +57,7 @@ impl Saved {
             Slot::ZoomIn => &self.zoom_in,
             Slot::ZoomOut => &self.zoom_out,
             Slot::PinHere => &self.pin_here,
+            Slot::PinShot => &self.pin_shot,
         }
     }
 
@@ -60,6 +67,7 @@ impl Saved {
             Slot::ZoomIn => &mut self.zoom_in,
             Slot::ZoomOut => &mut self.zoom_out,
             Slot::PinHere => &mut self.pin_here,
+            Slot::PinShot => &mut self.pin_shot,
         }
     }
 
@@ -125,6 +133,14 @@ mod tests {
     fn a_fresh_file_gives_each_slot_its_default() {
         let saved = saved("{}");
         assert_eq!(Slot::ALL.map(|slot| saved.key(slot)), Slot::ALL.map(|slot| Some(slot.default_key())));
+    }
+
+    #[test]
+    fn a_pin_here_key_saved_by_an_older_build_takes_the_shot() {
+        // Ctrl, Shift and "K".
+        let saved = saved(r#"{"pin_here":[162,160,75]}"#);
+        assert_eq!(saved.key(Slot::PinShot), Key::from_vks([162, 160, 75]));
+        assert_eq!(saved.key(Slot::PinHere), Some(Slot::PinHere.default_key()));
     }
 
     #[test]

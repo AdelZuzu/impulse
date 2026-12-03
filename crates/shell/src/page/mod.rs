@@ -4,6 +4,8 @@
 mod disclaimer;
 mod header;
 mod hero;
+mod hosted;
+mod setup_notice;
 mod signed_out;
 mod status;
 mod update_notice;
@@ -32,15 +34,16 @@ use crate::{
     help::Help,
     hotkeys::{HotkeySettings, Hotkeys, hotkeys_scope},
     input::Input,
-    library::{GamePicker, Library, Marks, SIDEBAR_WIDTH, Sidebar, vacant},
+    library::{GamePicker, Library, Marks, Sidebar, sidebar_edge, vacant},
     log_view::{LogEvent, LogView},
     map::{MapEvent, MapView, Maps, map_panel, paneled},
-    overlay::{Entered, Hud, InGame, Layer, OverlaySettings},
+    overlay::{Entered, Hud, InGame, Layer, OverlaySettings, pin_caps},
     plugins::{Plugins, PluginsView},
     remote::{Remote, RemoteView, Serve},
     resources::{Resources, ResourcesEvent, ResourcesView},
     run::{Ask, Elevation, Runs, session_panel},
     settings::{Folders, Looked, Panels, Settings, SettingsView, Tabs},
+    setup::Setup,
     sounds::{Cues, SoundsView},
     sources::Sources,
     systray::TrayIcon,
@@ -50,6 +53,8 @@ use crate::{
 use disclaimer::Disclaimer;
 use header::{header, search_box};
 use hero::{Hero, banner, pinned};
+use hosted::HostedGame;
+use setup_notice::SetupNotice;
 use signed_out::SignedOut;
 use status::status_bar;
 use update_notice::{Opened, Settled, UpdateNotice};
@@ -87,8 +92,11 @@ pub struct Page {
     /// The open game's pane: the hero's bar stays over it.
     scroll: ScrollHandle,
     updates: Entity<Updates>,
-    // The notices open their own dialogs; the page keeps the last of the chain, which holds those before it.
+    // The notices open their own dialogs; the page keeps the last of the chain, which holds those before it. The
+    // header opens the sign-in again.
+    signed_out: Entity<SignedOut>,
     _update_notice: Entity<UpdateNotice>,
+    _hosted: Option<Entity<HostedGame>>,
     _cues: Entity<Cues>,
     _sources: Entity<Sources>,
 }
@@ -108,31 +116,25 @@ impl Page {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let fresh = !settings.read(cx).prefs().disclaimer_seen;
         let disclaimer = cx.new(|cx| Disclaimer::new(settings.clone(), registry.clone(), window, cx));
-        let folders = cx.new(|cx| Folders::new(registry.clone(), cx));
+        let setup = cx.new(|cx| Setup::new(registry.clone(), &sources, cx));
+        let folders = cx.new(|cx| Folders::new(registry.clone(), &setup, cx));
         let library = cx.new(|cx| Library::new(registry.clone(), &paths, settings.clone(), cx));
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
-        let account = cx.new(|cx| Account::new(registry.clone(), &library, cx));
+        let account = cx.new(|cx| Account::new(registry.clone(), &library, &setup, cx));
         cx.observe(&account, |_, _, cx| cx.notify()).detach();
-        let signed_out = cx.new(|cx| SignedOut::new(account.clone(), disclaimer.clone(), registry.clone(), window, cx));
+        let setup_notice = cx.new(|cx| SetupNotice::new(setup, disclaimer, window, cx));
+        let signed_out = cx.new(|cx| SignedOut::new(account.clone(), setup_notice.clone(), registry.clone(), window, cx));
         let trainers = cx.new(|cx| Trainers::new(registry.clone(), &paths, library.clone(), &account, cx));
         cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
         let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), elevation.resume, elevation.restart, cx));
         cx.observe(&runs, |_, _, cx| cx.notify()).detach();
+        let hosted = elevation.hosted.map(|game| cx.new(|cx| HostedGame::new(game, signed_out.clone(), account.clone(), runs.clone(), cx)));
         crash::watch(&runs, cx);
         let log = cx.new(|cx| LogView::new(window, cx));
         cx.subscribe(&log, |_, _, _: &LogEvent, cx| cx.notify()).detach();
         let maps = cx.new(|cx| Maps::new(registry.clone(), &paths, library.clone(), runs.clone(), trainers.clone(), &sources, cx));
         // The map panel reads the open game's offers and the titles to link.
         cx.observe(&maps, |_, _, cx| cx.notify()).detach();
-        let map = cx.new(|cx| MapView::new(maps.clone(), &library, &paths, window, cx));
-        cx.subscribe_in(&map, window, |page, map, _: &MapEvent, window, cx| {
-            // Over a game the map is a dock, and Escape's last step leaves the overlay.
-            if page.layer.read(cx).is_over() {
-                return page.layer.read(cx).leave();
-            }
-            map.update(cx, |map, cx| map.hide(window, cx));
-        })
-        .detach();
         let resources = cx.new(|cx| Resources::new(registry.clone(), &paths, &sources, cx));
         let plugins = cx.new(|cx| Plugins::new(plugins, cx));
         // Only a source the page reads from reloads it: a plugin's answer cache must not stop a live trainer.
@@ -143,23 +145,6 @@ impl Page {
         })
         .detach();
         let picker = cx.new(|_| GamePicker::new(library.clone()));
-        let marks = {
-            let (trainers, runs) = (trainers.clone(), runs.clone());
-            move |game: &GameId, cx: &App| Marks {
-                favorite: trainers.read(cx).game_profile(game).favorite,
-                live: runs.read(cx).is_live(game),
-            }
-        };
-        let starred = {
-            let trainers = trainers.clone();
-            move |cx: &App| trainers.read(cx).favorites().cloned().collect()
-        };
-        let sidebar = cx.new(|cx| {
-            // What `marks` and `starred` read.
-            cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
-            cx.observe(&runs, |_, _, cx| cx.notify()).detach();
-            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, starred, window, cx)
-        });
         let in_game = cx.new(|cx| InGame::new(registry.clone(), &runs, &settings, &trainers, cx));
         let input = cx.new(|cx| Input::new(&runs, cx));
         let layer = cx.new(|cx| Layer::new(&paths, &runs, &settings, input.clone(), in_game.clone(), window, cx));
@@ -169,13 +154,23 @@ impl Page {
         });
         let hotkeys = cx.new(|cx| Hotkeys::new(&paths, &library, trainers.clone(), runs.clone(), input, window, cx));
         cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
+        let pin_caps = pin_caps(&layer, &hotkeys, &trainers, cx);
+        let map = cx.new(|cx| MapView::new(maps.clone(), &library, &paths, pin_caps, window, cx));
+        cx.subscribe_in(&map, window, |page, map, _: &MapEvent, window, cx| {
+            // Over a game the map is a dock, and Escape's last step leaves the overlay.
+            if page.layer.read(cx).is_over() {
+                return page.layer.read(cx).leave();
+            }
+            map.update(cx, |map, cx| map.hide(window, cx));
+        })
+        .detach();
         let cheat_list =
             cx.new(|cx| CheatList::new(library.clone(), trainers.clone(), runs.clone(), hotkeys.clone(), picker.clone(), window, cx));
         cx.observe(&cheat_list, |_, _, cx| cx.notify()).detach();
         let cues = cx.new(|cx| Cues::new(&runs, &trainers, &settings, cx));
         let updates = cx.new(|cx| Updates::new(settings.clone(), runs.clone(), &paths, cx));
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
-        let update_notice = cx.new(|cx| UpdateNotice::new(updates.clone(), disclaimer.clone(), signed_out.clone(), window, cx));
+        let update_notice = cx.new(|cx| UpdateNotice::new(updates.clone(), signed_out.clone(), window, cx));
         let update_panel = cx.new(|cx| UpdatePanel::new(updates.clone(), settings.clone(), cx));
         let tabs = Tabs {
             overlay: cx.new(|cx| OverlaySettings::new(layer.clone(), hotkeys.clone(), trainers.clone(), settings.clone(), cx)).into(),
@@ -185,7 +180,8 @@ impl Page {
             plugins: cx.new(|cx| PluginsView::new(plugins.clone(), window, cx)).into(),
             about: cx.new(|_| AboutView::new(update_panel.into())).into(),
         };
-        let settings_view = cx.new(|cx| SettingsView::new(settings.clone(), folders, tabs, window, cx));
+        let open_setup = move |window: &mut Window, cx: &mut App| setup_notice.update(cx, |notice, cx| notice.open(window, cx));
+        let settings_view = cx.new(|cx| SettingsView::new(settings.clone(), folders, tabs, open_setup, window, cx));
         let remote_view = serve.map(|serve| {
             let owners = (library.clone(), trainers.clone(), runs.clone());
             let remote = cx.new(|cx| Remote::new(serve, settings.clone(), owners, &paths, cx));
@@ -204,6 +200,28 @@ impl Page {
             };
             cx.new(|cx| Help::new(library.clone(), trainers.clone(), remote_view.is_some(), fresh, main, window, cx))
         };
+        let marks = {
+            let (trainers, runs) = (trainers.clone(), runs.clone());
+            move |game: &GameId, cx: &App| Marks {
+                favorite: trainers.read(cx).game_profile(game).favorite,
+                live: runs.read(cx).is_live(game),
+            }
+        };
+        let starred = {
+            let trainers = trainers.clone();
+            move |cx: &App| trainers.read(cx).favorites().cloned().collect()
+        };
+        let touring = {
+            let help = help.clone();
+            move |cx: &App| help.read(cx).touring(cx)
+        };
+        let sidebar = cx.new(|cx| {
+            // What `marks`, `starred` and `touring` read.
+            cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
+            cx.observe(&runs, |_, _, cx| cx.notify()).detach();
+            cx.observe(&help, |_, _, cx| cx.notify()).detach();
+            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, starred, touring, window, cx)
+        });
         cx.subscribe_in(&update_notice, window, |page, _, _: &Settled, window, cx| {
             page.help.update(cx, |help, cx| help.onboard(window, cx));
         })
@@ -265,7 +283,9 @@ impl Page {
             hero,
             scroll: ScrollHandle::new(),
             updates,
+            signed_out,
             _update_notice: update_notice,
+            _hosted: hosted,
             _cues: cues,
             _sources: sources,
         }
@@ -340,7 +360,7 @@ impl Page {
                 body.flex_col().child(row).child(cheats)
             }
             Panels::Side => {
-                let wide = window.viewport_size().width >= px(SIDEBAR_WIDTH + WIDE_PANE);
+                let wide = window.viewport_size().width >= px(self.sidebar.read(cx).width(cx) + WIDE_PANE);
                 let side = match wide {
                     true => v_flex().flex_none(),
                     false => h_flex().items_start(),
@@ -399,6 +419,7 @@ impl Render for Page {
             .child(header(
                 search_box(self.library.read(cx), &self.picker, cx),
                 self.account.read(cx),
+                &self.signed_out,
                 &self.settings_view,
                 self.remote_view.as_ref(),
                 &self.help,
@@ -413,6 +434,8 @@ impl Render for Page {
                     .items_start()
                     .child(self.sidebar.clone())
                     .child(self.pane(window, cx))
+                    // After the pane, whose hitboxes would cover it.
+                    .children(sidebar_edge(&self.sidebar, cx))
                     .when(self.log.read(cx).is_open(), |body| {
                         body.child(div().occlude().absolute().top_0().left_0().size_full().child(self.log.clone()))
                     }),

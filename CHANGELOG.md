@@ -10,6 +10,21 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - HELP (the `?` in the title bar, or F1) finds tours and answers to common questions. A new install starts with a short tour of Impulse.
 - Phone panel: when Windows Firewall keeps phones out, the REMOTE PANEL dialog says so. ALLOW IN FIREWALL lets Impulse in on private networks (Windows asks for administrator rights); on a Public network, NETWORK SETTINGS opens the page where you make it Private.
 - A translation's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
+- The game list's edge drags to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
+- The map's sidebar: VIEW picks Everything, Unfound, Found or Nothing, each with its count of places, and the found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; the map shows only that group meanwhile.
+- The map's corner: LAYERS splits into MAP STYLE and SHOW ON MAP switches; the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT and REFRESH, which also retries a map that failed to load.
+- The map's keys: Ctrl+B the sidebar, F follow, M found, T teleport to the selected place, listed in `⋯`. PIN HERE now pins without a shot (Ctrl+Shift+P) and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in the map's `⋯`.
+- The map shows what needs the player's place or a teleport only where the game's trainer can do it; until the game runs it shows off, saying why. The map's corner buttons have tips.
+- A right click on the map opens THIS SPOT beside it: the spot's coordinates, ADD MY PIN HERE and TELEPORT HERE.
+- A new pin is named My pin N, its name selected to type over; PIN HERE's brings the map to it.
+- In the game, PIN HERE and PIN HERE WITH A SHOT bring the overlay up on the new pin's card, its name ready to type.
+- The map tells with a toast when it teleported you (where to) and when a pin was deleted.
+- Sign in to Wand from Impulse: without a Wand sign-in on this PC, SIGN IN asks for your login and password, which go only to Wand.
+- Wand no longer has to be installed. MISSING lists what Impulse lacks (Wand's trainer files, WebView2) with DOWNLOAD and its progress, and on Windows a link to install Wand itself, the recommended way; COMPONENTS in Settings, App checks for newer trainer files.
+- The first-launch notice lists what Impulse does and does not do, and nothing reaches your account before I AGREE.
+- An update downloads as a zip, about a third of the size.
+- A game's `⋯` OVERLAY has OFF: no overlay and no overlay keys for that game.
+- Linux (experimental): one command installs Impulse as a Steam compatibility tool for games under Proton; a game then starts with Impulse and its trainer. The overlay draws only inside the game; where it can't, Impulse says so and offers OFF. See the README.
 
 ## [0.8.1] - 2026-12-01
 

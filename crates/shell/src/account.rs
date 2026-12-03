@@ -6,11 +6,14 @@ use std::{
 };
 
 use client::Registry;
-use futures::StreamExt;
+use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{Context, Entity, EventEmitter, Task};
 use model::{Failure, SignIn};
 
-use crate::library::{Library, LibraryEvent};
+use crate::{
+    library::{Library, LibraryEvent},
+    setup::{Setup, SetupEvent},
+};
 
 const SHOWN_TRYING: Duration = Duration::from_millis(600);
 
@@ -23,13 +26,14 @@ pub struct Account {
     /// Why the last sign-in got no session.
     failure: Option<Failure>,
     trying: bool,
+    confirming: bool,
     _sign_in: Task<()>,
 }
 
 impl EventEmitter<SignedIn> for Account {}
 
 impl Account {
-    pub fn new(registry: Arc<Registry>, library: &Entity<Library>, cx: &mut Context<Self>) -> Self {
+    pub fn new(registry: Arc<Registry>, library: &Entity<Library>, setup: &Entity<Setup>, cx: &mut Context<Self>) -> Self {
         // A game's trainer needs the session: opening one while signed out asks again.
         cx.subscribe(library, |account, _, event: &LibraryEvent, cx| {
             if account.signed_out() && matches!(event, LibraryEvent::Opened) {
@@ -37,7 +41,15 @@ impl Account {
             }
         })
         .detach();
-        let mut account = Self { registry, user: None, failure: None, trying: false, _sign_in: Task::ready(()) };
+        // What it lacked may be there now (the runtime, or the source's app with its session): no restart needed.
+        cx.subscribe(setup, |account, _, SetupEvent::Got(part): &SetupEvent, cx| {
+            if account.failure.is_some() {
+                log::debug!("{part} installed: asking for the session again");
+                account.reload(cx);
+            }
+        })
+        .detach();
+        let mut account = Self { registry, user: None, failure: None, trying: false, confirming: false, _sign_in: Task::ready(()) };
         account.reload(cx);
         account
     }
@@ -60,9 +72,35 @@ impl Account {
         self.trying
     }
 
-    /// Asks for the session again; what shows stays until the answer.
+    /// The source asks the user to confirm in a window of its own.
+    pub fn confirming(&self) -> bool {
+        self.confirming
+    }
+
+    /// Asks for the session again; what shows stays until the answer. An attempt under way (the user's form too) goes on.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        let mut sign_in = self.registry.sign_in();
+        if !self.trying {
+            let sign_in = self.registry.sign_in();
+            self.follow(sign_in, cx);
+        }
+    }
+
+    /// Signs in through the source's form. The password goes to the source alone.
+    pub fn log_in(&mut self, login: String, password: String, cx: &mut Context<Self>) {
+        let sign_in = self.registry.log_in(login, password);
+        self.follow(sign_in, cx);
+    }
+
+    /// Ends the attempt under way; what it was told stays.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.trying {
+            self._sign_in = Task::ready(());
+            (self.trying, self.confirming) = (false, false);
+            cx.notify();
+        }
+    }
+
+    fn follow(&mut self, mut sign_in: BoxStream<'static, SignIn>, cx: &mut Context<Self>) {
         self.trying = true;
         cx.notify();
         let started = Instant::now();
@@ -73,6 +111,7 @@ impl Account {
                     match state {
                         SignIn::Account(user) => account.user = Some(user),
                         SignIn::Cleared => account.user = None,
+                        SignIn::Confirming(asked) => account.confirming = asked,
                         SignIn::Failed(failure) => failed = Some(failure),
                     }
                     cx.notify();
@@ -89,7 +128,7 @@ impl Account {
                 if account.signed_out() && failed.is_none() {
                     cx.emit(SignedIn);
                 }
-                (account.failure, account.trying) = (failed, false);
+                (account.failure, account.trying, account.confirming) = (failed, false, false);
                 cx.notify();
             });
         });

@@ -1,5 +1,7 @@
 //! Wand as a source: the user's WeMod account handed off from Wand, its catalog, trainers, maps, folder and caches.
 
+mod setup;
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -13,13 +15,14 @@ use futures::{
     future::{self, BoxFuture, Shared},
     stream::{self, BoxStream},
 };
-use model::{Account, Clear, Failure, FailureKind, Folder, Game, Locale, MapOffer, Offer, Ref, SignIn, Snapshot, SourceId, Store};
+use model::{Account, Clear, Failure, FailureKind, Folder, Form, Game, Locale, MapOffer, Offer, Ref, SignIn, Snapshot, SourceId, Store};
 
 use crate::{
     binary,
     catalog::{self, Mark},
+    files,
     folder::Setting,
-    locale, map, overlay,
+    install, locale, map, overlay,
     run::Host,
     session::{self, Session, Source, account},
     store,
@@ -36,13 +39,16 @@ const TRAINERS: &str = "trainers";
 const TRAINER_FILES: &str = "trainer-files";
 const BRIDGE: &str = "bridge";
 const WEMOD: &str = "wemod.com";
+const SIGN_UP: &str = "https://www.wemod.com/join";
+// An account made with Google gets its first password here too.
+const RESET: &str = "https://www.wemod.com/forgot";
 
 pub struct Wand {
     data_dir: PathBuf,
     transport: Result<Transport, Failure>,
     // Shared by every caller; a failed or rejected connection is tried again by the next. The flag: it refreshes,
-    // so a refresh that failed is tried again as one.
-    session: Mutex<(Shared<BoxFuture<'static, Link>>, bool)>,
+    // so a refresh that failed is tried again as one. A sign-in through the form puts its session here.
+    session: Arc<Mutex<(Shared<BoxFuture<'static, Link>>, bool)>>,
     folder: Arc<Setting>,
     host: Host,
     marks: catalog::Marks,
@@ -55,19 +61,22 @@ impl Wand {
     /// The source id of everything it mints.
     pub const SOURCE: &str = crate::SOURCE;
     /// The signers of the DLLs it puts into a game.
-    pub const PUBLISHERS: &[&str] = crate::install::PUBLISHERS;
+    pub const PUBLISHERS: &[&str] = install::PUBLISHERS;
 
     /// Starts the browser bridge at once: it takes a moment to come up.
     pub fn new(data_dir: PathBuf) -> Self {
-        // On some networks WeMod's edge turns away a client that names itself otherwise.
-        fetch::name_as(WEMOD, crate::install::user_agent());
+        let folder = Arc::new(Setting::load(&data_dir));
+        // On some networks WeMod's edge turns away a client that names itself otherwise; the bridge's name too.
+        fetch::name_as(WEMOD, install::name_agent(folder.install().as_ref()));
         let transport = Transport::spawn(data_dir.clone()).map_err(|e| {
             log::error!("Transport: {e:#}");
             Failure::from(e)
         });
-        let folder = Arc::new(Setting::load(&data_dir));
+        // Old copies of our files and ended downloads go once, off this thread.
+        let dir = data_dir.clone();
+        unblock(move || files::prune(&dir)).detach();
         Self {
-            session: Mutex::new((connect(&transport, &data_dir, false), false)),
+            session: Arc::new(Mutex::new((connect(&transport, &data_dir, false), false))),
             host: Host::new(data_dir.clone(), folder.clone()),
             marks: catalog::Marks::default(),
             archives: map::Archives::default(),
@@ -110,7 +119,7 @@ impl model::Source for Wand {
     }
 
     fn name(&self) -> model::Text {
-        model::Text::Plain(crate::install::NAME.to_owned())
+        model::Text::Plain(install::NAME.to_owned())
     }
 }
 
@@ -138,17 +147,68 @@ impl model::Accounts for Wand {
             if had_cached && matches!(source, Source::Wand) {
                 send(&tx, SignIn::Cleared);
             }
-            match account::fetch(&session, &transport, &dir).await {
-                Ok(account) => send(&tx, SignIn::Account(Account { name: account.username })),
-                Err(e) => {
-                    log::warn!("account: {e:#}");
-                    let failure = Failure::from(e);
-                    if failure.kind == FailureKind::SignedOut {
-                        send(&tx, SignIn::Failed(failure));
-                    }
-                }
-            }
+            announce(&session, &transport, &dir, &tx).await;
         })
+    }
+
+    fn form(&self) -> Option<Form> {
+        // Under Wine Wand does not run, but its sign-in copied from Windows does.
+        let notes = [FORM_GOOGLE].into_iter().chain(agent::wine().then_some(FORM_WINE)).map(text).collect();
+        Some(Form { sign_up: SIGN_UP.to_owned(), reset: RESET.to_owned(), notes })
+    }
+
+    fn log_in(&self, login: String, password: String) -> BoxStream<'static, SignIn> {
+        let (transport, dir, link) = (self.transport.clone(), self.data_dir.clone(), self.session.clone());
+        channel(|tx| async move {
+            let transport = match transport {
+                Ok(transport) => transport,
+                Err(failure) => return send(&tx, SignIn::Failed(failure)),
+            };
+            let asked = {
+                let tx = tx.clone();
+                move || send(&tx, SignIn::Confirming(true))
+            };
+            let signed = async {
+                let turnstile = transport.challenge(asked).await.map_err(unfinished)?;
+                send(&tx, SignIn::Confirming(false));
+                session::log_in(&transport, dir.clone(), &login, &password, &turnstile).await
+            };
+            let session = match signed.await {
+                Ok(session) => Arc::new(session),
+                Err(e) => {
+                    log::warn!("sign-in: {e:#}");
+                    return send(&tx, SignIn::Failed(Failure::from(e)));
+                }
+            };
+            log::info!("Session: new from the sign-in form, expires in {} d", session.expires_in().as_secs() / 86_400);
+            let ready: Link = Ok((session.clone(), transport.clone(), Source::Wand));
+            *link.lock().unwrap_or_else(PoisonError::into_inner) = (future::ready(ready).boxed().shared(), false);
+            send(&tx, SignIn::Cleared);
+            announce(&session, &transport, &dir, &tx).await;
+        })
+    }
+}
+
+/// The session's account; one the service refuses at once is no session after all.
+async fn announce(session: &Session, transport: &Transport, dir: &Path, tx: &UnboundedSender<SignIn>) {
+    match account::fetch(session, transport, dir).await {
+        Ok(account) => send(tx, SignIn::Account(Account { name: account.username })),
+        Err(e) => {
+            log::warn!("account: {e:#}");
+            let failure = Failure::from(e);
+            if failure.kind == FailureKind::SignedOut {
+                send(tx, SignIn::Failed(failure));
+            }
+        }
+    }
+}
+
+/// A check that never gave a token: the bridge's own mark (no browser) stays.
+fn unfinished(e: anyhow::Error) -> anyhow::Error {
+    let e = e.context("security check");
+    match e.downcast_ref::<Failure>() {
+        Some(failure) if failure.kind == FailureKind::NoBrowser => e,
+        _ => e.context(Failure::new(FailureKind::Offline).saying(text(LOGIN_UNFINISHED))),
     }
 }
 

@@ -1,6 +1,7 @@
 //! The shown map and what the user did with it, shared by the stage, the sidebar and the card.
 //! They observe it; it notifies on what a person does (clicks, typing, the player's position), never per frame.
 
+mod listing;
 mod marks;
 mod media;
 mod teleport;
@@ -20,8 +21,11 @@ use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Su
 use model::{Failure, Icon, Locale, Map, Point, Ref, Snapshot};
 
 pub use media::{Attach, Target};
+pub use teleport::Abilities;
 
-use super::{group, icons::Icons, markers::GroupIcon};
+use listing::Scope;
+
+use super::{icons::Icons, markers::GroupIcon};
 use crate::{
     Load,
     run::{Fix, Lease, Run, Tracked},
@@ -40,12 +44,16 @@ pub enum BoardEvent {
     Filtered,
     /// A pin or a mark of the user's was opened or closed.
     Selected,
-    /// The new mark is already open.
+    /// A new mark's card is open: its name takes the focus.
     MarkAdded,
     /// The open mark's place changed: dragged or typed.
     MarkMoved,
     /// The view should show `to`; `close`: near enough to tell pins apart.
     Bring { to: Point, close: bool },
+    /// The trainer moved the player to `to`.
+    Teleported { to: [f64; 3] },
+    /// A pin of the user's was deleted.
+    MarkDeleted,
 }
 
 impl EventEmitter<BoardEvent> for Board {}
@@ -71,6 +79,8 @@ pub struct Board {
     haystacks: Vec<String>,
     query: String,
     pub selected: Option<usize>,
+    // The group whose places the sidebar lists; the map dims the other groups' pins.
+    scope: Option<Scope>,
     // The user's own pin whose card is open.
     pub mark: Option<Rc<str>>,
     run: Option<Run>,
@@ -82,6 +92,8 @@ pub struct Board {
     pub note: Option<Failure>,
     // The open game's TELEPORT HEIGHT, which `Maps` keeps here.
     lift: f64,
+    // What the open game's trainer can do, run or not; `Maps` keeps it here.
+    abilities: Abilities,
     // The player's position is asked for only while the map is on screen, this often.
     open: bool,
     every: Duration,
@@ -122,6 +134,7 @@ impl Board {
             haystacks: Vec::new(),
             query: String::new(),
             selected: None,
+            scope: None,
             mark: None,
             run: None,
             player: None,
@@ -129,6 +142,7 @@ impl Board {
             here: false,
             note: None,
             lift: 0.,
+            abilities: Abilities::default(),
             open: false,
             every,
             saves,
@@ -176,6 +190,10 @@ impl Board {
     /// Waits for the map `id` in `locale`; the one shown keeps its state on disk first.
     pub fn pending(&mut self, id: Ref, locale: Locale, cx: &mut Context<Self>) {
         self.save();
+        // The same map again (a revision, a language) keeps its open group.
+        if self.id.as_ref() != Some(&id) {
+            self.scope = None;
+        }
         (self.id, self.locale, self.map, self.icons) = (Some(id), Some(locale), Load::Pending, None);
         (self.selected, self.mark, self.settled) = (None, None, false);
         self.watch(cx);
@@ -197,27 +215,13 @@ impl Board {
         if !self.saved.view().hidden_labels.is_empty() {
             self.saved_mut().view_mut().resolve(&map.regions);
         }
+        self.rescope(&map);
         (self.map, self.selected, self.mark, self.haystacks) = (Load::Ready(map), None, None, Vec::new());
         self.index();
         self.recount();
         self.watch(cx);
         cx.emit(BoardEvent::Installed { first, retiled });
         cx.notify();
-    }
-
-    // Most maps are never searched: the lowercased copy of every description waits for the first query.
-    fn index(&mut self) {
-        let Load::Ready(map) = &self.map else { return };
-        if self.query.is_empty() || !self.haystacks.is_empty() {
-            return;
-        }
-        self.haystacks = map
-            .pins
-            .iter()
-            .map(|pin| {
-                format!("{}\n{}\n{}\n{}", pin.name, group(map, pin).name, map.categories[pin.group.0].name, pin.description).to_lowercase()
-            })
-            .collect();
     }
 
     /// The map could not be loaded; a copy on screen stays.
@@ -266,17 +270,6 @@ impl Board {
         cx.notify();
     }
 
-    pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
-        self.query = query;
-        self.index();
-        cx.emit(BoardEvent::Filtered);
-        cx.notify();
-    }
-
-    pub fn searching(&self) -> bool {
-        !self.query.is_empty()
-    }
-
     pub fn toggle_found(&mut self, pin: usize, cx: &mut Context<Self>) {
         let Load::Ready(map) = &self.map else { return };
         let id = map.pins[pin].id.clone();
@@ -295,18 +288,16 @@ impl Board {
         }
     }
 
-    /// Whether pin `index` shows; a search reaches hidden groups too, never a hidden pin.
-    pub fn shows(&self, map: &Map, index: usize) -> bool {
-        let (pin, view) = (&map.pins[index], self.saved.view());
-        if self.saved.hidden(&pin.id) || view.unfound_only && self.saved.found(&pin.id) || view.teleport_only && pin.position.is_none() {
-            return false;
+    /// Marks `pins` found or not: a list's MARK ALL AS FOUND and CLEAR FOUND.
+    pub fn set_found(&mut self, pins: &[usize], on: bool, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        let map = map.clone();
+        let saved = self.saved_mut();
+        for &pin in pins {
+            saved.set_found(&map.pins[pin].id, on);
         }
-        if self.query.is_empty() { !view.hidden_groups.contains(&group(map, pin).id) } else { self.haystacks[index].contains(&self.query) }
-    }
-
-    /// Whether pin `index` is found by its name (its haystack's first line), not its group or description.
-    pub fn named(&self, index: usize) -> bool {
-        self.haystacks[index].lines().next().is_some_and(|name| name.contains(&self.query))
+        self.recount();
+        self.filtered(cx);
     }
 
     /// Opens a pin's card; `bring` also shows the pin up close.

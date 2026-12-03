@@ -1,6 +1,7 @@
 //! Public files over HTTPS: a blocking GET for CDNs (catalog, art, trainer DLLs).
 
 use std::{
+    io::{self, Read},
     sync::{LazyLock, OnceLock},
     time::Duration,
 };
@@ -143,7 +144,38 @@ pub fn get_bare(url: &str) -> Result<Response> {
     answer(url, None, true)
 }
 
+/// A GET whose body the caller reads (and bounds): a 200's reader, an empty one for any other status.
+pub struct Stream {
+    pub status: u16,
+    /// The Content-Length, when the server gave one.
+    pub len: Option<u64>,
+    pub body: Box<dyn Read + Send>,
+}
+
+/// Blocking GET as [`get`] makes it, the body left unread: no `MAX_BODY` here, the caller reads and bounds it.
+pub fn open(url: &str) -> Result<Stream> {
+    let (_, answer) = send(url, None, false)?;
+    let status = answer.status().as_u16();
+    if status != 200 {
+        return Ok(Stream { status, len: None, body: Box::new(io::empty()) });
+    }
+    let len = answer.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    Ok(Stream { status, len, body: Box::new(answer.into_body().into_reader()) })
+}
+
 fn answer(url: &str, etag: Option<&str>, bare: bool) -> Result<Response> {
+    let (at, mut answer) = send(url, etag, bare)?;
+    // An error's body is never used: one past the limit must not hide its status. A 304 sends none, yet may name an
+    // encoding (GitHub's does): reading it would fail in the decoder.
+    let body = match answer.status().as_u16() {
+        304 | 400.. => Vec::new(),
+        _ => answer.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(|e| failed("read", &at, e))?,
+    };
+    Ok(Response::of(&answer, body))
+}
+
+/// The GET through the redirect loop: the last URL and its answer, the body unread.
+fn send(url: &str, etag: Option<&str>, bare: bool) -> Result<(Url, Answer)> {
     let first = parse(url)?;
     // Plain http only to this machine (a feed under test), and never after https.
     let plain = first.scheme() == "http";
@@ -153,7 +185,7 @@ fn answer(url: &str, etag: Option<&str>, bare: bool) -> Result<Response> {
         scheme => bail!("{} over {scheme} refused", hop.host_str().unwrap_or_default()),
     };
     let if_none_match = etag.and_then(|tag| HeaderValue::from_str(&format!("\"{tag}\"")).ok());
-    let (at, mut answer) = follow(first, check, |hop, first| {
+    follow(first, check, |hop, first| {
         let none = || AutoHeaderValue::None;
         let request = if bare {
             AGENT.get(hop.as_str()).config().user_agent(none()).accept(none()).accept_encoding(none()).build()
@@ -164,14 +196,7 @@ fn answer(url: &str, etag: Option<&str>, bare: bool) -> Result<Response> {
             Some(tag) => request.header("If-None-Match", tag).call(),
             None => request.call(),
         }
-    })?;
-    // An error's body is never used: one past the limit must not hide its status. A 304 sends none, yet may name an
-    // encoding (GitHub's does): reading it would fail in the decoder.
-    let body = match answer.status().as_u16() {
-        304 | 400.. => Vec::new(),
-        _ => answer.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(|e| failed("read", &at, e))?,
-    };
-    Ok(Response::of(&answer, body))
+    })
 }
 
 /// Blocking GET of `len` bytes from `from`: a 206 starting there (shorter only at the file's end). A server that
@@ -279,6 +304,23 @@ mod tests {
             String::from_utf8_lossy(&asked[..read]).to_lowercase()
         });
         (url, server)
+    }
+
+    #[test]
+    fn an_open_stream_is_the_body_unread_and_another_status_has_none() {
+        let (url, server) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+        let mut stream = open(&url).unwrap();
+        server.join().unwrap();
+        let mut body = String::new();
+        stream.body.read_to_string(&mut body).unwrap();
+        assert_eq!((stream.status, stream.len, body.as_str()), (200, Some(5), "hello"));
+
+        let (url, server) = serve(b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\ngone");
+        let mut stream = open(&url).unwrap();
+        server.join().unwrap();
+        let mut body = Vec::new();
+        stream.body.read_to_end(&mut body).unwrap();
+        assert_eq!((stream.status, stream.len, body.len()), (404, None, 0));
     }
 
     #[test]
