@@ -17,13 +17,13 @@ use crate::input::HudKey;
 
 impl Layer {
     pub(super) fn is_inside(&self) -> bool {
-        matches!(self.mode, Mode::Over { inside: Some(_), .. })
+        matches!(self.mode, Mode::Over { inside: true, .. })
     }
 
     /// The game the HUD takes keys in, while it is inside and ready.
     fn typing_into(&self) -> Option<isize> {
         match self.mode {
-            Mode::Over { game, inside: Some(_) } if self.typing => Some(game),
+            Mode::Over { game, inside: true, .. } if self.typing => Some(game),
             _ => None,
         }
     }
@@ -70,7 +70,7 @@ pub(super) async fn enter(
     let away = topmost::restore(hwnd);
     layer.update_in(cx, |layer, window, cx| {
         layer.exclusive = false;
-        layer.turn(Mode::Over { game, inside: Some(away) }, window, cx);
+        layer.turn(Mode::Over { game, inside: true, away }, window, cx);
     })?;
     // Frameless first: GPUI's switch saves the window's rect for the way back.
     fullscreen(true, cx).await?;

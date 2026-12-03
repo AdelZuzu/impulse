@@ -57,8 +57,8 @@ const TRIES: usize = 60;
 enum Mode {
     /// `armed`: the game the overlay was left for another window; it comes back with the game.
     Window { armed: Option<isize> },
-    /// Over `game`, with the input; `inside` its frame instead, with how the window was before.
-    Over { game: isize, inside: Option<Away> },
+    /// Over `game`, with the input, or `inside` its frame; `away`: how the window was before, put back on the way out.
+    Over { game: isize, inside: bool, away: Away },
 }
 
 /// What the window is asked to do; one switch runs at a time, in order.
@@ -308,7 +308,7 @@ impl Layer {
     fn publish(&self, cx: &mut Context<Self>) {
         let hud = match self.mode {
             Mode::Window { .. } => input::Hud::Off,
-            Mode::Over { inside: Some(_), .. } if self.typing => input::Hud::Inside,
+            Mode::Over { inside: true, .. } if self.typing => input::Hud::Inside,
             Mode::Over { .. } => input::Hud::Over,
         };
         self.input.update(cx, |input, cx| input.set_hud(hud, cx));
@@ -386,19 +386,19 @@ async fn switch(layer: WeakEntity<Layer>, hwnd: isize, mut asked: mpsc::Unbounde
                 }
             }
             // A loss asked before an earlier leave finds another mode and is dropped.
-            (Mode::Over { game, inside: Some(away) }, Ask::Toggle | Ask::Leave | Ask::Lost) => {
+            (Mode::Over { game, inside: true, away }, Ask::Toggle | Ask::Leave | Ask::Lost) => {
                 inside::leave(&layer, hwnd, game, Some(away), cx).await?
             }
             // A focus taken by our own calls is no ask.
-            (Mode::Over { game, inside: Some(_) }, Ask::Shown) if front == Some(hwnd) => {
+            (Mode::Over { game, inside: true, .. }, Ask::Shown) if front == Some(hwnd) => {
                 inside::leave(&layer, hwnd, game, None, cx).await?
             }
-            (Mode::Over { game, inside: Some(_) }, Ask::Refit) => inside::fit(hwnd, game, size),
-            (Mode::Over { game, inside: None }, Ask::Toggle | Ask::Leave) => leave(&layer, hwnd, game, None, cx).await?,
-            (Mode::Over { game, inside: None }, Ask::Foreground) => match front.filter(|&front| front != hwnd) {
+            (Mode::Over { game, inside: true, .. }, Ask::Refit) => inside::fit(hwnd, game, size),
+            (Mode::Over { game, inside: false, away }, Ask::Toggle | Ask::Leave) => leave(&layer, hwnd, game, None, away, cx).await?,
+            (Mode::Over { game, inside: false, away }, Ask::Foreground) => match front.filter(|&front| front != hwnd) {
                 // Alt-Tab to the game itself: back to it, as with the hotkey.
-                Some(front) if front == game => leave(&layer, hwnd, game, None, cx).await?,
-                Some(front) => leave(&layer, hwnd, front, Some(game), cx).await?,
+                Some(front) if front == game => leave(&layer, hwnd, game, None, away, cx).await?,
+                Some(front) => leave(&layer, hwnd, front, Some(game), away, cx).await?,
                 None => {}
             },
             (Mode::Window { armed: Some(game) }, Ask::Foreground) => {
@@ -428,25 +428,32 @@ async fn enter(layer: &WeakEntity<Layer>, hwnd: isize, game: isize, size: Option
     // Asked before our window covers the game: it would change the answer.
     let exclusive = topmost::exclusive(game);
     topmost::cloak(hwnd, true);
-    // Fullscreen saves the window's rect for the way back, and a minimized or hidden one has none.
-    topmost::restore(hwnd);
+    // Fullscreen saves the window's rect for the way back, and a minimized or hidden one has none: put back on the way out.
+    let away = topmost::restore(hwnd);
     layer.update_in(cx, |layer, window, cx| {
         layer.exclusive = exclusive;
-        layer.turn(Mode::Over { game, inside: None }, window, cx);
+        layer.turn(Mode::Over { game, inside: false, away }, window, cx);
     })?;
     // Raised before GPUI's fullscreen, the layer's rect would be saved for the way back.
     fullscreen(true, cx).await?;
     // A HUD without the input would look open while the keys go to the game.
     if !topmost::raise(hwnd, game) {
         log::warn!("the overlay did not get the input");
-        return leave(layer, hwnd, game, None, cx).await;
+        return leave(layer, hwnd, game, None, away, cx).await;
     }
     reveal(hwnd, cx).await
 }
 
 /// Back to the window, right behind `below`: the window now in front, with the overlay `armed` for the game,
-/// or the game itself, which gets the input back.
-async fn leave(layer: &WeakEntity<Layer>, hwnd: isize, below: isize, armed: Option<isize>, cx: &mut AsyncWindowContext) -> Result<()> {
+/// or the game itself, which gets the input back. A window hidden in the tray or minimized before (`away`) goes back so.
+async fn leave(
+    layer: &WeakEntity<Layer>,
+    hwnd: isize,
+    below: isize,
+    armed: Option<isize>,
+    away: Away,
+    cx: &mut AsyncWindowContext,
+) -> Result<()> {
     topmost::cloak(hwnd, true);
     topmost::lower(hwnd, Some(below));
     layer.update_in(cx, |layer, window, cx| {
@@ -460,6 +467,11 @@ async fn leave(layer: &WeakEntity<Layer>, hwnd: isize, below: isize, armed: Opti
     fullscreen(false, cx).await?;
     if armed.is_none() {
         topmost::give_back(below);
+    }
+    if away != Away::Shown {
+        topmost::put_away(hwnd, away);
+        topmost::cloak(hwnd, false);
+        return Ok(());
     }
     reveal(hwnd, cx).await
 }

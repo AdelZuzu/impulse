@@ -26,6 +26,10 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - A game's `⋯` OVERLAY has OFF: no overlay and no overlay keys for that game.
 - Linux (experimental): one command installs Impulse as a Steam compatibility tool for games under Proton; a game then starts with Impulse and its trainer. The overlay draws only inside the game; where it can't, Impulse says so and offers OFF. See the README.
 
+### Fixes
+
+- Impulse hidden in the tray or minimized goes back there when the overlay closes. (#60)
+
 ## [0.8.1] - 2026-12-01
 
 ### Features
