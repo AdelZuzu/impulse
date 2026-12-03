@@ -114,6 +114,8 @@ pub struct Runs {
     restart: fn(&GameId) -> anyhow::Result<bool>,
     /// A restart as administrator waits on UAC's prompt: nothing starts or restarts meanwhile.
     handing_over: bool,
+    /// The game Steam handed to Impulse (`Pending::Exe`), once listed: under Wine only it starts in this prefix.
+    hosted: Option<GameId>,
 }
 
 impl EventEmitter<RunEvent> for Runs {}
@@ -139,7 +141,7 @@ impl Runs {
         })
         .detach();
         cx.on_release(|runs, cx| runs.close(cx)).detach();
-        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume: None, restart, handing_over: false };
+        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume: None, restart, handing_over: false, hosted: None };
         if let Some(game) = resume {
             runs.resume(game, cx);
         }
@@ -193,9 +195,13 @@ impl Runs {
         self.is_active() && self.game() == Some(game)
     }
 
-    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time.
+    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time. Under Wine
+    /// another game would start in this game's prefix, without its Proton or Steam: only the hosted one starts.
     pub fn can_start(&self, game: &Game, cx: &App) -> bool {
-        !self.is_active() && game.installed() && self.trainers.read(cx).sheet(&game.id).is_some()
+        !self.is_active()
+            && game.installed()
+            && (!client::wine() || self.hosted.as_ref() == Some(&game.id))
+            && self.trainers.read(cx).sheet(&game.id).is_some()
     }
 
     pub fn state(&self, game: &GameId) -> State<'_> {

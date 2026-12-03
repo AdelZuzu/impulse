@@ -193,9 +193,14 @@ impl Setup {
             let mut parts = parts.await;
             setup
                 .update(cx, |setup, cx| {
-                    // Without the network a read knows no newer part: what a check found stays.
                     for part in &mut parts {
-                        part.newer = setup.parts().iter().find(|old| old.id == part.id).and_then(|old| old.newer.clone());
+                        let old = setup.parts().iter().find(|old| old.id == part.id);
+                        // Without the network a read knows no newer part: what a check found stays.
+                        part.newer = old.and_then(|old| old.newer.clone());
+                        // Installed by hand meanwhile: as if got.
+                        if old.is_some_and(|old| old.found.is_none()) && part.found.is_some() {
+                            cx.emit(SetupEvent::Got(part.id.clone()));
+                        }
                     }
                     setup.parts = Some(parts);
                     cx.notify();

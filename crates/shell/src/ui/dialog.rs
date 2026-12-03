@@ -1,10 +1,10 @@
 //! Our dialogs over the kit's `Dialogs` host: it owns the scrim, the focus, Escape and the press beside the box.
 
-use gpui_kit::{App, Div, Entity, IntoElement, Render, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Div, ElementId, Entity, IntoElement, Render, SharedString, Stateful, Window, div, prelude::*, px};
 use i18n::Key;
 use tweak_ui::{
-    Text, tokens,
-    widgets::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, styled},
+    Role, Text, tokens,
+    widgets::{Dialog, DialogCard, DialogHandle, Dialogs, Press, Size, Variant, button, dialog, dialog_card, styled},
 };
 
 use super::{key, text::t};
@@ -39,4 +39,14 @@ pub fn message(words: impl IntoElement, buttons: impl IntoIterator<Item = Statef
         .p(t.u(5.))
         .child(styled(div(), Text::Body, t).child(words))
         .child(div().flex().justify_end().gap(t.u(2.5)).children(buttons))
+}
+
+/// A source's page: only a web address opens.
+pub fn link(id: impl Into<ElementId>, label: SharedString, role: Role, url: &str, cx: &App) -> Stateful<Div> {
+    let url = url.to_owned();
+    button(id, label, Variant::Link, role, Size::Sm, cx).on_press(move |_, _, cx| {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            cx.open_url(&url);
+        }
+    })
 }

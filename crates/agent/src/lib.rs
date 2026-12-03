@@ -33,14 +33,15 @@ pub struct LoadOptions {
 
 /// Whether this process runs under Wine (Proton): its ntdll exports `wine_get_version`.
 pub fn wine() -> bool {
+    static WINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     // SAFETY: both names are NUL-terminated and ntdll is always loaded.
-    unsafe {
+    *WINE.get_or_init(|| unsafe {
         windows_sys::Win32::System::LibraryLoader::GetProcAddress(
             windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"ntdll.dll".as_ptr().cast()),
             c"wine_get_version".as_ptr().cast(),
         )
-    }
-    .is_some()
+        .is_some()
+    })
 }
 
 /// Loads `image` into `target` and starts `export` with a pointer to a copy of `arg`, which stays

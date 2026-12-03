@@ -17,6 +17,7 @@ pub mod run;
 pub mod storage;
 pub mod trainer;
 
+pub use agent::wine;
 pub use registry::{Capabilities, Change, Registry};
 
 pub enum Load<T> {

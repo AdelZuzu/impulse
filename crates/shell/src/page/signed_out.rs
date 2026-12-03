@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use client::Registry;
 use gpui_kit::{
-    App, Context, Div, Entity, IntoElement, Render, SharedString, Stateful, Subscription, Window,
+    App, Context, Div, Entity, IntoElement, Render, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -25,7 +25,7 @@ use crate::{
     account::Account,
     ui::{
         assets::Icon,
-        dialog::{message, show, titled},
+        dialog::{link, message, show, titled},
         input::input,
         key,
         text::{self as words, failed, t, tf},
@@ -252,14 +252,4 @@ impl Render for SignedOut {
             None => self.notice_body(&names, no_browser, trying, status, cx),
         }
     }
-}
-
-/// A source's page: only a web address opens.
-fn link(id: &'static str, label: SharedString, role: Role, url: &str, cx: &App) -> Stateful<Div> {
-    let url = url.to_owned();
-    button(id, label, Variant::Link, role, Size::Sm, cx).on_press(move |_, _, cx| {
-        if url.starts_with("https://") || url.starts_with("http://") {
-            cx.open_url(&url);
-        }
-    })
 }

@@ -76,6 +76,9 @@ impl Runs {
             Pending::Exe(exe) => library.game_of(exe),
         };
         let Some(game) = game.map(|game| game.id.clone()) else { return };
+        if matches!(resume.game, Pending::Exe(_)) {
+            self.hosted = Some(game.clone());
+        }
         resume.game = Pending::Game(game.clone());
         resume.opened = true;
         self.library.update(cx, |library, cx| library.open(game, cx));

@@ -132,6 +132,15 @@ pub struct Part {
     pub found: Option<Text>,
     /// The version `get` would install over `found` (`check`'s).
     pub newer: Option<Text>,
+    /// The maker's own way to it, offered beside `get` while it is missing.
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// A page where the user gets a part by hand.
+pub struct Elsewhere {
+    /// What to do there, in the source's words.
+    pub text: Text,
+    pub url: String,
 }
 
 pub enum Step {

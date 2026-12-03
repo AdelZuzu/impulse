@@ -65,13 +65,13 @@ impl Wand {
 
     /// Starts the browser bridge at once: it takes a moment to come up.
     pub fn new(data_dir: PathBuf) -> Self {
-        // On some networks WeMod's edge turns away a client that names itself otherwise.
-        fetch::name_as(WEMOD, install::user_agent());
+        let folder = Arc::new(Setting::load(&data_dir));
+        // On some networks WeMod's edge turns away a client that names itself otherwise; the bridge's name too.
+        fetch::name_as(WEMOD, install::name_agent(folder.install().as_ref()));
         let transport = Transport::spawn(data_dir.clone()).map_err(|e| {
             log::error!("Transport: {e:#}");
             Failure::from(e)
         });
-        let folder = Arc::new(Setting::load(&data_dir));
         // Old copies of our files and ended downloads go once, off this thread.
         let dir = data_dir.clone();
         unblock(move || files::prune(&dir)).detach();
@@ -152,7 +152,9 @@ impl model::Accounts for Wand {
     }
 
     fn form(&self) -> Option<Form> {
-        Some(Form { sign_up: SIGN_UP.to_owned(), reset: RESET.to_owned(), notes: vec![text(FORM_GOOGLE)] })
+        // Under Wine Wand does not run, but its sign-in copied from Windows does.
+        let notes = [FORM_GOOGLE].into_iter().chain(agent::wine().then_some(FORM_WINE)).map(text).collect();
+        Some(Form { sign_up: SIGN_UP.to_owned(), reset: RESET.to_owned(), notes })
     }
 
     fn log_in(&self, login: String, password: String) -> BoxStream<'static, SignIn> {

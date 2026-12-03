@@ -5,7 +5,7 @@ use std::{
     cmp::Reverse,
     env, fs,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::OnceLock,
     time::SystemTime,
 };
 
@@ -65,10 +65,16 @@ impl Install {
     }
 }
 
+static AGENT: OnceLock<String> = OnceLock::new();
+
+/// Names our requests after `install`, the one in use at start (set once; a later call keeps the first).
+pub fn name_agent(install: Option<&Install>) -> &'static str {
+    AGENT.get_or_init(|| install.map_or_else(|| "Wand".to_owned(), |install| format!("Wand/{}", install.label())))
+}
+
+/// `Wand/<version>` as `name_agent` set it.
 pub fn user_agent() -> &'static str {
-    static AGENT: LazyLock<String> =
-        LazyLock::new(|| installs().first().map_or_else(|| "Wand".to_owned(), |install| format!("Wand/{}", install.label())));
-    &AGENT
+    AGENT.get().map_or("Wand", String::as_str)
 }
 
 /// Every installed version of every brand, newest first.

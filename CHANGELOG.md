@@ -19,6 +19,11 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - A new pin is named My pin N, its name selected to type over; PIN HERE's brings the map to it.
 - In the game, PIN HERE and PIN HERE WITH A SHOT bring the overlay up on the new pin's card, its name ready to type.
 - The map tells with a toast when it teleported you (where to) and when a pin was deleted.
+- Sign in to Wand from Impulse: without a Wand sign-in on this PC, SIGN IN asks for your login and password, which go only to Wand.
+- Wand no longer has to be installed. MISSING lists what Impulse lacks (Wand's trainer files, WebView2) with DOWNLOAD and its progress, and on Windows a link to install Wand itself, the recommended way; COMPONENTS in Settings, App checks for newer trainer files.
+- The first-launch notice lists what Impulse does and does not do, and nothing reaches your account before I AGREE.
+- An update downloads as a zip, about a third of the size.
+- Linux (experimental): one command installs Impulse for Steam games under Proton; a game then starts with Impulse and its trainer. See the README.
 
 ## [0.8.1] - 2026-12-01
 

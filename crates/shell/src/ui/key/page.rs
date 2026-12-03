@@ -52,7 +52,6 @@ pub const SETUP_PROGRESS_OPEN: Key = Key("setup-progress-open");
 pub const SETUP_CHECK: Key = Key("setup-check");
 pub const SETUP_CHECKING: Key = Key("setup-checking");
 pub const SETUP_CURRENT: Key = Key("setup-current");
-pub const SETUP_CLOSE: Key = Key("setup-close");
 pub const SETUP_OPEN: Key = Key("setup-open");
 
 pub const PAGE_SEARCH: Key = Key("page-search");

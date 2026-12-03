@@ -4,16 +4,17 @@ use std::path::Path;
 
 use blocking::unblock;
 use futures::{FutureExt, channel::mpsc::UnboundedSender, future::BoxFuture, stream::BoxStream};
-use model::{Failure, FailureKind, Part, Ref, Step};
+use model::{Elsewhere, Failure, FailureKind, Part, Ref, Step};
 
 use super::{Wand, channel, send};
 use crate::{
     browser, files, install,
-    texts::{PART_BROWSER, PART_BROWSER_ABOUT, PART_FILES, PART_FILES_ABOUT, text},
+    texts::{PART_BROWSER, PART_BROWSER_ABOUT, PART_FILES, PART_FILES_ABOUT, PART_FILES_SITE, text},
 };
 
 const FILES: &str = "files";
 const BROWSER: &str = "browser";
+const SITE: &str = "https://wand.com";
 
 impl model::Setup for Wand {
     fn parts(&self) -> BoxFuture<'static, Vec<Part>> {
@@ -72,6 +73,7 @@ fn parts(install: Option<&install::Install>, newer: Option<String>) -> Vec<Part>
             about: text(PART_BROWSER_ABOUT),
             found: browser::found().map(model::Text::Plain),
             newer: None,
+            elsewhere: None,
         },
         Part {
             id: id(FILES),
@@ -79,6 +81,8 @@ fn parts(install: Option<&install::Install>, newer: Option<String>) -> Vec<Part>
             about: text(PART_FILES_ABOUT),
             found: install.map(|install| model::Text::Plain(install.label())),
             newer: newer.map(model::Text::Plain),
+            // Wand itself brings them, and its sign-in; it does not run under Wine.
+            elsewhere: (!agent::wine()).then(|| Elsewhere { text: text(PART_FILES_SITE), url: SITE.to_owned() }),
         },
     ]
 }

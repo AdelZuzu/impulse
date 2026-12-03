@@ -8,7 +8,7 @@ use std::{
 use client::Registry;
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{Context, Entity, EventEmitter, Task};
-use model::{Failure, FailureKind, SignIn};
+use model::{Failure, SignIn};
 
 use crate::{
     library::{Library, LibraryEvent},
@@ -41,9 +41,9 @@ impl Account {
             }
         })
         .detach();
-        // The runtime it lacked may be installed now: no restart needed.
+        // What it lacked may be there now (the runtime, or the source's app with its session): no restart needed.
         cx.subscribe(setup, |account, _, SetupEvent::Got(part): &SetupEvent, cx| {
-            if account.failure.as_ref().is_some_and(|failure| failure.kind == FailureKind::NoBrowser) {
+            if account.failure.is_some() {
                 log::debug!("{part} installed: asking for the session again");
                 account.reload(cx);
             }

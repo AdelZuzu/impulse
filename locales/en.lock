@@ -109,7 +109,6 @@ setup-progress-open 1e840277d4592ecf
 setup-check 78c645cdb10d9bf9
 setup-checking cc21a88451b1106c
 setup-current 58f36d12f7a6c4a2
-setup-close b555fb6e4f7c5cca
 setup-open 0abfdfcb08d9a258
 page-minimize 763d095d31abede4
 page-maximize 351adbe6f8cb69f4
@@ -728,7 +727,8 @@ wand-folder-hint 26b23eda3c3e9109
 wand-folder-empty 7d2a2bd0269ec55f
 wand-folder-unset a2b54e39613048c7
 wand-part-files a39f8069f1db8772
-wand-part-files-about 1267d725f4e78394
+wand-part-files-site 99b08552ac6451af
+wand-part-files-about e40305b962fe3e40
 wand-part-browser d0f92d6f7a0db616
 wand-part-browser-about beb89f8b6db525ad
 wand-files-unsigned 519da1aca8e26e04
@@ -749,6 +749,7 @@ wand-login-refused 8c78648d2a27fbc4
 wand-login-unchecked fdb659f034853fcc
 wand-login-unfinished 683345a6a638970f
 wand-form-google 01c34e5bda924486
+wand-form-wine bb658d757a76bdcc
 wand-probe-failed de1b6b3e3b048316
 wand-probe-ok 030bc362ca612d5e
 wand-proxy-missing e846f8eb7696af1a
