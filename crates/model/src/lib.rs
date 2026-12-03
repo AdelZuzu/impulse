@@ -24,7 +24,7 @@ pub use plugin::{Approval, Installed, Setting, SettingKind, Value};
 pub use process::{Pick, Process, Rival, Rule, Target, normalize_folder};
 pub use run::{Attach, Event, Live, Runner, Session};
 pub use source::{
-    Account, Accounts, Caches, Clear, Downloads, Files, Folder, Folders, Games, Maps, SignIn, Snapshot, Source, Store, Title, Titles,
+    Account, Accounts, Caches, Clear, Downloads, Files, Folder, Folders, Form, Games, Maps, SignIn, Snapshot, Source, Store, Title, Titles,
     Trainers,
 };
 pub use store::{Origin, StoreId};

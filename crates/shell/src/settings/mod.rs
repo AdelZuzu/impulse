@@ -336,7 +336,13 @@ impl Settings {
         let language = self.prefs.language();
         cx.set_global(Texts::new(language, self.overrides.as_deref().as_slice(), &self.registry.texts()));
         gpui_kit::component::set_locale(language.tag);
-        let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
+        let words = Words {
+            off: t(cx, key::OFF),
+            on: t(cx, key::ON),
+            decrease: t(cx, key::DECREASE),
+            increase: t(cx, key::INCREASE),
+            reveal: t(cx, key::REVEAL),
+        };
         set_words(cx, words);
         tweak_ui::look::set_defaults(cx, fonts(language));
         cx.set_global(Drawn);

@@ -21,6 +21,16 @@ pub const SIGNED_OUT_RETRY: Key = Key("signed-out-retry");
 pub const SIGNED_OUT_WHY: Key = Key("signed-out-why");
 pub const SIGNED_OUT_TRYING: Key = Key("signed-out-trying");
 pub const SIGNED_OUT_CLOSE: Key = Key("signed-out-close");
+pub const SIGNED_OUT_FORM_TITLE: Key = Key("signed-out-form-title");
+pub const SIGNED_OUT_UNOFFICIAL: Key = Key("signed-out-unofficial");
+pub const SIGNED_OUT_FORM_BODY: Key = Key("signed-out-form-body");
+pub const SIGNED_OUT_LOGIN: Key = Key("signed-out-login");
+pub const SIGNED_OUT_PASSWORD: Key = Key("signed-out-password");
+pub const SIGNED_OUT_SIGN_IN: Key = Key("signed-out-sign-in");
+pub const SIGNED_OUT_CONFIRM: Key = Key("signed-out-confirm");
+pub const SIGNED_OUT_NO_ACCOUNT: Key = Key("signed-out-no-account");
+pub const SIGNED_OUT_SIGN_UP: Key = Key("signed-out-sign-up");
+pub const SIGNED_OUT_RESET: Key = Key("signed-out-reset");
 
 pub const PAGE_SEARCH: Key = Key("page-search");
 pub const PAGE_SEARCH_NONE: Key = Key("page-search-none");

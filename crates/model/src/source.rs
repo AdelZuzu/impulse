@@ -3,12 +3,12 @@
 use std::{path::PathBuf, sync::Arc};
 
 use futures::{
-    FutureExt as _,
+    FutureExt as _, StreamExt as _,
     future::{self, BoxFuture},
-    stream::BoxStream,
+    stream::{self, BoxStream},
 };
 
-use crate::{Failure, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
+use crate::{Failure, FailureKind, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
 
 pub trait Source: Send + Sync {
     /// The source of every `Ref` it mints, and the domain of its texts.
@@ -34,6 +34,26 @@ pub type Files = Arc<[(Arc<str>, Arc<str>)]>;
 
 pub trait Accounts: Source {
     fn sign_in(&self) -> BoxStream<'static, SignIn>;
+
+    /// Whether the user can sign in here with a login and a password.
+    fn form(&self) -> Option<Form> {
+        None
+    }
+
+    /// The form's sign-in; it ends as `sign_in` does. Dropping the stream ends it.
+    fn log_in(&self, _login: String, _password: String) -> BoxStream<'static, SignIn> {
+        stream::iter([SignIn::Failed(Failure::new(FailureKind::Unsupported))]).boxed()
+    }
+}
+
+/// A source's sign-in form.
+pub struct Form {
+    /// Where an account is made, opened in the browser.
+    pub sign_up: String,
+    /// Where a forgotten password is reset.
+    pub reset: String,
+    /// The source's words under the form: other ways in, what an account needs.
+    pub notes: Vec<Text>,
 }
 
 pub trait Games: Source {
@@ -124,6 +144,8 @@ pub enum SignIn {
     Account(Account),
     /// A new session superseded the cached account before the fresh one arrived.
     Cleared,
+    /// Whether the source's own window asks the user to confirm a human check; the sign-in goes on after.
+    Confirming(bool),
     /// No session: signed out, offline or the source cannot start; the failure says which.
     Failed(Failure),
 }

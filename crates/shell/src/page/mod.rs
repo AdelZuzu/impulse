@@ -87,7 +87,9 @@ pub struct Page {
     /// The open game's pane: the hero's bar stays over it.
     scroll: ScrollHandle,
     updates: Entity<Updates>,
-    // The notices open their own dialogs; the page keeps the last of the chain, which holds those before it.
+    // The notices open their own dialogs; the page keeps the last of the chain, which holds those before it. The
+    // header opens the sign-in again.
+    signed_out: Entity<SignedOut>,
     _update_notice: Entity<UpdateNotice>,
     _cues: Entity<Cues>,
     _sources: Entity<Sources>,
@@ -271,6 +273,7 @@ impl Page {
             hero,
             scroll: ScrollHandle::new(),
             updates,
+            signed_out,
             _update_notice: update_notice,
             _cues: cues,
             _sources: sources,
@@ -405,6 +408,7 @@ impl Render for Page {
             .child(header(
                 search_box(self.library.read(cx), &self.picker, cx),
                 self.account.read(cx),
+                &self.signed_out,
                 &self.settings_view,
                 self.remote_view.as_ref(),
                 &self.help,

@@ -1,10 +1,13 @@
 use std::fmt;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use model::{Failure, FailureKind};
 use serde::de::DeserializeOwned;
 
-use crate::transport::{Request, Transport};
+use crate::{
+    texts::{LOGIN_REFUSED, LOGIN_UNCHECKED, text},
+    transport::{Request, Transport},
+};
 
 const BASE: &str = "https://api.wemod.com";
 
@@ -52,6 +55,23 @@ impl std::error::Error for HttpError {}
 /// The server refused the credentials (OAuth `invalid_grant` is 400), as opposed to a network or server failure.
 pub(super) fn is_rejected(e: &anyhow::Error) -> bool {
     e.downcast_ref::<HttpError>().is_some_and(|h| matches!(h.0, 400 | 401))
+}
+
+/// The sign-in form's refusal in the user's words: 400 is the login or password (`invalid_grant`), 401 the human check.
+pub(super) fn refused(e: anyhow::Error) -> anyhow::Error {
+    let words = match e.downcast_ref::<HttpError>().map(|h| h.0) {
+        Some(400) => LOGIN_REFUSED,
+        Some(401) => LOGIN_UNCHECKED,
+        _ => return e.context("sign in"),
+    };
+    e.context(Failure::new(FailureKind::SignedOut).saying(text(words)))
+}
+
+/// Ends an access token, as Wand does on sign-out.
+pub(super) async fn revoke(t: &Transport, token: &str) -> Result<()> {
+    let status = t.fetch(request("DELETE", "/auth/token", Some(token), None)).await?.status;
+    ensure!((200..300).contains(&status), "{}: HTTP {status}", target("DELETE", "/auth/token"));
+    Ok(())
 }
 
 /// A resource refused the access token.

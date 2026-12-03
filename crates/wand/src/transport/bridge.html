@@ -28,5 +28,21 @@ window.impulse = async ({ id, method, url, headers, body }) => {
   }
   post('/response', JSON.stringify(reply));
 };
+// WeMod's Turnstile page answers its parent on `file://`, as it does in Wand's own window.
+let frame;
+addEventListener('message', ({ source, data }) => {
+  if (frame && source === frame.contentWindow && typeof data?.type === 'string') post('/challenge', JSON.stringify({ type: data.type, token: data.token }));
+});
+window.impulseChallenge = () => {
+  frame?.remove();
+  frame = Object.assign(document.createElement('iframe'), { src: 'https://www.wemod.com/webview/turnstile?host=app&lang=en&interaction_only=1', width: 300, height: 65 });
+  frame.style.border = 'none';
+  document.body.append(frame);
+};
+// A challenge nobody waits for: its late answers go nowhere.
+window.impulseChallengeEnd = () => {
+  frame?.remove();
+  frame = undefined;
+};
 post('/ready', '');
 </script>

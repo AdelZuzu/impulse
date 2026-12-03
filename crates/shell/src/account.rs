@@ -6,7 +6,7 @@ use std::{
 };
 
 use client::Registry;
-use futures::StreamExt;
+use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{Context, Entity, EventEmitter, Task};
 use model::{Failure, SignIn};
 
@@ -23,6 +23,7 @@ pub struct Account {
     /// Why the last sign-in got no session.
     failure: Option<Failure>,
     trying: bool,
+    confirming: bool,
     _sign_in: Task<()>,
 }
 
@@ -37,7 +38,7 @@ impl Account {
             }
         })
         .detach();
-        let mut account = Self { registry, user: None, failure: None, trying: false, _sign_in: Task::ready(()) };
+        let mut account = Self { registry, user: None, failure: None, trying: false, confirming: false, _sign_in: Task::ready(()) };
         account.reload(cx);
         account
     }
@@ -60,9 +61,35 @@ impl Account {
         self.trying
     }
 
-    /// Asks for the session again; what shows stays until the answer.
+    /// The source asks the user to confirm in a window of its own.
+    pub fn confirming(&self) -> bool {
+        self.confirming
+    }
+
+    /// Asks for the session again; what shows stays until the answer. An attempt under way (the user's form too) goes on.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        let mut sign_in = self.registry.sign_in();
+        if !self.trying {
+            let sign_in = self.registry.sign_in();
+            self.follow(sign_in, cx);
+        }
+    }
+
+    /// Signs in through the source's form. The password goes to the source alone.
+    pub fn log_in(&mut self, login: String, password: String, cx: &mut Context<Self>) {
+        let sign_in = self.registry.log_in(login, password);
+        self.follow(sign_in, cx);
+    }
+
+    /// Ends the attempt under way; what it was told stays.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.trying {
+            self._sign_in = Task::ready(());
+            (self.trying, self.confirming) = (false, false);
+            cx.notify();
+        }
+    }
+
+    fn follow(&mut self, mut sign_in: BoxStream<'static, SignIn>, cx: &mut Context<Self>) {
         self.trying = true;
         cx.notify();
         let started = Instant::now();
@@ -73,6 +100,7 @@ impl Account {
                     match state {
                         SignIn::Account(user) => account.user = Some(user),
                         SignIn::Cleared => account.user = None,
+                        SignIn::Confirming(asked) => account.confirming = asked,
                         SignIn::Failed(failure) => failed = Some(failure),
                     }
                     cx.notify();
@@ -89,7 +117,7 @@ impl Account {
                 if account.signed_out() && failed.is_none() {
                     cx.emit(SignedIn);
                 }
-                (account.failure, account.trying) = (failed, false);
+                (account.failure, account.trying, account.confirming) = (failed, false, false);
                 cx.notify();
             });
         });

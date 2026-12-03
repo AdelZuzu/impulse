@@ -2,6 +2,7 @@ off b03e2c605deeeb56
 on 08853519b63ae71e
 decrease ec117f6bfad060b4
 increase d60d2faf29a86100
+reveal e0b6af2d60b98ffd
 close 25eda3add1976756
 number-group 6705580d696252d9
 number-decimal a0d1cd48f107e063
@@ -62,7 +63,7 @@ page-binding-unbind 47842a5c4a739df5
 page-hotkeys-on 0d43bbd00cd3f72f
 page-hotkeys-off 0c57cd7ede22d6ad
 disclaimer-title 3f64acab1c1cd0dc
-disclaimer-body 0aa79a2581dd1d4d
+disclaimer-body 492477fe5bd14145
 disclaimer-accept 251822016c4359d1
 disclaimer-exit a07e749f2b7ff1e8
 signed-out-title f3cf9f924a9dbbea
@@ -73,6 +74,16 @@ signed-out-retry bebf552ab96360c5
 signed-out-why 4f4f3226a0b3d64e
 signed-out-trying 5f6d59e651b817f9
 signed-out-close fbfea2fae7f27b18
+signed-out-form-title 17882236c1a6596d
+signed-out-unofficial 94001b2b4f3b8def
+signed-out-form-body 34c538d4f41b6ea8
+signed-out-login f659a029541112f2
+signed-out-password c2a3c661bdc9e4f8
+signed-out-sign-in 5081fcf4691e1475
+signed-out-confirm 34c938b3579286ff
+signed-out-no-account 90588ee2fefc40ee
+signed-out-sign-up 81bb7a4b9c610371
+signed-out-reset 1dfd4802b4c8fd78
 page-minimize 763d095d31abede4
 page-maximize 351adbe6f8cb69f4
 page-restore aed085d5b3b97b46
@@ -701,6 +712,10 @@ wand-category-vehicles 698b5387609a1102
 wand-category-weapons ecfc35257fe5e23e
 wand-signed-out 81d89b3fd8621433
 wand-not-installed faee0156bf2495ab
+wand-login-refused 8c78648d2a27fbc4
+wand-login-unchecked fdb659f034853fcc
+wand-login-unfinished 683345a6a638970f
+wand-form-google 01c34e5bda924486
 wand-probe-failed de1b6b3e3b048316
 wand-probe-ok 030bc362ca612d5e
 wand-proxy-missing e846f8eb7696af1a

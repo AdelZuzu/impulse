@@ -1,5 +1,6 @@
 //! The custom title bar: gaps drag the window, controls occlude the drag area.
 
+use super::signed_out::SignedOut;
 use crate::{
     account::Account,
     help::Help,
@@ -27,6 +28,7 @@ use tweak_ui::{
 pub fn header(
     search: impl IntoElement,
     account: &Account,
+    signed_out: &Entity<SignedOut>,
     settings: &Entity<SettingsView>,
     remote: Option<&Entity<RemoteView>>,
     help: &Entity<Help>,
@@ -40,13 +42,9 @@ pub fn header(
         true => (Icon::WinRestore, t(cx, key::PAGE_RESTORE)),
         false => (Icon::WinMax, t(cx, key::PAGE_MAXIMIZE)),
     };
-    // A kept name is no session.
-    let signed_out = account.signed_out();
-    let name = match (signed_out, account.user()) {
-        (true, _) => t(cx, key::PAGE_SIGNED_OUT),
-        (false, Some(user)) => user.name.clone().into(),
-        (false, None) => SharedString::default(),
-    };
+    // A kept name is no session: NOT SIGNED IN wins, and opens the sign-in again.
+    let sign_in = account.signed_out().then(|| sign_in_button(signed_out, cx));
+    let name = account.user().filter(|_| sign_in.is_none()).map(|user| SharedString::from(user.name.clone()));
     let (settings, help) = (settings.clone(), help.clone());
     let help_label = t(cx, key::HELP);
     bar(Edge::Bottom, cx)
@@ -78,17 +76,14 @@ pub fn header(
                         .on_press(move |_, window, cx| help.update(cx, |help, cx| help.open(window, cx)))
                         .tip(tip(help_label)),
                 ))
+                .children(sign_in)
                 .child(anchor(
                     anchor::SETTINGS,
                     header_control("settings", t(cx, key::SETTINGS), Icon::Settings, cx)
                         .gap(tk.u(2.5))
                         .on_press(move |_, window, cx| settings.update(cx, |view, cx| view.open(window, cx)))
-                        .when(!name.is_empty(), |button| {
-                            // The sign-in notice is a caption; a name stays as typed.
-                            let label = match signed_out {
-                                true => text(Text::Name, name, cx),
-                                false => text(Text::Body, name, cx).font_weight(FontWeight::SEMIBOLD).text_size(tk.text(13.)),
-                            };
+                        .when_some(name.filter(|name| !name.is_empty()), |button, name| {
+                            let label = text(Text::Body, name, cx).font_weight(FontWeight::SEMIBOLD).text_size(tk.text(13.));
                             button.child(label.text_color(tk.color.text_1))
                         }),
                 ))
@@ -139,6 +134,18 @@ fn elevated_mark(cx: &App) -> impl IntoElement {
     let label = t(cx, key::PAGE_ADMIN);
     let h = tk.character.controls[Size::Md as usize].height;
     h_flex().id("elevated").occlude().h(px(h)).px(tk.u(2.25)).child(icon(Icon::Shield.path(), 16., tk.color.warning.ink)).tip(tip(label))
+}
+
+/// NOT SIGNED IN, a press away from the sign-in a closed notice left.
+fn sign_in_button(signed_out: &Entity<SignedOut>, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
+    let (signed_out, label) = (signed_out.clone(), t(cx, key::SIGNED_OUT_SIGN_IN));
+    pressable("sign-in", label.clone(), Variant::Ghost, Role::Accent, Size::Md, cx)
+        .occlude()
+        .px(tk.u(2.25))
+        .child(text(Text::Name, t(cx, key::PAGE_SIGNED_OUT), cx).text_color(tk.color.accent.ink))
+        .on_press(move |_, window, cx| signed_out.update(cx, |notice, cx| notice.open(window, cx)))
+        .tip(tip(label))
 }
 
 /// The phone opens the REMOTE PANEL dialog; the mark shows the server is on.

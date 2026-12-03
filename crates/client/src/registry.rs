@@ -15,8 +15,8 @@ use futures::{
     stream::{self, BoxStream},
 };
 use model::{
-    Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Game, Games, Locale, Map, MapOffer, Maps, Offer,
-    Overlays, Process, Ref, SignIn, Snapshot, Source, SourceId, Store, Text, Title, Titles, Trainer, TrainerVersion, Trainers,
+    Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Form, Game, Games, Locale, Map, MapOffer, Maps,
+    Offer, Overlays, Process, Ref, SignIn, Snapshot, Source, SourceId, Store, Text, Title, Titles, Trainer, TrainerVersion, Trainers,
 };
 
 /// One source's capabilities, added and removed together; each is that source's own.
@@ -153,8 +153,17 @@ impl Registry {
 
     /// The first source's account.
     pub fn sign_in(&self) -> BoxStream<'static, SignIn> {
-        self.first(|c| c.accounts.as_ref())
-            .map_or_else(|| stream::iter([SignIn::Failed(unserved("accounts"))]).boxed(), |(source, ended)| cut(source.sign_in(), ended))
+        self.account(|source| source.sign_in())
+    }
+
+    /// The first source's sign-in form, if it has one.
+    pub fn form(&self) -> Option<Form> {
+        self.first(|c| c.accounts.as_ref()).and_then(|(source, _)| source.form())
+    }
+
+    /// The first source's sign-in through its form.
+    pub fn log_in(&self, login: String, password: String) -> BoxStream<'static, SignIn> {
+        self.account(|source| source.log_in(login, password))
     }
 
     /// The first source's catalog.
@@ -255,6 +264,11 @@ impl Registry {
     fn first<T: ?Sized>(&self, pick: impl Fn(&Capabilities) -> Option<&Arc<T>>) -> Option<(Arc<T>, Ended)> {
         let entries = self.entries();
         entries.iter().find_map(|entry| Some((pick(&entry.capabilities)?.clone(), entry.ended.clone())))
+    }
+
+    fn account(&self, ask: impl FnOnce(&dyn Accounts) -> BoxStream<'static, SignIn>) -> BoxStream<'static, SignIn> {
+        self.first(|c| c.accounts.as_ref())
+            .map_or_else(|| stream::iter([SignIn::Failed(unserved("accounts"))]).boxed(), |(source, ended)| cut(ask(&*source), ended))
     }
 
     fn every<T: ?Sized>(&self, pick: impl Fn(&Capabilities) -> Option<&Arc<T>>) -> Vec<Arc<T>> {
