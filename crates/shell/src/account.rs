@@ -8,9 +8,12 @@ use std::{
 use client::Registry;
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{Context, Entity, EventEmitter, Task};
-use model::{Failure, SignIn};
+use model::{Failure, FailureKind, SignIn};
 
-use crate::library::{Library, LibraryEvent};
+use crate::{
+    library::{Library, LibraryEvent},
+    setup::{Setup, SetupEvent},
+};
 
 const SHOWN_TRYING: Duration = Duration::from_millis(600);
 
@@ -30,10 +33,18 @@ pub struct Account {
 impl EventEmitter<SignedIn> for Account {}
 
 impl Account {
-    pub fn new(registry: Arc<Registry>, library: &Entity<Library>, cx: &mut Context<Self>) -> Self {
+    pub fn new(registry: Arc<Registry>, library: &Entity<Library>, setup: &Entity<Setup>, cx: &mut Context<Self>) -> Self {
         // A game's trainer needs the session: opening one while signed out asks again.
         cx.subscribe(library, |account, _, event: &LibraryEvent, cx| {
             if account.signed_out() && matches!(event, LibraryEvent::Opened) {
+                account.reload(cx);
+            }
+        })
+        .detach();
+        // The runtime it lacked may be installed now: no restart needed.
+        cx.subscribe(setup, |account, _, SetupEvent::Got(part): &SetupEvent, cx| {
+            if account.failure.as_ref().is_some_and(|failure| failure.kind == FailureKind::NoBrowser) {
+                log::debug!("{part} installed: asking for the session again");
                 account.reload(cx);
             }
         })

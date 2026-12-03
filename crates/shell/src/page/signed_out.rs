@@ -20,9 +20,8 @@ use tweak_ui::{
     widgets::{DialogHandle, Press, Size, Variant, button, callout, text, text_field},
 };
 
-use super::disclaimer::{Disclaimer, account_sources};
+use super::{disclaimer::account_sources, setup_notice::SetupNotice};
 use crate::{
-    about::Link,
     account::Account,
     ui::{
         assets::Icon,
@@ -38,7 +37,7 @@ const NOTICE_WIDTH: f32 = 560.;
 
 pub struct SignedOut {
     account: Entity<Account>,
-    disclaimer: Entity<Disclaimer>,
+    setup_notice: Entity<SetupNotice>,
     registry: Arc<Registry>,
     // Closed by the user, until the header opens it again.
     dismissed: bool,
@@ -55,14 +54,14 @@ pub struct SignedOut {
 impl SignedOut {
     pub fn new(
         account: Entity<Account>,
-        disclaimer: Entity<Disclaimer>,
+        setup_notice: Entity<SetupNotice>,
         registry: Arc<Registry>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe_in(&account, window, |view, _, window, cx| view.sync(window, cx)).detach();
-        // The disclaimer comes first: this one shows when it is accepted.
-        cx.observe_in(&disclaimer, window, |view, _, window, cx| view.sync(window, cx)).detach();
+        // The components notice comes first: this one shows when it is gone.
+        cx.observe_in(&setup_notice, window, |view, _, window, cx| view.sync(window, cx)).detach();
         let (login, login_label) = input(key::SIGNED_OUT_LOGIN, window, cx);
         let (password, password_label) = input(key::SIGNED_OUT_PASSWORD, window, cx);
         password.update(cx, |state, cx| state.set_masked(true, window, cx));
@@ -76,7 +75,7 @@ impl SignedOut {
         let inputs = [typed(&login, cx), typed(&password, cx), login_label, password_label];
         let mut notice = Self {
             account,
-            disclaimer,
+            setup_notice,
             registry,
             dismissed: false,
             dialog: None,
@@ -91,7 +90,12 @@ impl SignedOut {
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
-        !self.dismissed && self.account.read(cx).signed_out() && !self.disclaimer.read(cx).is_open(cx)
+        !self.dismissed && self.account.read(cx).signed_out() && !self.setup_notice.read(cx).ahead(cx)
+    }
+
+    /// Something at or before this notice is up: the notices after it wait.
+    pub fn ahead(&self, cx: &App) -> bool {
+        self.setup_notice.read(cx).ahead(cx) || self.is_open(cx)
     }
 
     /// A sign-in is under way: the notice may yet come.
@@ -215,11 +219,13 @@ impl SignedOut {
         let close = button("signed-out-close", t(cx, key::SIGNED_OUT_CLOSE), Variant::Outline, Role::Neutral, Size::Md, cx)
             .on_press(cx.listener(|view, _, window, cx| view.close(window, cx)));
         let mut buttons = vec![close];
-        // The missing runtime is a cause of its own: the body says so and the download is one press away.
+        // The missing runtime is a cause of its own: the body says so and the components dialog is one press away.
         if no_browser {
             buttons.push(
                 button("signed-out-get-browser", t(cx, key::SIGNED_OUT_GET_BROWSER), Variant::Outline, Role::Neutral, Size::Md, cx)
-                    .on_press(|_, _, cx| Link::WebView2.open(cx)),
+                    .on_press(cx.listener(|view, _, window, cx| {
+                        view.setup_notice.update(cx, |notice, cx| notice.open(window, cx));
+                    })),
             );
         }
         buttons.push(

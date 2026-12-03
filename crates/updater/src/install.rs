@@ -3,7 +3,9 @@
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs, io, mem,
+    fs,
+    io::{self, Cursor, Read},
+    mem,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{self, Command},
@@ -19,10 +21,14 @@ use windows_sys::Win32::{
     },
 };
 
+use zip::ZipArchive;
+
 use crate::feed::{Release, secure};
 
 /// The flag a restarted Impulse starts with, followed by the pid of the one it replaces.
 const RESTARTED: &str = "--restarted";
+/// The one entry of a release's zip.
+const ENTRY: &str = "Impulse.exe";
 
 /// `exe`'s sibling named like it plus `suffix`.
 fn beside(exe: &Path, suffix: &str) -> PathBuf {
@@ -31,13 +37,26 @@ fn beside(exe: &Path, suffix: &str) -> PathBuf {
     exe.with_file_name(name)
 }
 
-/// Downloads the release to `<exe>.new`. A body that is not the digest's is never written.
+/// Downloads the release to `<exe>.new`, unzipped when the release is a zip. A body that is not the digest's is never
+/// written, nor opened as a zip.
 pub fn download(release: &Release, exe: &Path) -> Result<()> {
     ensure!(secure(&release.url), "the download is not https");
     let response = fetch::get(&release.url, None)?;
     ensure!(response.status == 200, "the download answered {}", response.status);
     verify(&response.body, &release.sha256)?;
-    disk::replace(&beside(exe, ".new"), &response.body)
+    let bytes = if release.zip { unzip(&response.body)? } else { response.body };
+    disk::replace(&beside(exe, ".new"), &bytes)
+}
+
+/// The bytes of the archive's `Impulse.exe`, and nothing else of it.
+fn unzip(archive: &[u8]) -> Result<Vec<u8>> {
+    let mut zip = ZipArchive::new(Cursor::new(archive)).context("the download is not a zip")?;
+    let entry = zip.by_name(ENTRY).context("the zip has no Impulse.exe")?;
+    let mut bytes = Vec::new();
+    // A header may lie about the size: the read is bounded.
+    entry.take(fetch::MAX_BODY + 1).read_to_end(&mut bytes).context("read Impulse.exe from the zip")?;
+    ensure!(bytes.len() as u64 <= fetch::MAX_BODY, "Impulse.exe in the zip is too large");
+    Ok(bytes)
 }
 
 fn verify(body: &[u8], sha256: &str) -> Result<()> {
@@ -131,7 +150,18 @@ fn after_flag(mut args: impl Iterator<Item = String>) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
+    use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
     use super::*;
+
+    fn zipped(name: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(name, SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)).unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
 
     fn dir(name: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("impulse-updater-{name}-{}", process::id()));
@@ -145,6 +175,16 @@ mod tests {
         let digest = format!("{:x}", Sha256::digest(b"exe"));
         assert!(verify(b"exe", &digest).is_ok());
         assert!(verify(b"exe!", &digest).is_err());
+    }
+
+    #[test]
+    fn a_zip_gives_its_executable_and_only_one_of_that_name() {
+        let exe = b"MZ".repeat(1000);
+        assert_eq!(unzip(&zipped("Impulse.exe", &exe)).unwrap(), exe);
+        for name in ["Other.exe", "impulse.exe", "bin/Impulse.exe", "Impulse.exe/"] {
+            assert!(unzip(&zipped(name, &exe)).is_err(), "{name}");
+        }
+        assert!(unzip(b"not a zip").is_err());
     }
 
     #[test]

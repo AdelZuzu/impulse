@@ -27,10 +27,14 @@ fn launched() -> Option<Pending> {
 }
 
 fn main() {
-    let hosted = Hosted::start();
+    let hosted = Hosted::parse();
     // One Impulse at a time: a second start shows the first, which may sit in the tray. An update's restart
     // waits for the one it replaces instead. A debug build claims nothing, so it runs beside an installed one.
     if !cfg!(debug_assertions) && !tray::claim(updater::restarted()) {
+        // The first Impulse is up: the game must not be lost with this one.
+        if let Some(hosted) = hosted {
+            hosted.hand_over();
+        }
         return;
     }
     let data_dir = PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set on Windows")).join("Impulse");
@@ -47,7 +51,8 @@ fn main() {
     // The title bar marks it; a restart as administrator carries the game whose launch it continues.
     let elevation = Elevation {
         elevated: agent::elevated(),
-        resume: launched().or_else(|| hosted.as_ref().map(|hosted| Pending::Exe(hosted.exe.clone()))),
+        resume: launched(),
+        hosted: hosted.map(|hosted| shell::Hosted { exe: hosted.exe.clone(), start: Box::new(|cx| hosted.start(cx)) }),
         restart: |game| updater::restart_elevated(&env::current_exe()?, &[LAUNCH, game.as_str()]),
     };
     registry.add(Capabilities {
@@ -58,6 +63,7 @@ fn main() {
         folders: Some(wand.clone()),
         overlays: Some(wand.clone()),
         downloads: Some(wand.clone()),
+        setup: Some(wand.clone()),
         caches: Some(wand),
         ..Capabilities::default()
     });
@@ -100,8 +106,5 @@ fn main() {
         })
         .detach();
         cx.activate(true);
-        if let Some(hosted) = hosted {
-            hosted.quit_with_game(cx);
-        }
     });
 }

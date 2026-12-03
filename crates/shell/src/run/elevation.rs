@@ -1,6 +1,14 @@
 use std::path::PathBuf;
 
 use client::library::GameId;
+use gpui_kit::App;
+
+/// The game a launcher's wrapper handed to Impulse (`--game`), not started yet: `start` starts it and ends Impulse
+/// with it.
+pub struct Hosted {
+    pub exe: PathBuf,
+    pub start: Box<dyn FnOnce(&mut App)>,
+}
 
 /// The game a start continues, as `app` names it.
 pub enum Pending {
@@ -14,8 +22,10 @@ pub enum Pending {
 pub struct Elevation {
     /// Impulse runs as administrator.
     pub elevated: bool,
-    /// The game a restart as administrator, or a game hosted by Impulse, starts once the library lists it.
+    /// The game a restart as administrator starts once the library lists it.
     pub resume: Option<Pending>,
+    /// Started once the startup notices before the update's let it, then resumed as `resume` is.
+    pub hosted: Option<Hosted>,
     /// Starts Impulse again as administrator to launch `game` (blocking: UAC's prompt); `false` when the user declined.
     pub restart: fn(&GameId) -> anyhow::Result<bool>,
 }

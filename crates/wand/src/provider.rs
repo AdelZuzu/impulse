@@ -1,5 +1,7 @@
 //! Wand as a source: the user's WeMod account handed off from Wand, its catalog, trainers, maps, folder and caches.
 
+mod setup;
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -18,6 +20,7 @@ use model::{Account, Clear, Failure, FailureKind, Folder, Form, Game, Locale, Ma
 use crate::{
     binary,
     catalog::{self, Mark},
+    files,
     folder::Setting,
     install, locale, map, overlay,
     run::Host,
@@ -69,6 +72,9 @@ impl Wand {
             Failure::from(e)
         });
         let folder = Arc::new(Setting::load(&data_dir));
+        // Old copies of our files and ended downloads go once, off this thread.
+        let dir = data_dir.clone();
+        unblock(move || files::prune(&dir)).detach();
         Self {
             session: Arc::new(Mutex::new((connect(&transport, &data_dir, false), false))),
             host: Host::new(data_dir.clone(), folder.clone()),

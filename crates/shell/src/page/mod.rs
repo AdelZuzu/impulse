@@ -4,6 +4,8 @@
 mod disclaimer;
 mod header;
 mod hero;
+mod hosted;
+mod setup_notice;
 mod signed_out;
 mod status;
 mod update_notice;
@@ -41,6 +43,7 @@ use crate::{
     resources::{Resources, ResourcesEvent, ResourcesView},
     run::{Ask, Elevation, Runs, session_panel},
     settings::{Folders, Looked, Panels, Settings, SettingsView, Tabs},
+    setup::Setup,
     sounds::{Cues, SoundsView},
     sources::Sources,
     systray::TrayIcon,
@@ -50,6 +53,8 @@ use crate::{
 use disclaimer::Disclaimer;
 use header::{header, search_box};
 use hero::{Hero, banner, pinned};
+use hosted::HostedGame;
+use setup_notice::SetupNotice;
 use signed_out::SignedOut;
 use status::status_bar;
 use update_notice::{Opened, Settled, UpdateNotice};
@@ -91,6 +96,7 @@ pub struct Page {
     // header opens the sign-in again.
     signed_out: Entity<SignedOut>,
     _update_notice: Entity<UpdateNotice>,
+    _hosted: Option<Entity<HostedGame>>,
     _cues: Entity<Cues>,
     _sources: Entity<Sources>,
 }
@@ -110,16 +116,19 @@ impl Page {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let fresh = !settings.read(cx).prefs().disclaimer_seen;
         let disclaimer = cx.new(|cx| Disclaimer::new(settings.clone(), registry.clone(), window, cx));
-        let folders = cx.new(|cx| Folders::new(registry.clone(), cx));
+        let setup = cx.new(|cx| Setup::new(registry.clone(), &sources, cx));
+        let folders = cx.new(|cx| Folders::new(registry.clone(), &setup, cx));
         let library = cx.new(|cx| Library::new(registry.clone(), &paths, settings.clone(), cx));
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
-        let account = cx.new(|cx| Account::new(registry.clone(), &library, cx));
+        let account = cx.new(|cx| Account::new(registry.clone(), &library, &setup, cx));
         cx.observe(&account, |_, _, cx| cx.notify()).detach();
-        let signed_out = cx.new(|cx| SignedOut::new(account.clone(), disclaimer.clone(), registry.clone(), window, cx));
+        let setup_notice = cx.new(|cx| SetupNotice::new(setup, disclaimer, window, cx));
+        let signed_out = cx.new(|cx| SignedOut::new(account.clone(), setup_notice.clone(), registry.clone(), window, cx));
         let trainers = cx.new(|cx| Trainers::new(registry.clone(), &paths, library.clone(), &account, cx));
         cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
         let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), elevation.resume, elevation.restart, cx));
         cx.observe(&runs, |_, _, cx| cx.notify()).detach();
+        let hosted = elevation.hosted.map(|game| cx.new(|cx| HostedGame::new(game, signed_out.clone(), account.clone(), runs.clone(), cx)));
         crash::watch(&runs, cx);
         let log = cx.new(|cx| LogView::new(window, cx));
         cx.subscribe(&log, |_, _, _: &LogEvent, cx| cx.notify()).detach();
@@ -161,7 +170,7 @@ impl Page {
         let cues = cx.new(|cx| Cues::new(&runs, &trainers, &settings, cx));
         let updates = cx.new(|cx| Updates::new(settings.clone(), runs.clone(), &paths, cx));
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
-        let update_notice = cx.new(|cx| UpdateNotice::new(updates.clone(), disclaimer.clone(), signed_out.clone(), window, cx));
+        let update_notice = cx.new(|cx| UpdateNotice::new(updates.clone(), signed_out.clone(), window, cx));
         let update_panel = cx.new(|cx| UpdatePanel::new(updates.clone(), settings.clone(), cx));
         let tabs = Tabs {
             overlay: cx.new(|cx| OverlaySettings::new(layer.clone(), hotkeys.clone(), trainers.clone(), settings.clone(), cx)).into(),
@@ -171,7 +180,8 @@ impl Page {
             plugins: cx.new(|cx| PluginsView::new(plugins.clone(), window, cx)).into(),
             about: cx.new(|_| AboutView::new(update_panel.into())).into(),
         };
-        let settings_view = cx.new(|cx| SettingsView::new(settings.clone(), folders, tabs, window, cx));
+        let open_setup = move |window: &mut Window, cx: &mut App| setup_notice.update(cx, |notice, cx| notice.open(window, cx));
+        let settings_view = cx.new(|cx| SettingsView::new(settings.clone(), folders, tabs, open_setup, window, cx));
         let remote_view = serve.map(|serve| {
             let owners = (library.clone(), trainers.clone(), runs.clone());
             let remote = cx.new(|cx| Remote::new(serve, settings.clone(), owners, &paths, cx));
@@ -275,6 +285,7 @@ impl Page {
             updates,
             signed_out,
             _update_notice: update_notice,
+            _hosted: hosted,
             _cues: cues,
             _sources: sources,
         }

@@ -112,6 +112,38 @@ pub trait Caches: Source {
     fn clear(&self, id: &Ref) -> BoxFuture<'static, ()>;
 }
 
+/// What a source needs on this PC beyond the app, and its download.
+pub trait Setup: Source {
+    /// What is on this PC now, without the network.
+    fn parts(&self) -> BoxFuture<'static, Vec<Part>>;
+    /// `parts` with `newer` set where the network has a newer one the source keeps itself.
+    fn check(&self) -> BoxFuture<'static, Result<Vec<Part>, Failure>>;
+    /// Downloads and installs the newest of `part`. Dropped before `Installing`, it stops and keeps nothing; from
+    /// there it finishes on its own. A stream that ends without `Done` installed nothing.
+    fn get(&self, part: &Ref) -> BoxStream<'static, Step>;
+}
+
+pub struct Part {
+    pub id: Ref,
+    pub name: Text,
+    /// What it is for.
+    pub about: Text,
+    /// The version on this PC; `None`: missing, and what needs it does not work.
+    pub found: Option<Text>,
+    /// The version `get` would install over `found` (`check`'s).
+    pub newer: Option<Text>,
+}
+
+pub enum Step {
+    /// Bytes downloaded, of `total` once known.
+    Progress {
+        done: u64,
+        total: Option<u64>,
+    },
+    Installing,
+    Done(Result<(), Failure>),
+}
+
 /// Files a source keeps, of one kind.
 pub struct Store {
     pub id: Ref,

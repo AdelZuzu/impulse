@@ -99,6 +99,7 @@ fn registry() -> (Registry, Arc<Fake>, Arc<Fake>) {
     let registry = Registry::default();
     registry.add(every(&a));
     registry.add(every(&b));
+    registry.consent();
     (registry, a, b)
 }
 
@@ -159,6 +160,17 @@ fn folders_and_caches_list_every_source() {
     let stores: Vec<_> = block_on(registry.stores()).iter().map(|store| store.id.to_string()).collect();
     assert_eq!(stores, ["a:s", "b:s"]);
     assert!(matches!(block_on(Registry::default().sign_in().next()), Some(SignIn::Failed(_))));
+}
+
+#[test]
+fn the_account_s_asks_wait_for_consent() {
+    let a = Fake::new("a");
+    let registry = Registry::default();
+    registry.add(every(&a));
+    let mut map = ask(&registry, "a:x");
+    assert!(map.next().now_or_never().is_none(), "nothing before consent");
+    registry.consent();
+    assert!(matches!(block_on(map.next()), Some(Snapshot::Fresh(Err(_)))), "asked before, answered once agreed");
 }
 
 #[test]

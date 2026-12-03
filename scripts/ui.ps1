@@ -7,10 +7,12 @@ the machine is in use. Coordinates are client pixels of the window.
 
 Steps, separated by ';':  wait:<ms>  move:x,y  click:x,y  rclick:x,y  wheel:x,y,<notches>  text:<chars>  key:<virtual key>  shot:<png path>  mem:<label> (working set and its private part, committed, GPU memory, CPU seconds so far; the WebView2 bridge's processes apart)
   threads:<label> (CPU seconds since the last threads step, by thread name or the module it started in)
+-Arguments: Impulse's command line, e.g. '--game','C:\Windows\System32\PING.EXE','-n','30','127.0.0.1'.
 #>
 param(
     [string]$Steps,
-    [string]$Exe = (Join-Path $PSScriptRoot '..\target\debug\Impulse.exe')
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\debug\Impulse.exe'),
+    [string[]]$Arguments = @()
 )
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -71,7 +73,7 @@ public static class W {
 # The same exe twice would share its data directory; an installed Impulse beside it is allowed.
 if (Get-Process impulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Resolve-Path $Exe).Path }) { throw 'Impulse is already running: close it first' }
 
-$p = Start-Process -FilePath $Exe -PassThru
+$p = if ($Arguments) { Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $Exe -PassThru }
 try {
     $h = [IntPtr]::Zero
     $r = New-Object W+RECT

@@ -8605,6 +8605,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
@@ -8840,6 +8841,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "wry",
+ "zip",
 ]
 
 [[package]]

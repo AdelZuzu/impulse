@@ -1,5 +1,6 @@
 //! The update dialog: the notes of an offer, of the build just installed, or the whole changelog. Like the
-//! sign-in notice it waits for the notices that come first and opens as they are gone.
+//! sign-in notice it waits for the notices that come first (`SignedOut::ahead` holds those before it) and opens as
+//! they are gone.
 
 use gpui_kit::{
     App, Context, Div, Entity, EventEmitter, IntoElement, Render, SharedString, Stateful, Window,
@@ -13,7 +14,7 @@ use tweak_ui::{
     widgets::{DialogHandle, Press, Size, Variant, button, dialog, markdown, text},
 };
 
-use super::{disclaimer::Disclaimer, signed_out::SignedOut};
+use super::signed_out::SignedOut;
 use crate::{
     ui::{
         dialog::{card, show},
@@ -26,12 +27,11 @@ use crate::{
 /// The dialog came up, asked or not: whatever it would cover steps aside.
 pub struct Opened;
 
-/// No startup notice is up or waiting: the disclaimer, the sign-in's and the update's are gone.
+/// No startup notice is up or waiting: the disclaimer, the components', the sign-in's and the update's are gone.
 pub struct Settled;
 
 pub struct UpdateNotice {
     updates: Entity<Updates>,
-    disclaimer: Entity<Disclaimer>,
     signed_out: Entity<SignedOut>,
     /// What shows, or waits behind a notice that comes first.
     mode: Option<Mode>,
@@ -46,19 +46,12 @@ impl EventEmitter<Opened> for UpdateNotice {}
 impl EventEmitter<Settled> for UpdateNotice {}
 
 impl UpdateNotice {
-    pub fn new(
-        updates: Entity<Updates>,
-        disclaimer: Entity<Disclaimer>,
-        signed_out: Entity<SignedOut>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(updates: Entity<Updates>, signed_out: Entity<SignedOut>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe_in(&updates, window, |notice, _, Present(mode), window, cx| notice.offer(*mode, window, cx)).detach();
         cx.observe_in(&updates, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
         // The notices before it: this one shows when they are gone.
-        cx.observe_in(&disclaimer, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
         cx.observe_in(&signed_out, window, |notice, _, window, cx| notice.sync(window, cx)).detach();
-        let mut notice = Self { updates, disclaimer, signed_out, mode: None, drawn: Mode::Changelog, opened: 0, dialog: None };
+        let mut notice = Self { updates, signed_out, mode: None, drawn: Mode::Changelog, opened: 0, dialog: None };
         notice.sync(window, cx);
         notice
     }
@@ -68,7 +61,7 @@ impl UpdateNotice {
     }
 
     fn blocked(&self, cx: &App) -> bool {
-        self.disclaimer.read(cx).is_open(cx) || self.signed_out.read(cx).is_open(cx)
+        self.signed_out.read(cx).ahead(cx)
     }
 
     /// Opens what is due unasked, once nothing comes before it.

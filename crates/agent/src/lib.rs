@@ -31,6 +31,18 @@ pub struct LoadOptions {
     pub cert_sha256: bool,
 }
 
+/// Whether this process runs under Wine (Proton): its ntdll exports `wine_get_version`.
+pub fn wine() -> bool {
+    // SAFETY: both names are NUL-terminated and ntdll is always loaded.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+            windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"ntdll.dll".as_ptr().cast()),
+            c"wine_get_version".as_ptr().cast(),
+        )
+    }
+    .is_some()
+}
+
 /// Loads `image` into `target` and starts `export` with a pointer to a copy of `arg`, which stays
 /// in the target: the thread reads it after this returns. Returns once the thread runs; the DLL
 /// stays mapped for the process's lifetime. `target` is checked against the opened process: a

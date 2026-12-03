@@ -43,6 +43,7 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 wry.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 agent = { workspace = true, features = ["test-support"] }

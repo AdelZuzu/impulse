@@ -3,8 +3,10 @@
 
 mod attach;
 mod binary;
+mod browser;
 mod catalog;
 mod dumps;
+mod files;
 mod folder;
 mod inject;
 mod install;

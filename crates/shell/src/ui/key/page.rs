@@ -9,7 +9,13 @@ pub const LIBRARY_FILTER: Key = Key("library-filter");
 pub const PICKER_FILTER: Key = Key("picker-filter");
 
 pub const DISCLAIMER_TITLE: Key = Key("disclaimer-title");
-pub const DISCLAIMER_BODY: Key = Key("disclaimer-body");
+pub const DISCLAIMER_LEAD: Key = Key("disclaimer-lead");
+pub const DISCLAIMER_DOES: Key = Key("disclaimer-does");
+pub const DISCLAIMER_DOES_LIST: [Key; 4] =
+    [Key("disclaimer-does-sign-in"), Key("disclaimer-does-ask"), Key("disclaimer-does-download"), Key("disclaimer-does-local")];
+pub const DISCLAIMER_NOT: Key = Key("disclaimer-not");
+pub const DISCLAIMER_NOT_LIST: [Key; 3] = [Key("disclaimer-not-password"), Key("disclaimer-not-change"), Key("disclaimer-not-analytics")];
+pub const DISCLAIMER_RISK: Key = Key("disclaimer-risk");
 pub const DISCLAIMER_ACCEPT: Key = Key("disclaimer-accept");
 pub const DISCLAIMER_EXIT: Key = Key("disclaimer-exit");
 
@@ -31,6 +37,23 @@ pub const SIGNED_OUT_CONFIRM: Key = Key("signed-out-confirm");
 pub const SIGNED_OUT_NO_ACCOUNT: Key = Key("signed-out-no-account");
 pub const SIGNED_OUT_SIGN_UP: Key = Key("signed-out-sign-up");
 pub const SIGNED_OUT_RESET: Key = Key("signed-out-reset");
+pub const SETUP_TITLE: Key = Key("setup-title");
+pub const SETUP_TITLE_MISSING: Key = Key("setup-title-missing");
+pub const SETUP_BODY: Key = Key("setup-body");
+pub const SETUP_MISSING: Key = Key("setup-missing");
+pub const SETUP_DOWNLOAD: Key = Key("setup-download");
+pub const SETUP_UPDATE: Key = Key("setup-update");
+pub const SETUP_CANCEL: Key = Key("setup-cancel");
+pub const SETUP_RETRY: Key = Key("setup-retry");
+pub const SETUP_WHY: Key = Key("setup-why");
+pub const SETUP_INSTALLING: Key = Key("setup-installing");
+pub const SETUP_PROGRESS: Key = Key("setup-progress");
+pub const SETUP_PROGRESS_OPEN: Key = Key("setup-progress-open");
+pub const SETUP_CHECK: Key = Key("setup-check");
+pub const SETUP_CHECKING: Key = Key("setup-checking");
+pub const SETUP_CURRENT: Key = Key("setup-current");
+pub const SETUP_CLOSE: Key = Key("setup-close");
+pub const SETUP_OPEN: Key = Key("setup-open");
 
 pub const PAGE_SEARCH: Key = Key("page-search");
 pub const PAGE_SEARCH_NONE: Key = Key("page-search-none");

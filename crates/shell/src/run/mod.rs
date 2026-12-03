@@ -24,7 +24,7 @@ use client::{
     run::{self, Stage},
     trainer::Step,
 };
-pub use elevation::{Elevation, Pending};
+pub use elevation::{Elevation, Hosted, Pending};
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use model::{Event, Failure, FailureKind, Installation, Live, Plan, Process, Rival, Session};
@@ -139,9 +139,10 @@ impl Runs {
         })
         .detach();
         cx.on_release(|runs, cx| runs.close(cx)).detach();
-        let resume = resume.map(|game| Resume::new(game, &library, &trainers, cx));
-        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume, restart, handing_over: false };
-        runs.resume_open(cx);
+        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume: None, restart, handing_over: false };
+        if let Some(game) = resume {
+            runs.resume(game, cx);
+        }
         runs
     }
 

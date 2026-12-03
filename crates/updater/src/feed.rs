@@ -5,8 +5,10 @@ use anyhow::{Result, bail, ensure};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-/// The asset every release carries: the portable executable.
+/// The asset every release carries: the portable executable. Builds up to 0.8.1 look only for it.
 const ASSET: &str = "Impulse.exe";
+/// The executable zipped, a shorter download: preferred when its digest is good.
+const ASSET_ZIP: &str = "Impulse.zip";
 /// A feed is read for its newest entries and a bounded text of each: the answer is kept on disk and parsed on a thread
 /// that must not stall.
 const MAX_RELEASES: usize = 30;
@@ -31,8 +33,11 @@ pub struct Release {
     /// Markdown, the release page's text.
     pub notes: String,
     pub url: String,
-    /// Lowercase hex.
+    /// Lowercase hex, of the asset at `url`.
     pub sha256: String,
+    /// The asset is `Impulse.zip`, not `Impulse.exe`. Absent from an update.json an older build wrote.
+    #[serde(default)]
+    pub zip: bool,
 }
 
 #[derive(Deserialize)]
@@ -55,24 +60,36 @@ struct Asset {
     digest: Option<String>,
 }
 
+impl Asset {
+    /// The lowercase SHA-256 of an asset with a valid digest and a secure address.
+    fn verified(&self) -> Option<String> {
+        let sha256 = self.digest.as_deref()?.strip_prefix("sha256:")?.to_ascii_lowercase();
+        let digest = sha256.len() == 64 && sha256.bytes().all(|byte| byte.is_ascii_hexdigit());
+        (digest && secure(&self.browser_download_url)).then_some(sha256)
+    }
+}
+
 impl Raw {
-    /// `None` for a draft, a tag that is not semver, a release without its executable and a SHA-256 digest, and an
-    /// address that is not secure: nothing unverified is ever offered.
+    /// `None` for a draft, a tag that is not semver, a release without a zip or an executable that has a SHA-256 digest
+    /// and a secure address: nothing unverified is ever offered. The zip wins; a bad one falls back to the executable.
     fn release(self) -> Option<Release> {
         let version = Version::parse(self.tag_name.trim_start_matches('v')).ok()?;
-        let asset = self.assets.into_iter().find(|asset| asset.name == ASSET)?;
-        let sha256 = asset.digest?.strip_prefix("sha256:")?.to_ascii_lowercase();
-        let digest = sha256.len() == 64 && sha256.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if self.draft || !digest || !secure(&asset.browser_download_url) {
+        if self.draft {
             return None;
         }
+        let verified = |name: &str| self.assets.iter().find(|asset| asset.name == name).and_then(|asset| Some((asset, asset.verified()?)));
+        let (asset, sha256, zip) = match verified(ASSET_ZIP) {
+            Some((asset, sha256)) => (asset, sha256, true),
+            None => verified(ASSET).map(|(asset, sha256)| (asset, sha256, false))?,
+        };
+        let url = asset.browser_download_url.clone();
         let date = self.published_at.unwrap_or_default().chars().take(10).collect();
         let notes = self.body.unwrap_or_default();
         let notes = match notes.char_indices().find(|(at, _)| *at >= MAX_NOTES) {
             Some((at, _)) => notes[..at].to_owned(),
             None => notes,
         };
-        Some(Release { pre: self.prerelease || !version.pre.is_empty(), version, date, notes, url: asset.browser_download_url, sha256 })
+        Some(Release { pre: self.prerelease || !version.pre.is_empty(), version, date, notes, url, sha256, zip })
     }
 }
 
@@ -181,6 +198,44 @@ mod tests {
         ]);
         assert_eq!(versions(&parse(&json).unwrap()), ["1.2.0"]);
         assert!(parse(b"not json").is_err());
+    }
+
+    fn asset(name: &str, digest: &str) -> String {
+        format!(r#"{{"name":"{name}","browser_download_url":"https://x/{name}","digest":"{digest}"}}"#)
+    }
+
+    fn with_assets(assets: &[String]) -> Vec<Release> {
+        parse(&feed(&[format!(r#"{{"tag_name":"v1.0.0","assets":[{}]}}"#, assets.join(","))])).unwrap()
+    }
+
+    #[test]
+    fn a_release_with_both_assets_offers_the_zip() {
+        let found = with_assets(&[asset("Impulse.exe", DIGEST), asset("Impulse.zip", &DIGEST.replace('0', "f"))]);
+        assert_eq!((found[0].zip, found[0].url.as_str()), (true, "https://x/Impulse.zip"));
+        assert_eq!(found[0].sha256, DIGEST.replace('0', "f").strip_prefix("sha256:").unwrap().to_ascii_lowercase());
+    }
+
+    #[test]
+    fn a_release_with_only_the_executable_offers_it() {
+        let found = with_assets(&[asset("Impulse.exe", DIGEST)]);
+        assert_eq!((found[0].zip, found[0].url.as_str()), (false, "https://x/Impulse.exe"));
+    }
+
+    #[test]
+    fn a_zip_without_a_valid_digest_falls_back_to_the_executable() {
+        let found = with_assets(&[asset("Impulse.zip", "sha256:00"), asset("Impulse.exe", DIGEST)]);
+        assert_eq!((found[0].zip, found[0].url.as_str()), (false, "https://x/Impulse.exe"));
+    }
+
+    #[test]
+    fn a_release_with_only_an_invalid_zip_is_not_offered() {
+        assert!(with_assets(&[asset("Impulse.zip", "sha256:00")]).is_empty());
+    }
+
+    #[test]
+    fn a_saved_release_without_the_zip_field_reads_as_the_executable() {
+        let saved = r#"{"version":"1.0.0","pre":false,"date":"","notes":"","url":"https://x/Impulse.exe","sha256":"00"}"#;
+        assert!(!serde_json::from_str::<Release>(saved).unwrap().zip);
     }
 
     #[test]

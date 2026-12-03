@@ -35,6 +35,12 @@ impl Resume {
 }
 
 impl Runs {
+    /// Continues a launch: `game` opens once listed and starts once it can.
+    pub fn resume(&mut self, game: Pending, cx: &mut Context<Self>) {
+        self.resume = Some(Resume::new(game, &self.library, &self.trainers, cx));
+        self.resume_open(cx);
+    }
+
     /// RESTART AS ADMINISTRATOR: the new Impulse launches `game`; this one quits once the prompt is accepted.
     pub fn restart_elevated(&mut self, game: GameId, cx: &mut Context<Self>) {
         if self.is_active() {

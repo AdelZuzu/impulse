@@ -9,7 +9,6 @@ use windows_sys::Win32::{
         CERT_SHA256_HASH_PROP_ID, CertCreateCertificateContext, CertFreeCertificateContext, CertGetCertificateContextProperty,
         X509_ASN_ENCODING,
     },
-    System::LibraryLoader::{GetModuleHandleA, GetProcAddress},
 };
 
 /// The smallest X.509 certificate that parses: the property is asked of a context, so one is needed.
@@ -29,15 +28,10 @@ pub(super) const CERTIFICATE: &[u8] = &[
 /// `Ok(true)` only on Wine, whose `crypt32` answers property 107 with `CRYPT_E_NOT_FOUND`; `Err` when the
 /// answer is none to go by.
 pub(super) fn lacks_sha256_property() -> Result<bool> {
-    if !wine() {
+    if !crate::wine() {
         return Ok(false);
     }
     missing()
-}
-
-fn wine() -> bool {
-    // SAFETY: both names are NUL-terminated and ntdll is always loaded.
-    unsafe { GetProcAddress(GetModuleHandleA(c"ntdll.dll".as_ptr().cast()), c"wine_get_version".as_ptr().cast()) }.is_some()
 }
 
 pub(super) fn missing() -> Result<bool> {

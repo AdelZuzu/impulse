@@ -7,11 +7,14 @@ use gpui_kit::{
     App, Context, Div, Entity, Focusable, PathPromptOptions, SharedString, Window, component::input::InputEvent, div, prelude::*,
 };
 use tweak_ui::{
-    Text, tokens,
-    widgets::{Dropdown, MenuEvent, Press, icon, icon_button, text as drawn},
+    Role, Text, tokens,
+    widgets::{Dropdown, MenuEvent, Press, Size, Variant, button, icon, icon_button, text as drawn},
 };
 
-use super::{Folders, SettingsView, label, view::Menu};
+use super::{
+    Folders, SettingsView, label,
+    view::{Menu, row},
+};
 use crate::ui::{
     assets::Icon,
     input::{field, input},
@@ -63,6 +66,13 @@ impl SettingsView {
             _ => {}
         })
         .detach();
+    }
+
+    /// What the sources need on this PC: OPEN shows the components dialog over Settings.
+    pub(super) fn setup_row(&self, cx: &mut Context<Self>) -> Div {
+        let open = button("setup-open", t(cx, key::SETUP_OPEN), Variant::Outline, Role::Neutral, Size::Sm, cx)
+            .on_press(cx.listener(|view, _, window, cx| (view.setup.clone())(window, cx)));
+        row(t(cx, key::SETUP_TITLE), "", cx).child(open)
     }
 
     pub(super) fn folder_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
