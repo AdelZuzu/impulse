@@ -41,7 +41,7 @@ impl Link {
     fn url(self) -> String {
         match self {
             Link::Repo => REPO.into(),
-            Link::Discord => "https://discord.gg/GgX29D7Tt".into(),
+            Link::Discord => "https://discord.gg/kVZX6EBWwx".into(),
             // The issue form's `version` field arrives filled in: the first thing a fix needs.
             Link::Bug => format!("{REPO}/issues/new?template=bug_report.yml&version={VERSION}"),
             Link::Support => "https://buymeacoffee.com/kitbyte".into(),

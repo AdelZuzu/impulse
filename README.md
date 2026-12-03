@@ -15,13 +15,12 @@
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c6ff3d?style=flat-square&labelColor=161a14" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/built%20with-Rust-c6ff3d?style=flat-square&labelColor=161a14&logo=rust&logoColor=c6ff3d" alt="Built with Rust">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-c6ff3d?style=flat-square&labelColor=161a14" alt="GPLv3 license"></a>
-  <a href="https://discord.gg/GgX29D7Tt"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Join the Discord"></a>
+  <a href="https://discord.gg/kVZX6EBWwx"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/tweak-for-me/impulse/releases/latest">Download</a> ·
   <a href="#usage">Usage</a> ·
-  <a href="#roadmap">Roadmap</a> ·
   <a href="#build-from-source">Build</a> ·
   <a href="#support">Support</a> ·
   <a href="https://github.com/tweak-for-me/impulse/issues/new">Report a bug</a>
@@ -85,20 +84,6 @@ The overlay works inside the game's own picture only. In some Vulkan games, such
 </p>
 
 <p align="center"><sub>The screenshots use fictional data.</sub></p>
-
-## Roadmap
-
-### Planned
-
-- [ ] **Internal overlay:** draw the overlay inside the game instead of a window on top of it.
-- [ ] **Overlay notifications:** short on-screen toasts, such as for a nearby map marker.
-- [ ] **Search across trainers:** find a mod by name in all your trainers at once.
-
-### Exploring
-
-- **Plugins:** broader support for more sources of titles, maps, and trainers. The current host is alpha.
-- **Cheat Engine tables:** run tables with Cheat Engine as the backend.
-- **Proton and Steam Deck:** compatibility with Linux and handheld setups.
 
 ## Build from source
 
