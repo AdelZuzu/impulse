@@ -10,7 +10,7 @@ use std::{
 };
 
 use blocking::unblock;
-use client::{Registry, library::GameId};
+use client::{Registry, library::GameId, profile::OverlayMode};
 use futures::StreamExt;
 use gpui_kit::{App, AsyncApp, Context, CursorStyle, Entity, EventEmitter, MirrorFrame, Task, WeakEntity};
 use model::{Canvas, CanvasEvent, Cursor, Failure, Layers, Process, Rect, Texture};
@@ -27,6 +27,8 @@ pub(super) const GLANCE_LAYER: u32 = 1;
 // Past it the overlay enters anyway: a small windowed game.
 const MAIN_WINDOW_WITHIN: Duration = Duration::from_secs(60);
 const MAIN_WINDOW_POLL: Duration = Duration::from_millis(500);
+/// A canvas not ready by then never will be: under Wine the overlay hooks D3D while a Vulkan game presents natively.
+const READY_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
 pub(super) enum InGameEvent {
@@ -34,6 +36,8 @@ pub(super) enum InGameEvent {
     Canvas(CanvasEvent),
     /// The canvas was dropped or ended.
     Gone,
+    /// The live game's overlay was turned off or on (`off`).
+    Off,
 }
 
 pub struct InGame {
@@ -41,8 +45,8 @@ pub struct InGame {
     runs: Entity<Runs>,
     settings: Entity<Settings>,
     trainers: Entity<Trainers>,
-    // IN-GAME is the live game's MODE: its own, else the OVERLAY tab's.
-    wanted: bool,
+    // The live game's MODE as last resolved (`mode`): IN-GAME asks for the canvas, OFF has none.
+    mode: OverlayMode,
     // Bumped whenever the canvas is dropped or asked for again: an answer or an event of an older one is ignored.
     generation: u64,
     // One ask at a time: an older one landing later would take the game's canvas from the newer.
@@ -52,6 +56,8 @@ pub struct InGame {
     // Frame callbacks hold a `Weak`, so dropping this closes the layers whatever they do.
     layers: Option<Rc<dyn Layers>>,
     ready: bool,
+    // When the canvas came, or `None` refused: what `stalled` judges.
+    landed: Option<Option<Instant>>,
     size: Option<(u32, u32)>,
     reader: Option<Task<()>>,
     // The canvas's: a shot of an older canvas never touches the current one.
@@ -121,42 +127,72 @@ impl InGame {
         .detach();
         cx.subscribe(runs, |in_game, _, event: &RunEvent, cx| match event {
             RunEvent::Live => {
-                in_game.wanted = in_game.wants(cx);
+                in_game.remode(cx);
                 in_game.enter(cx);
             }
             RunEvent::Pressed(_) => {}
-            RunEvent::Starting | RunEvent::Failed | RunEvent::Stopping | RunEvent::Ended => in_game.leave(cx),
+            RunEvent::Starting | RunEvent::Failed | RunEvent::Stopping | RunEvent::Ended => {
+                in_game.remode(cx);
+                in_game.leave(cx)
+            }
         })
         .detach();
         let (runs, settings, trainers) = (runs.clone(), settings.clone(), trainers.clone());
-        let wanted = settings.read(cx).prefs().overlay_in_game();
         let reader = None;
-        Self {
+        let mut in_game = Self {
             registry,
             runs,
             settings,
             trainers,
-            wanted,
+            mode: OverlayMode::Over,
             generation: 0,
             asking: false,
             entered: None,
             layers: None,
             ready: false,
+            landed: None,
             size: None,
             reader,
             veil: None,
+        };
+        in_game.mode = in_game.mode(cx);
+        in_game
+    }
+
+    /// The live game's overlay: its own mode, else the app's; under Wine never over the game, where no window works.
+    fn mode(&self, cx: &App) -> OverlayMode {
+        let own = self.runs.read(cx).live().and_then(|game| self.trainers.read(cx).game_profile(game).overlay());
+        let app = if self.settings.read(cx).prefs().overlay_in_game() { OverlayMode::InGame } else { OverlayMode::Over };
+        match own.unwrap_or(app) {
+            OverlayMode::Over if client::wine() => OverlayMode::InGame,
+            mode => mode,
         }
     }
 
-    fn wants(&self, cx: &App) -> bool {
-        let own = self.runs.read(cx).live().and_then(|game| self.trainers.read(cx).game_profile(game).overlay_in_game);
-        own.unwrap_or(self.settings.read(cx).prefs().overlay_in_game())
+    /// The live game's overlay is OFF: no canvas, no keys, no HUD.
+    pub fn off(&self) -> bool {
+        self.mode == OverlayMode::Off
+    }
+
+    /// OFF for the live game from now on.
+    pub(super) fn turn_off(&self, cx: &mut Context<Self>) {
+        if let Some(game) = self.runs.read(cx).live().cloned() {
+            self.trainers.update(cx, |trainers, cx| trainers.set_overlay(&game, Some(OverlayMode::Off), cx));
+        }
+    }
+
+    /// Resolves the live game's mode again and tells OFF's change: whether IN-GAME's changed.
+    fn remode(&mut self, cx: &mut Context<Self>) -> bool {
+        let (was, now) = (self.mode, self.mode(cx));
+        self.mode = now;
+        if (was == OverlayMode::Off) != (now == OverlayMode::Off) {
+            cx.emit(InGameEvent::Off);
+        }
+        (was == OverlayMode::InGame) != (now == OverlayMode::InGame)
     }
 
     fn rewant(&mut self, cx: &mut Context<Self>) {
-        let on = self.wants(cx);
-        if on != self.wanted {
-            self.wanted = on;
+        if self.remode(cx) {
             self.enter(cx);
         }
     }
@@ -164,6 +200,15 @@ impl InGame {
     /// The overlay in the game answered: layers show from now on.
     pub(super) fn ready(&self) -> bool {
         self.ready
+    }
+
+    /// The source refused the canvas, or it came and did not get ready in time.
+    pub(super) fn stalled(&self) -> bool {
+        match self.landed {
+            Some(Some(at)) => !self.ready && at.elapsed() > READY_WITHIN,
+            Some(None) => true,
+            None => false,
+        }
     }
 
     /// The game's frame as the overlay draws in it, once ready and known.
@@ -225,7 +270,7 @@ impl InGame {
     }
 
     fn ask(&mut self, cx: &mut Context<Self>) {
-        if !self.wanted {
+        if self.mode != OverlayMode::InGame {
             return;
         }
         let runs = self.runs.read(cx);
@@ -270,7 +315,7 @@ impl InGame {
     fn drop_canvas(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let had = self.layers.take().is_some();
-        (self.ready, self.size, self.veil) = (false, None, None);
+        (self.ready, self.landed, self.size, self.veil) = (false, None, None, None);
         if had {
             cx.emit(InGameEvent::Gone);
         }
@@ -280,8 +325,12 @@ impl InGame {
         let Canvas { layers, mut events } = match answer {
             Ok(canvas) => canvas,
             // Not a game its source draws in, or another host holds the overlay: the HUD stays over the game.
-            Err(failure) => return log::debug!("no in-game overlay: {:?}", failure.kind),
+            Err(failure) => {
+                self.landed = Some(None);
+                return log::debug!("no in-game overlay: {:?}", failure.kind);
+            }
         };
+        self.landed = Some(Some(Instant::now()));
         let layers: Rc<dyn Layers> = layers.into();
         let last = RefCell::default();
         self.veil = Some(Rc::new(Veil { layers: Rc::downgrade(&layers), shots: Cell::new(0), last }));
@@ -301,8 +350,14 @@ impl InGame {
             return;
         }
         match event {
-            CanvasEvent::Ready => self.ready = true,
-            CanvasEvent::Resized { width, height } => self.size = Some((width, height)),
+            CanvasEvent::Ready => {
+                log::debug!("in-game overlay: the canvas is ready");
+                self.ready = true
+            }
+            CanvasEvent::Resized { width, height } => {
+                log::debug!("in-game overlay: the canvas is {width}x{height}");
+                self.size = Some((width, height))
+            }
             CanvasEvent::Input { .. } => {}
         }
         cx.emit(InGameEvent::Canvas(event));

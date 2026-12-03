@@ -18,10 +18,10 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect,
             GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, LWA_ALPHA, PostMessageW, SW_HIDE,
-            SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-            SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow,
-            ShowWindowAsync, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOUSEFIRST, WM_MOUSEHWHEEL, WM_MOUSELAST, WM_MOUSEWHEEL, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+            SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos,
+            ShowWindow, ShowWindowAsync, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOUSEFIRST, WM_MOUSEHWHEEL, WM_MOUSELAST, WM_MOUSEWHEEL,
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -328,6 +328,17 @@ fn position(window: isize, band: HWND, Area { left, top, width, height }: Area) 
 pub fn hide(window: isize) {
     // SAFETY: a gone window fails it.
     unsafe { ShowWindow(window as HWND, SW_HIDE) };
+}
+
+/// Our `window` in front with the input, shown if hidden in the tray, restored if minimized: from a hooked press too
+/// (`take_input`).
+pub fn bring(window: isize) {
+    let window = window as HWND;
+    // SAFETY: plain Win32 calls on a window that may be gone, which they report as failures.
+    unsafe {
+        ShowWindow(window, if IsIconic(window) != 0 { SW_RESTORE } else { SW_SHOW });
+        take_input(window);
+    }
 }
 
 /// Gives the input back to `game`, restored if it minimized itself.

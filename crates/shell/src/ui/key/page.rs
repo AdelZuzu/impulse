@@ -70,6 +70,7 @@ pub const PAGE_SOURCE: Key = Key("page-source");
 pub const PAGE_OVERLAY_DEFAULT: Key = Key("page-overlay-default");
 pub const PAGE_OVERLAY_IN_GAME: Key = Key("page-overlay-in-game");
 pub const PAGE_OVERLAY_OVER: Key = Key("page-overlay-over");
+pub const PAGE_OVERLAY_OFF: Key = Key("page-overlay-off");
 pub const PAGE_CUSTOM: Key = Key("page-custom");
 pub const PAGE_LIVE: Key = Key("page-live");
 pub const PAGE_ACTIVE: Key = Key("page-active");

@@ -184,7 +184,7 @@ impl SettingsView {
         let language = self.language_row(cx);
         let prefs = self.settings.read(cx).prefs();
         let (close_to_tray, hidden, ask_unconfirmed) = (!prefs.quit_on_close, prefs.hide_from_capture, !prefs.skip_unconfirmed_warning);
-        let in_game = prefs.overlay_in_game();
+        let in_game = prefs.overlay_in_game() || client::wine();
         let toggle = |id: &'static str, name: Key, about: Key, note: Option<Key>, on: bool, set: fn(&mut Prefs, bool)| {
             noted(t(cx, name), t(cx, about), note.map(|note| t(cx, note)), cx).child(
                 switch(id, t(cx, name), on, cx).on_press(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| set(prefs, !on), cx))),

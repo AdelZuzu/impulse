@@ -1,7 +1,10 @@
 //! The open game's hero: its art and title (`banner`), and the bar of the run's button and the game's actions, which
 //! stays over the pane while the page scrolls (`pinned`).
 
-use client::library::{Game, Support};
+use client::{
+    library::{Game, GameId, Support},
+    profile::OverlayMode,
+};
 use gpui_kit::{
     App, Context, Div, Entity, Hsla, IntoElement, ObjectFit, Render, ScrollHandle, SharedString, Stateful, Window, base::Align,
     component::h_flex, div, img, linear_color_stop, linear_gradient, prelude::*, px,
@@ -129,7 +132,7 @@ impl Hero {
         let folder_label = t(cx, key::PAGE_FOLDER);
         bar.child(run_button(&self.runs, &self.ask, game, covered, cx))
             // Over the running game; the mode and the hotkey are in Settings.
-            .when(running, |bar| {
+            .when(running && !self.layer.read(cx).off(cx), |bar| {
                 bar.child(
                     pressable("overlay", overlay_label.clone(), Variant::Outline, Role::Neutral, Size::Lg, cx)
                         .when(covered, |button| button.bg(tk.color.scrim))
@@ -161,8 +164,8 @@ impl Hero {
         let tk = tokens(cx);
         let trainers = self.trainers.read(cx);
         let held = self.runs.read(cx).holds(&game.id);
-        let modes: Vec<SharedString> = OVERLAY_MODES.iter().map(|(_, caption)| t(cx, *caption)).collect();
-        let mode = OVERLAY_MODES.iter().position(|(choice, _)| *choice == trainers.game_profile(&game.id).overlay_in_game);
+        let modes: Vec<SharedString> = overlay_modes().map(|(_, caption)| t(cx, *caption)).collect();
+        let mode = overlay_modes().position(|(choice, _)| *choice == trainers.game_profile(&game.id).overlay());
         // A run holds the install: the modes alone; else the sources, the Version row, and the modes as a row of their own.
         let (mut options, current, version) =
             if held { (modes.clone(), mode.unwrap_or(usize::MAX), None) } else { source_options(game, cx) };
@@ -180,7 +183,7 @@ impl Hero {
                 match event {
                     MenuEvent::Pick(at) if held => {
                         hero.menu = false;
-                        hero.trainers.update(cx, |trainers, cx| trainers.set_overlay_in_game(&id, OVERLAY_MODES[at].0, cx));
+                        hero.set_overlay(&id, at, cx);
                     }
                     MenuEvent::Pick(at) => {
                         hero.menu = false;
@@ -192,7 +195,7 @@ impl Hero {
                     }
                     MenuEvent::PickIn(row, at) if row == overlay => {
                         hero.menu = false;
-                        hero.trainers.update(cx, |trainers, cx| trainers.set_overlay_in_game(&id, OVERLAY_MODES[at].0, cx));
+                        hero.set_overlay(&id, at, cx);
                     }
                     MenuEvent::PickIn(_, at) => {
                         hero.menu = false;
@@ -222,11 +225,28 @@ impl Hero {
         let menu = if held { menu } else { menu.branch(overlay, modes, mode) };
         menu.tip(tip(label))
     }
+
+    /// The `at`th of the menu's overlay modes for `game`.
+    fn set_overlay(&self, game: &GameId, at: usize, cx: &mut App) {
+        if let Some(&(mode, _)) = overlay_modes().nth(at) {
+            self.trainers.update(cx, |trainers, cx| trainers.set_overlay(game, mode, cx));
+        }
+    }
 }
 
-/// The game's own overlay mode: the OVERLAY tab's, IN-GAME, OVER THE GAME.
-const OVERLAY_MODES: [(Option<bool>, Key); 3] =
-    [(None, key::PAGE_OVERLAY_DEFAULT), (Some(true), key::PAGE_OVERLAY_IN_GAME), (Some(false), key::PAGE_OVERLAY_OVER)];
+/// The game's own overlay mode: the OVERLAY tab's, IN-GAME, OVER THE GAME, OFF.
+const OVERLAY_MODES: [(Option<OverlayMode>, Key); 4] = [
+    (None, key::PAGE_OVERLAY_DEFAULT),
+    (Some(OverlayMode::InGame), key::PAGE_OVERLAY_IN_GAME),
+    (Some(OverlayMode::Over), key::PAGE_OVERLAY_OVER),
+    (Some(OverlayMode::Off), key::PAGE_OVERLAY_OFF),
+];
+
+/// The modes the menu lists: never OVER THE GAME under Wine, where it does not work.
+fn overlay_modes() -> impl Iterator<Item = &'static (Option<OverlayMode>, Key)> {
+    let wine = client::wine();
+    OVERLAY_MODES.iter().filter(move |(mode, _)| !(wine && *mode == Some(OverlayMode::Over)))
+}
 
 impl Render for Hero {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

@@ -195,8 +195,7 @@ impl Runs {
         self.is_active() && self.game() == Some(game)
     }
 
-    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time. Under Wine
-    /// another game would start in this game's prefix, without its Proton or Steam: only the hosted one starts.
+    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time; under Wine only the hosted game.
     pub fn can_start(&self, game: &Game, cx: &App) -> bool {
         !self.is_active()
             && game.installed()
