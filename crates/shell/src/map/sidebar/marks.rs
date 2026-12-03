@@ -1,4 +1,4 @@
-//! The sidebar's list of the user's own pins, with a switch for all of them.
+//! The sidebar's list of the user's own pins of no group, with a switch for them.
 
 use client::map::state::{UserPin, View};
 use gpui_kit::{AnyElement, App, Context, IntoElement, SharedString, component::v_flex, div, prelude::*, px, rgb};
@@ -20,7 +20,9 @@ use crate::{
 impl Sidebar {
     pub(super) fn marks_section(&self, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
-        let (count, shown) = (board.saved.pins().count(), board.saved.view().pins_shown());
+        // Those in a group are listed with it.
+        let loose = || board.saved.pins().filter(|pin| board.layers.group_of(pin).is_none());
+        let (count, shown) = (loose().count(), board.saved.view().pins_shown());
         let toggle = checkbox("marks-check", t(cx, key::MAP_MY_PINS), shown, cx).on_press(cx.listener(|sidebar, _, _, cx| {
             sidebar.board.update(cx, |board, cx| board.filter(View::toggle_pins, cx));
         }));
@@ -45,10 +47,8 @@ impl Sidebar {
             rows.push(empty.into_any_element());
             return rows;
         }
-        let current = board.mark.as_ref().and_then(|open| board.saved.pins().position(|mark| mark.id == *open));
-        let items: Vec<_> = board
-            .saved
-            .pins()
+        let current = board.mark.as_ref().and_then(|open| loose().position(|mark| mark.id == *open));
+        let items: Vec<_> = loose()
             .enumerate()
             .map(|(index, mark)| {
                 let (id, label) = (mark.id.clone(), title(index, mark, cx));

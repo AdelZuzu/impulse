@@ -186,6 +186,7 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
     let mut categories: Vec<model::Category> = ordered
         .iter()
         .map(|category| model::Category {
+            id: category.external_id.clone(),
             name: category.title.clone().unwrap_or_default(),
             color: color(category.color.as_deref(), GRAY),
             shown: category.visible_by_default.unwrap_or(true),

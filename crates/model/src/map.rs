@@ -90,6 +90,8 @@ impl Tiles {
 }
 
 pub struct Category {
+    /// Stable across revisions; empty when the source gives none, and then no group of the user's goes in it.
+    pub id: String,
     pub name: String,
     pub color: u32,
     /// Whether its pins show before the user chooses.

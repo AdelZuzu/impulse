@@ -57,10 +57,13 @@ fn convert(scope: &Scope, map: wire::Map) -> Result<Map> {
     }
     ensure!(!tile_sets.is_empty(), "no tile set on the plugin's hosts");
 
-    let mut at = HashMap::new();
+    let (mut at, mut named) = (HashMap::new(), HashSet::new());
     let mut categories = Vec::new();
     for (index, category) in map.categories.into_iter().enumerate() {
         ensure!(category.color <= RGB, "category {:?}: color", category.name);
+        if let Some(id) = &category.id {
+            fresh(&mut named, "category", id)?;
+        }
         let mut groups = Vec::new();
         for (slot, group) in category.groups.into_iter().enumerate() {
             ensure!(at.insert(id("group", &group.id)?, (index, slot)).is_none(), "group {:?} twice", group.id);
@@ -71,6 +74,7 @@ fn convert(scope: &Scope, map: wire::Map) -> Result<Map> {
             });
         }
         categories.push(Category {
+            id: category.id.unwrap_or_default(),
             name: text("category name", category.name, NAME)?,
             color: category.color,
             shown: category.shown,

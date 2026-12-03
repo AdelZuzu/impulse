@@ -3,6 +3,7 @@
 
 mod board;
 mod card;
+mod groups;
 mod icons;
 mod keys;
 mod link;
@@ -16,7 +17,7 @@ mod sidebar;
 mod stage;
 mod titles;
 
-use client::{media::Media, storage::Paths};
+use client::{map::state::Layers, media::Media, storage::Paths};
 use gpui_kit::{
     AnyView, App, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, StyleRefinement, Window,
     component::{h_flex, v_flex},
@@ -298,8 +299,9 @@ fn group<'a>(map: &'a Map, pin: &Pin) -> &'a Group {
 }
 
 /// `Category / Group` of a group by its category and place in it.
-fn kind(map: &Map, (category, group): (usize, usize)) -> String {
-    format!("{} / {}", map.categories[category].name, map.categories[category].groups[group].name)
+fn kind(layers: &Layers, (category, group): (usize, usize)) -> String {
+    let category = &layers.categories[category];
+    format!("{} / {}", category.name, category.groups[group].name)
 }
 
 /// The first paragraph of markdown as plain text.

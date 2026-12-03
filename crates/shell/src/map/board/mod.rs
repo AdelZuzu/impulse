@@ -1,6 +1,8 @@
 //! The shown map and what the user did with it, shared by the stage, the sidebar and the card.
 //! They observe it; it notifies on what a person does (clicks, typing, the player's position), never per frame.
 
+mod groups;
+mod icons;
 mod listing;
 mod marks;
 mod media;
@@ -12,14 +14,18 @@ use anyhow::Result;
 use client::{
     map::{
         heading::Bearing,
-        state::{Saved, Tally, View},
+        state::{Face, Layers, Saved, View},
     },
     storage::Paths,
 };
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, WeakEntity};
+use image::RgbaImage;
 use model::{Failure, Icon, Locale, Map, Point, Ref, Snapshot};
+use rustc_hash::FxHashSet;
 
+pub use groups::Home;
+pub use listing::{Marks, Place};
 pub use media::{Attach, Target};
 pub use teleport::Abilities;
 
@@ -54,6 +60,8 @@ pub enum BoardEvent {
     Teleported { to: [f64; 3] },
     /// A pin of the user's was deleted.
     MarkDeleted,
+    /// A word of a pin of the user's in a group changed: what a list or a search holds, not what the map counts.
+    Relisted,
 }
 
 impl EventEmitter<BoardEvent> for Board {}
@@ -72,12 +80,13 @@ pub struct Board {
     settled: bool,
     // Shared so a frame can hold it while it paints.
     pub saved: Rc<Saved>,
-    // Pins per category and group: all of them and the found ones.
-    /// By category and group (`Saved::tally`).
-    pub tally: Vec<Vec<Tally>>,
+    /// The map's groups and the user's, counted; shared so a frame can hold it.
+    pub layers: Rc<Layers>,
     // Each pin's name, group, category and description, lowercased; made on the map's first search.
     haystacks: Vec<String>,
     query: String,
+    // The user's pins in groups the search finds, matched on every change while one runs.
+    matched: Rc<FxHashSet<Rc<str>>>,
     pub selected: Option<usize>,
     // The group whose places the sidebar lists; the map dims the other groups' pins.
     scope: Option<Scope>,
@@ -130,9 +139,10 @@ impl Board {
             art,
             settled: false,
             saved: Rc::default(),
-            tally: Vec::new(),
+            layers: Rc::default(),
             haystacks: Vec::new(),
             query: String::new(),
+            matched: Rc::default(),
             selected: None,
             scope: None,
             mark: None,
@@ -177,13 +187,20 @@ impl Board {
         self.install(shared.map, Some(shared.icons), cx);
     }
 
-    pub fn icon<'a>(&'a self, at: (usize, usize), cx: &'a App) -> GroupIcon<'a> {
-        let Load::Ready(map) = &self.map else { return GroupIcon::Default };
-        let picture = || self.icons.as_ref().and_then(|(icons, _)| icons.read(cx).get(at));
-        match &map.categories[at.0].groups[at.1].icon {
-            Some(Icon::Glyph(glyph)) => GroupIcon::Glyph(glyph),
-            Some(Icon::Image { .. }) => picture().map_or(GroupIcon::Default, GroupIcon::Picture),
-            None => GroupIcon::Default,
+    /// `face` as drawn; a picture not in yet, or none, the default mark.
+    pub fn icon<'a>(&'a self, face: Option<&'a Face>, cx: &'a App) -> GroupIcon<'a> {
+        let (Load::Ready(map), Some(face)) = (&self.map, face) else { return GroupIcon::Default };
+        let icons = self.icons.as_ref().map(|(icons, _)| icons.read(cx));
+        let picture = |picture: Option<&'a RgbaImage>| picture.map_or(GroupIcon::Default, |picture| GroupIcon::Picture(face, picture));
+        match face {
+            Face::Map(at) => {
+                match map.categories.get(at.0).and_then(|category| category.groups.get(at.1)).and_then(|group| group.icon.as_ref()) {
+                    Some(Icon::Glyph(glyph)) => GroupIcon::Glyph(*at, glyph),
+                    Some(Icon::Image { .. }) => picture(icons.and_then(|icons| icons.get(*at))),
+                    None => GroupIcon::Default,
+                }
+            }
+            Face::Mine(name) => picture(icons.and_then(|icons| icons.mine(name))),
         }
     }
 
@@ -215,10 +232,10 @@ impl Board {
         if !self.saved.view().hidden_labels.is_empty() {
             self.saved_mut().view_mut().resolve(&map.regions);
         }
-        self.rescope(&map);
         (self.map, self.selected, self.mark, self.haystacks) = (Load::Ready(map), None, None, Vec::new());
         self.index();
         self.recount();
+        self.want_icons(cx);
         self.watch(cx);
         cx.emit(BoardEvent::Installed { first, retiled });
         cx.notify();
@@ -243,6 +260,7 @@ impl Board {
     pub fn adopt(&mut self, saved: Rc<Saved>, cx: &mut Context<Self>) {
         self.saved = saved;
         self.recount();
+        self.want_icons(cx);
         cx.emit(BoardEvent::Filtered);
         cx.notify();
     }
@@ -273,28 +291,30 @@ impl Board {
     pub fn toggle_found(&mut self, pin: usize, cx: &mut Context<Self>) {
         let Load::Ready(map) = &self.map else { return };
         let id = map.pins[pin].id.clone();
-        self.toggle_found_id(&id, cx);
-    }
-
-    fn toggle_found_id(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.saved_mut().toggle_found(id);
+        self.saved_mut().toggle_found(&id);
         self.recount();
         self.filtered(cx);
     }
 
+    /// After any change of the state: its groups and counts, and the open group, whose place may change.
     fn recount(&mut self) {
         if let Load::Ready(map) = &self.map {
-            self.tally = self.saved.tally(map);
+            self.layers = Rc::new(Layers::new(map, &self.saved));
+            self.rescope();
+            self.match_marks();
         }
     }
 
-    /// Marks `pins` found or not: a list's MARK ALL AS FOUND and CLEAR FOUND.
-    pub fn set_found(&mut self, pins: &[usize], on: bool, cx: &mut Context<Self>) {
+    /// Marks `places` found or not: a list's MARK ALL AS FOUND and CLEAR FOUND.
+    pub fn set_found(&mut self, places: &[Place], on: bool, cx: &mut Context<Self>) {
         let Load::Ready(map) = &self.map else { return };
         let map = map.clone();
         let saved = self.saved_mut();
-        for &pin in pins {
-            saved.set_found(&map.pins[pin].id, on);
+        for place in places {
+            match place {
+                Place::Map(pin) => saved.set_found(&map.pins[*pin].id, on),
+                Place::Mine(id) => saved.set_found_mine(id, on),
+            }
         }
         self.recount();
         self.filtered(cx);
@@ -351,7 +371,7 @@ impl Board {
     /// Lets go of the map, closed for a while; the user's state of it was saved when it closed.
     pub fn forget(&mut self) {
         (self.id, self.locale, self.map, self.icons, self.selected, self.mark) = (None, None, Load::Pending, None, None, None);
-        (self.settled, self.saved, self.tally, self.haystacks) = (false, Rc::default(), Vec::new(), Vec::new());
+        (self.settled, self.saved, self.layers, self.haystacks) = (false, Rc::default(), Rc::default(), Vec::new());
     }
 
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {

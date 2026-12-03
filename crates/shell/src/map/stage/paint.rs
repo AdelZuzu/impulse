@@ -5,7 +5,10 @@ use std::{ops::RangeInclusive, rc::Rc, sync::Arc, time::Instant};
 use anyhow::Context as _;
 use blocking::unblock;
 use client::{
-    map::{heading::Bearing, state::Saved},
+    map::{
+        heading::Bearing,
+        state::{Face, Saved},
+    },
     media::{self, Fetched},
 };
 use gpui_kit::{
@@ -13,19 +16,22 @@ use gpui_kit::{
     Pixels, RenderImage, TransformationMatrix, Window, point, px, quad, radians, rgb, size,
 };
 use image::{DynamicImage, Frame, RgbaImage};
-use model::{Glyph, Map, Point, Tiles};
+use model::{Map, Point, Tiles};
 
 use super::{
     PaintLook, Stage, Walk,
     camera::{Camera, Pixel, extent},
     label::{LabelStyle, text},
-    marks::{drawn_at, mark_order},
+    marks::drawn_at,
     pins::{self, GROUP_RADIUS},
     tiles::{BACKDROP, Key, STAND_INS},
 };
 use crate::{
     Load,
-    map::markers::{GroupIcon, Look, Marker, MarkerPalette, PICTURE, SIZE, TIP, ink},
+    map::{
+        board::Marks,
+        markers::{Look, Marker, SIZE, ink},
+    },
     ui::{
         art::{self, Router},
         assets::Icon,
@@ -50,6 +56,7 @@ const TILE_SIDE: u32 = 4096;
 struct Shot<'a> {
     map: Rc<Map>,
     saved: Rc<Saved>,
+    marks: Marks,
     selected: Option<usize>,
     mark: Option<Rc<str>>,
     look: &'a PaintLook,
@@ -72,7 +79,14 @@ impl Stage {
                 board.player.zip(map.frame.as_ref()).map(|(position, frame)| Walk { at: frame.to_map(position), bearing: board.bearing });
             (
                 player,
-                Shot { map: map.clone(), saved: board.saved.clone(), selected: board.selected, mark: board.mark.clone(), look: paint_look },
+                Shot {
+                    map: map.clone(),
+                    saved: board.saved.clone(),
+                    marks: board.marks(map),
+                    selected: board.selected,
+                    mark: board.mark.clone(),
+                    look: paint_look,
+                },
             )
         };
         let (map, saved, selected) = (shot.map.clone(), &shot.saved, shot.selected);
@@ -205,10 +219,10 @@ impl Stage {
                 self.paint_marker(&shot, pin, tip, window, cx);
             }
             let (open, moving) = (shot.mark.as_deref(), self.moving(&camera));
-            self.paint_marks(saved, open, moving.as_ref(), &camera, paint_look.palette, window, cx);
+            self.paint_marks(&shot.marks, open, moving.as_ref(), &camera, paint_look.palette, window, cx);
             let pins =
                 markers.iter().filter(|marker| marker.count == 1).filter_map(|marker| Some((marker.at, map.pins[marker.pin].position?)));
-            let marks = mark_order(saved, open).filter_map(|mark| Some((drawn_at(mark, moving.as_ref()), mark.position?)));
+            let marks = shot.marks.order(open).filter_map(|mark| Some((drawn_at(mark, moving.as_ref()), mark.position?)));
             self.paint_rises(&map, pins.chain(marks), &camera, paint_look, window, cx);
 
             // Over the pins, as place names are on a map.
@@ -266,49 +280,10 @@ impl Stage {
 
     fn paint_marker(&mut self, shot: &Shot, index: usize, tip: Pixel, window: &mut Window, cx: &App) {
         let pin = &shot.map.pins[index];
-        let category = &shot.map.categories[pin.group.0];
-        let (glyph, picture) = match self.board.read(cx).icon(pin.group, cx) {
-            GroupIcon::Glyph(glyph) => (Some(glyph), None),
-            GroupIcon::Picture(picture) => (None, Some(picture)),
-            GroupIcon::Default => (None, None),
-        };
         let (look, found) = (self.look(index, shot.selected), shot.saved.found(&pin.id));
-        let marker = Marker { group: Some(pin.group), fill: category.color, look, found, level: pin.level, picture: picture.is_some() };
-        self.paint_look(marker, glyph, tip, shot.look.palette, window, cx);
-        let Some(picture) = picture else { return };
-        let (left, top, side) = PICTURE;
-        let (scale, device) = (look.scale(), window.scale_factor());
-        // Selected, the head turns bright: the picture takes the mark's ink, as a glyph does.
-        let tint = (look == Look::Selected).then(|| marker.ink(shot.look.palette));
-        let image = self.images.picture(pin.group, picture, (side * scale * f64::from(device)).round() as u32, tint);
-        let corner = (tip.0 - (TIP.0 - left) * scale, tip.1 - (TIP.1 - top) * scale);
-        // Gray as the faded shape under it, once found.
-        self.paint_snapped(image, corner, found && look != Look::Selected, window);
-    }
-
-    /// A marker at its look's size with its tip on `tip`.
-    pub(super) fn paint_look(
-        &mut self,
-        marker: Marker,
-        glyph: Option<&Glyph>,
-        tip: Pixel,
-        palette: MarkerPalette,
-        window: &mut Window,
-        cx: &App,
-    ) {
-        let scale = marker.look.scale();
-        let Some(image) = self.images.marker(marker, glyph, window.scale_factor(), palette, cx) else { return };
-        self.paint_snapped(image, (tip.0 - TIP.0 * scale, tip.1 - TIP.1 * scale), false, window);
-    }
-
-    /// An image made at device pixels, its top left at `corner` on a whole device pixel so it stays sharp.
-    fn paint_snapped(&self, image: Arc<RenderImage>, corner: Pixel, gray: bool, window: &mut Window) {
-        let device = window.scale_factor();
-        let snap = |at: f64| ((at * f64::from(device)).round() / f64::from(device)) as f32;
-        let corner = self.bounds.origin + point(px(snap(corner.0)), px(snap(corner.1)));
-        let (pixels, shrink) = (image.size(0), 1. / device);
-        let rect = Bounds::new(corner, size(px(pixels.width.0 as f32 * shrink), px(pixels.height.0 as f32 * shrink)));
-        let _ = window.paint_image(rect, rect, Corners::default(), image, 0, gray);
+        let fill = shot.map.categories[pin.group.0].color;
+        let marker = Marker { fill, look, found, level: pin.level };
+        self.paint_grouped(marker, Some(&Face::Map(pin.group)), tip, shot.look.palette, window, cx);
     }
 
     /// Draws `camera`'s tiles and loads `end`'s, the view it is on its way to.

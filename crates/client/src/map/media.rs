@@ -1,5 +1,5 @@
-//! The user's own pictures and clips of pins, one folder for every map: a file is named by what it holds, so it is
-//! kept once and travels by name.
+//! The user's own pictures and clips of pins and their icons, one folder for every map: a file is named by what it
+//! holds, so it is kept once and travels by name.
 
 use std::{
     fs::File,
@@ -35,6 +35,8 @@ const STILL_OR_SOUND: [&[u8]; 16] = [
 ];
 const HEAD: usize = 12;
 const SHOT_QUALITY: u8 = 85;
+// An icon is drawn small: a larger file is no icon.
+const ICON_BYTES: u64 = 1 << 20;
 
 /// Whether the kept `name` is a clip.
 pub fn is_clip(name: &str) -> bool {
@@ -44,7 +46,37 @@ pub fn is_clip(name: &str) -> bool {
 
 /// `bytes`, a picture or a clip, kept in `dir`: its name. Blocking.
 pub fn keep(dir: &Path, bytes: &[u8]) -> Result<String> {
-    let name = named(&Sha256::digest(bytes), bytes)?;
+    store(dir, named(&Sha256::digest(bytes), bytes)?, bytes)
+}
+
+/// The icon `file`'s bytes, a PNG or an SVG. Blocking.
+pub fn read_icon(file: &Path) -> Result<Vec<u8>> {
+    let length = std::fs::metadata(file).with_context(|| format!("open {}", file.display()))?.len();
+    if length > ICON_BYTES {
+        bail!("an icon of {length} bytes");
+    }
+    let bytes = std::fs::read(file).with_context(|| format!("read {}", file.display()))?;
+    icon_suffix(&bytes)?;
+    Ok(bytes)
+}
+
+/// An icon's `bytes`, a PNG or an SVG that draws (the caller decoded it), kept in `dir`: its name. Blocking.
+pub fn keep_icon(dir: &Path, bytes: &[u8]) -> Result<String> {
+    let name = format!("{}.{}", storage::hex(&Sha256::digest(bytes)), icon_suffix(bytes)?);
+    store(dir, name, bytes)
+}
+
+fn icon_suffix(bytes: &[u8]) -> Result<&'static str> {
+    // Markup that may be an SVG: whether it draws is its decoder's to tell.
+    let markup = std::str::from_utf8(bytes).is_ok_and(|text| text.trim_start_matches('\u{feff}').trim_start().starts_with('<'));
+    match () {
+        _ if bytes.starts_with(b"\x89PNG") => Ok("png"),
+        _ if markup => Ok("svg"),
+        _ => bail!("not a PNG or SVG"),
+    }
+}
+
+fn store(dir: &Path, name: String, bytes: &[u8]) -> Result<String> {
     let file = dir.join(&name);
     if !file.is_file() {
         disk::replace(&file, bytes)?;
@@ -138,6 +170,20 @@ mod tests {
         assert_eq!(path(&kept, "..\\..\\x.png"), kept.join("x.png"));
         let shot = super::jpeg(2, 1, &[0, 0, 255, 255, 255, 0, 0, 255]).unwrap();
         assert!(keep(&kept, &shot).unwrap().ends_with(".jpg"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_icon_is_a_png_or_an_svg_kept_once() {
+        let dir = std::env::temp_dir().join(format!("impulse-icons-kept-{}", std::process::id()));
+        let svg = "\u{feff}<?xml version=\"1.0\"?>\n<!-- drawn -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>".as_bytes();
+        let name = keep_icon(&dir, svg).unwrap();
+        assert!(name.ends_with(".svg") && keep_icon(&dir, svg).unwrap() == name);
+        assert!(keep_icon(&dir, b"\x89PNG\r\n").unwrap().ends_with(".png"));
+        assert!(keep_icon(&dir, b"\xFF\xD8\xFF jpeg").is_err());
+        let file = dir.join("big.svg");
+        fs::write(&file, vec![b' '; ICON_BYTES as usize + 1]).unwrap();
+        assert!(read_icon(&file).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 }

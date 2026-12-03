@@ -1,6 +1,7 @@
 use std::{fs, path::PathBuf};
 
-use model::{Category, Group, Pin, Text, Tiles};
+use model::{Category, Glyph, Group, Icon, Pin, Region, Text, TileSet, Tiles};
+use rustc_hash::FxHashSet as HashSet;
 use serde_json::json;
 
 use super::*;
@@ -17,7 +18,7 @@ fn map() -> Map {
     Map {
         tile_sets: vec![TileSet { id: String::new(), name: Text::Plain(String::new()), tiles }],
         background: 0,
-        categories: vec![Category { name: String::new(), color: 0, shown: false, groups: vec![group] }],
+        categories: vec![Category { id: "c".to_owned(), name: String::new(), color: 0, shown: false, groups: vec![group] }],
         pins: Vec::new(),
         regions: Vec::new(),
         labels: Vec::new(),
@@ -65,8 +66,8 @@ fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     saved.toggle_found("p2");
     saved.toggle_found("p2");
     saved.view_mut().camera = Some((0.5, 0.25, 4096.));
-    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]), String::new());
-    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None, String::new());
+    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]), String::new(), None);
+    let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None, String::new(), None);
     saved.edit_pin(&kept, PinEdit::Name("Camp".to_owned()));
     saved.delete_pin(&gone);
     saved.flush();
@@ -166,13 +167,19 @@ fn a_copy_hides_its_original_and_a_move_keeps_the_height() {
         level: None,
     };
     let map = Map { pins: vec![pin("chest"), pin("gone"), pin("tree")], ..map() };
-    let copy = saved.clone_pin(&map.pins[0], 0xFF0000);
+    saved.view_mut().toggle_pins();
+    let copy = saved.clone_pin(&map, &map.pins[0]);
+    assert!(!saved.view().pins_shown(), "a copy in a group leaves MY PINS as they were");
     saved.toggle_hidden("gone");
-    saved.toggle_found("chest");
-    assert_eq!(saved.tally(&map), [[Tally { found: 1, total: 2 }]], "the copied one counts, the hidden one not");
-    assert_eq!(saved.found_of(saved.pin(&copy).unwrap()), Some(true));
+    saved.toggle_found_mine(&copy);
+    assert!(saved.found("chest"), "a copy's found is its original's");
+    assert_eq!(Layers::new(&map, &saved).total(), Tally { found: 1, total: 2 }, "the copy counts in its group, the hidden one not");
+    saved.toggle_hidden("chest");
+    assert_eq!(Layers::new(&map, &saved).total(), Tally { found: 1, total: 2 }, "the original shown again: one place still");
+    saved.toggle_hidden("chest");
     let pin = saved.pin(&copy).unwrap();
-    assert_eq!((pin.name.as_str(), pin.description.as_str(), pin.color, pin.stands_for()), ("Chest", "gold", 0xFF0000, Some("chest")));
+    let group = Some(Link::Map("g".to_owned()));
+    assert_eq!((pin.name.as_str(), pin.description.as_str(), &pin.group, pin.stands_for()), ("Chest", "gold", &group, Some("chest")));
 
     let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0., y: 0. }, scale: (0.025, 0.025) };
     saved.move_pin(&copy, Point { x: 0.5, y: 0.75 }, Some(&frame));
@@ -186,7 +193,7 @@ fn a_copy_hides_its_original_and_a_move_keeps_the_height() {
     let mut back = Saved::load(&paths, &id("m"), &map);
     assert!(back.hidden("chest") && back.hidden("gone") && back.pin(&copy).unwrap().stands_for() == Some("chest"));
     back.delete_pin(&copy);
-    assert_eq!(back.tally(&map), [[Tally { found: 0, total: 1 }]], "with its copy gone, the original stays hidden");
+    assert_eq!(Layers::new(&map, &back).total(), Tally { found: 0, total: 1 }, "with its copy gone, the original stays hidden");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -208,23 +215,24 @@ fn a_long_ids_folder_from_0_7_moves_to_its_bounded_name() {
 #[test]
 fn a_builtin_view_sets_the_filters_it_is_told_by() {
     let map = map();
+    let layers = Layers::new(&map, &Saved::default());
     let mut view = View::first(&map);
     view.labels = false;
-    view.apply(Builtin::Nothing, &map);
-    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
-    view.apply(Builtin::Found, &map);
-    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Found));
-    view.apply(Builtin::Unfound, &map);
-    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Unfound));
+    view.apply(Builtin::Nothing, &layers);
+    assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Nothing));
+    view.apply(Builtin::Found, &layers);
+    assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Found));
+    view.apply(Builtin::Unfound, &layers);
+    assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Unfound));
     assert!(!view.found_only, "found and unfound at once show nothing");
     view.hidden_groups.insert("g".to_owned());
     view.unfound_only = false;
-    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Nothing));
+    assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Nothing));
     view.unfound_only = true;
-    assert_eq!(view.builtin(&map, map.teleport), None);
+    assert_eq!(view.builtin(&map, &layers, map.teleport), None);
     view.hidden_labels.insert("Old title".to_owned());
-    view.apply(Builtin::Everything, &map);
-    assert_eq!(view.builtin(&map, map.teleport), Some(Builtin::Everything));
+    view.apply(Builtin::Everything, &layers);
+    assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Everything));
     assert!(view.hidden_labels.is_empty(), "an old build's hidden title would hide its region again");
     assert!(!view.labels, "a layer is no part of a view");
 }
@@ -238,4 +246,65 @@ fn setting_found_twice_keeps_the_first_stamp() {
     assert_eq!(saved.progress.found["a"].updated, stamp);
     saved.set_found("a", false);
     assert!(!saved.found("a"));
+}
+
+#[test]
+fn the_users_groups_sit_in_the_maps_categories_and_their_own_and_count_their_pins() {
+    let (dir, paths) = data("groups");
+    let map = map();
+    let mut saved = Saved::load(&paths, &id("m"), &map);
+    let camp = saved.add_category("Camp".to_owned(), 0x00FF00);
+    let caves = Link::Own(saved.add_group("Caves".to_owned(), Link::Map("c".to_owned()), None, None).to_string());
+    let tents = Link::Own(saved.add_group("Tents".to_owned(), Link::Own(camp.to_string()), None, None).to_string());
+    let lost = Link::Own(saved.add_group("Lost".to_owned(), Link::Own("gone".to_owned()), None, None).to_string());
+    let at = Point { x: 0.5, y: 0.5 };
+    let [a, b, loose] = [(); 3].map(|_| saved.add_pin(at, None, String::new(), None));
+    saved.edit_pin(&a, PinEdit::Group(Some(caves.clone())));
+    saved.edit_pin(&b, PinEdit::Group(Some(lost)));
+    saved.toggle_found_mine(&a);
+    saved.flush();
+    let saved = Saved::load(&paths, &id("m"), &map);
+
+    let layers = Layers::new(&map, &saved);
+    let names: Vec<Vec<&str>> =
+        layers.categories.iter().map(|category| category.groups.iter().map(|group| group.name.as_str()).collect()).collect();
+    assert_eq!(names, [vec!["", "Caves"], vec!["Tents"]], "a group whose category is gone waits");
+    let group = layers.group((0, 1));
+    assert_eq!((group.tally, group.mine, group.color), (Tally { found: 1, total: 1 }, true, 0), "of its category's color");
+    assert_eq!((layers.group((1, 0)).color, layers.group((1, 0)).mine), (0x00FF00, false));
+    let of = |id: &str| layers.group_of(saved.pin(id).unwrap());
+    assert_eq!((of(&a), of(&b), of(&loose)), (Some((0, 1)), None, None));
+
+    let mut view = View::default();
+    view.apply(Builtin::Nothing, &layers);
+    assert!(view.hides(&caves) && view.hides(&Link::Map("g".to_owned())));
+    assert_eq!(view.builtin(&map, &layers, false), Some(Builtin::Nothing));
+    view.hide(&tents, false);
+    assert_eq!(view.builtin(&map, &layers, false), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_pin_wears_its_own_icon_else_its_groups_and_an_icon_gone_none() {
+    let mut map = map();
+    map.categories[0].groups[0].icon = Some(Icon::Glyph(Glyph { path: String::new() }));
+    let mut saved = Saved::default();
+    let star = saved.add_icon("star.png");
+    assert_eq!(saved.add_icon("star.png"), star, "the same file is one icon");
+    let chest = Some(IconRef::Group("g".to_owned()));
+    let caves = Link::Own(saved.add_group("Caves".to_owned(), Link::Map("c".to_owned()), None, chest).to_string());
+    let at = Point { x: 0.5, y: 0.5 };
+    let [plain, starred, gone] = [(); 3].map(|_| saved.add_pin(at, None, String::new(), Some(caves.clone())));
+    saved.edit_pin(&starred, PinEdit::Icon(Some(star)));
+    saved.edit_pin(&gone, PinEdit::Icon(Some(IconRef::Own("gone".into()))));
+    let loose = saved.add_pin(at, None, String::new(), None);
+
+    let layers = Layers::new(&map, &saved);
+    assert_eq!(layers.group((0, 1)).face, Some(Face::Map((0, 0))), "an own group in a built-in group's icon");
+    let face = |id: &str| layers.face_of(saved.pin(id).unwrap()).cloned();
+    let chest = Some(Face::Map((0, 0)));
+    assert_eq!(
+        [face(&plain), face(&starred), face(&gone), face(&loose)],
+        [chest.clone(), Some(Face::Mine("star.png".into())), chest, None]
+    );
 }

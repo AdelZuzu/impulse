@@ -1,5 +1,6 @@
 //! A pin's picture or clip in a box: cut to fill it, its edges trimmed.
 
+use client::map::state::Face;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, Img, ObjectFit, Window, component::h_flex, div, image_cache, prelude::*, px, retain_all, rgb,
 };
@@ -40,7 +41,7 @@ pub fn fill(image: Img, id: impl Into<ElementId>) -> AnyElement {
 /// the pin's group mark, faint, on its category's color.
 pub fn stand_in(group: (usize, usize), map: &Map, board: &Board, images: &mut Images, window: &Window, cx: &App) -> AnyElement {
     let color = map.categories[group.0].color;
-    let mark = images.glyph(board.icon(group, cx), group, legible(color, cx), MARK, window, cx);
+    let mark = images.glyph(board.icon(Some(&Face::Map(group)), cx), legible(color, cx), MARK, window, cx);
     let tint = h_flex().absolute().size_full().justify_center().bg(Hsla { a: 0.08, ..rgb(color).into() });
     tint.child(div().opacity(0.4).child(mark)).into_any_element()
 }

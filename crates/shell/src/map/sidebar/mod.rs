@@ -93,7 +93,8 @@ impl Sidebar {
                     sidebar.folded.clear();
                 }
             }
-            BoardEvent::Filtered => sidebar.listed = None,
+            // A pin given a position may now pass TELEPORTABLE ONLY.
+            BoardEvent::Filtered | BoardEvent::MarkDeleted | BoardEvent::MarkMoved | BoardEvent::Relisted => sidebar.listed = None,
             _ => {}
         })
         .detach();

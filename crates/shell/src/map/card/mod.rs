@@ -10,8 +10,8 @@ mod pin;
 use std::{mem, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, Entity, Hsla, IntoElement, Pixels, Render, RenderImage, SharedString, Subscription, Task, Window,
-    canvas,
+    AnyElement, App, Bounds, Context, Div, Entity, Hsla, IntoElement, Pixels, Render, RenderImage, SharedString, Subscription, Task,
+    Window, canvas,
     component::{
         h_flex,
         input::{InputState, TextareaState},
@@ -25,6 +25,7 @@ use tweak_ui::{tokens, widgets::segmented};
 
 use super::{
     board::{Board, BoardEvent, Target},
+    groups::{GroupPicker, IconPicker},
     markers::Images,
     picture::{ASPECT, fill, picture, stand_in},
 };
@@ -74,6 +75,8 @@ pub struct Card {
     copied: bool,
     mark_name: Entity<InputState>,
     mark_note: Entity<TextareaState>,
+    groups: Entity<GroupPicker>,
+    icons: Entity<IconPicker>,
     mark_axes: [Entity<InputState>; 3],
     // The mark the axes show, on its map: typed values go to it even once its card has closed.
     axes_for: Option<Target>,
@@ -96,6 +99,13 @@ impl Card {
     pub fn new(board: Entity<Board>, video_dir: PathBuf, media_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (mark_name, mark_note, relabel) = mark::inputs(window, cx);
         let mark_axes = mark::axes(window, cx);
+        let groups = cx.new(|cx| GroupPicker::new(board.clone(), mark_name.clone(), window, cx));
+        let (chosen, shown) = (board.clone(), board.clone());
+        let icons = cx.new(|cx| {
+            let choose = move |target: &Target, icon, cx: &mut App| chosen.update(cx, |board, cx| board.set_icon(target, icon, cx));
+            let shown = move |target: &Target, cx: &App| shown.read(cx).target_pin(target).and_then(|pin| pin.icon.clone());
+            IconPicker::new(board.clone(), choose, shown, window, cx)
+        });
         cx.observe(&board, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<Look>(|card, _| card.stale.extend(card.images.clear())).detach();
         cx.observe_global::<Texts>(|card, cx| {
@@ -106,11 +116,13 @@ impl Card {
         cx.subscribe_in(&board, window, |card, board, event: &BoardEvent, window, cx| match event {
             // Pin indexes may point elsewhere in a fresher copy.
             BoardEvent::Installed { .. } => {
+                card.dismiss_pickers(window, cx);
                 (card.lightbox, card.confirm, card.clip) = (false, None, None);
                 (card.near, card.hide) = (Vec::new(), None);
                 card.stale.extend(card.images.clear());
             }
             BoardEvent::Selected => {
+                card.dismiss_pickers(window, cx);
                 (card.lightbox, card.confirm, card.mark_shown) = (false, None, None);
                 card.near = pin::nearest(board.read(cx));
                 card.fill_mark(board, window, cx);
@@ -139,6 +151,8 @@ impl Card {
             copied: false,
             mark_name,
             mark_note,
+            groups,
+            icons,
             mark_axes,
             axes_for: None,
             clip: None,
@@ -152,6 +166,11 @@ impl Card {
         }
     }
 
+    fn dismiss_pickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.groups.update(cx, |groups, cx| groups.dismiss(window, cx));
+        self.icons.update(cx, |icons, cx| icons.dismiss(window, cx));
+    }
+
     /// Escape: the lightbox; false when it was not open.
     pub fn close_top(&mut self, cx: &mut Context<Self>) -> bool {
         let open = mem::take(&mut self.lightbox);
@@ -160,6 +179,7 @@ impl Card {
     }
 
     pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_pickers(window, cx);
         self.place_mark(window, cx);
         (self.lightbox, self.clip, self.confirm) = (false, None, None);
         self.stale.extend(self.images.clear());
@@ -287,7 +307,7 @@ impl Render for Card {
         let Load::Ready(map) = &board.map else { return root };
         let pin = self.pin_card(map, board, window, cx);
         let lightbox = self.lightbox(map, board, window, cx).or_else(|| self.mark_lightbox(board, cx));
-        root.children(pin).children(self.mark_card(map, board, cx)).children(lightbox)
+        root.children(pin).children(self.mark_card(map, board, window, cx)).children(lightbox)
     }
 }
 

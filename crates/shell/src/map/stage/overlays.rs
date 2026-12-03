@@ -56,7 +56,7 @@ impl Stage {
             .p(tk.u(2.5))
             .gap(tk.u(0.75))
             .child(text(Text::Name, pin.name.clone(), cx).truncate().text_color(tk.color.text_1))
-            .child(text(Text::Tag, kind(map, pin.group), cx).truncate().text_color(tk.color.text_3))
+            .child(text(Text::Tag, kind(&board.layers, pin.group), cx).truncate().text_color(tk.color.text_3))
             .when(!about.is_empty(), |info| {
                 info.child(text(Text::Hint, about, cx).pt(tk.u(0.75)).line_clamp(2).text_color(tk.color.text_2))
             })

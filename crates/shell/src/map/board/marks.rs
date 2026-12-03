@@ -73,11 +73,19 @@ impl Board {
         cx.emit(BoardEvent::MarkAdded);
     }
 
-    /// MY PIN N, after the user's pins there are; its card opens only on screen.
+    /// MY PIN N, after the user's pins there are, in the group a new pin goes to, which shows; its card opens only on
+    /// screen.
     pub fn add_mark(&mut self, at: Point, position: Option<[f64; 3]>, bring: bool, cx: &mut Context<Self>) -> Rc<str> {
         let name = tf(cx, key::MAP_PIN_NAME_NEW, &[("number", Arg::Num((self.saved.pins().count() + 1) as f64))]);
-        let id = self.saved_mut().add_pin(at, position, name.into());
+        let group = self.new_pin_group();
+        let saved = self.saved_mut();
+        if let Some(group) = &group {
+            saved.view_mut().hide(group, false);
+        }
+        let id = saved.add_pin(at, position, name.into(), group);
+        self.recount();
         self.save();
+        cx.emit(BoardEvent::Filtered);
         if self.open {
             self.show_new(id.clone(), bring, cx);
         }
@@ -117,7 +125,7 @@ impl Board {
         let Load::Ready(map) = &self.map else { return };
         let map = map.clone();
         let pin = &map.pins[pin];
-        let id = self.saved_mut().clone_pin(pin, map.categories[pin.group.0].color);
+        let id = self.saved_mut().clone_pin(&map, pin);
         self.recount();
         if let Some(target) = self.target(id.clone()) {
             self.attach(target, Attach::of(pin, self), cx);
@@ -149,8 +157,9 @@ impl Board {
 
     /// A copy's FOUND marks the map's pin it stands in for.
     pub fn toggle_mark_found(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(original) = self.saved.pin(id).and_then(UserPin::stands_for).map(str::to_owned) else { return };
-        self.toggle_found_id(&original, cx);
+        self.saved_mut().toggle_found_mine(id);
+        self.recount();
+        self.filtered(cx);
     }
 
     /// M: the open card's FOUND, a map pin's or a copy's.
@@ -165,7 +174,12 @@ impl Board {
     /// Changes the open mark; the caller saves once the edit is done.
     pub fn edit_mark(&mut self, edit: PinEdit, cx: &mut Context<Self>) {
         let Some(id) = self.mark.clone() else { return };
+        let worded = matches!(edit, PinEdit::Name(_) | PinEdit::Description(_));
         self.saved_mut().edit_pin(&id, edit);
+        if worded && self.saved.pin(&id).is_some_and(|pin| self.layers.group_of(pin).is_some()) {
+            self.match_marks();
+            cx.emit(BoardEvent::Relisted);
+        }
         cx.notify();
     }
 }

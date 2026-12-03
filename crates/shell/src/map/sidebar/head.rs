@@ -20,7 +20,6 @@ use tweak_ui::{
 
 use super::{super::board::Board, Sidebar};
 use crate::{
-    Load,
     map::kind,
     ui::{
         assets::Icon,
@@ -70,7 +69,7 @@ impl Sidebar {
         let tk = tokens(cx);
         let mut rows = Vec::new();
         if let Some(at) = board.scope() {
-            rows.push(self.group_bar(map, board, at, cx).into_any_element());
+            rows.push(self.group_bar(board, at, cx).into_any_element());
         }
         let tally = counted(board);
         rows.push(self.view_row(map, board, tally, cx).into_any_element());
@@ -98,12 +97,9 @@ impl Sidebar {
             Builtin::Found => counted(name(view), found),
             Builtin::Nothing => t(cx, name(view)),
         });
-        let current = board.saved.view().builtin(map, board.teleports(map));
+        let current = board.saved.view().builtin(map, &board.layers, board.teleports(map));
         let at = current.and_then(|current| Builtin::ALL.iter().position(|view| *view == current));
-        let shown = at.map_or_else(
-            || counted(key::MAP_VIEW_CUSTOM, (0..map.pins.len()).filter(|&index| board.shows(map, index)).count()),
-            |at| views[at].clone(),
-        );
+        let shown = at.map_or_else(|| counted(key::MAP_VIEW_CUSTOM, board.shown_places(map)), |at| views[at].clone());
         let at = at.unwrap_or(usize::MAX);
         let sidebar = cx.weak_entity();
         let on_event = move |event, _: &mut Window, cx: &mut App| {
@@ -112,9 +108,8 @@ impl Sidebar {
                     sidebar.views_open = matches!(event, MenuEvent::Open(true));
                     if let MenuEvent::Pick(at) = event {
                         sidebar.board.update(cx, |board, cx| {
-                            let Load::Ready(map) = &board.map else { return };
-                            let map = map.clone();
-                            board.filter(|view| view.apply(Builtin::ALL[at], &map), cx);
+                            let layers = board.layers.clone();
+                            board.filter(|view| view.apply(Builtin::ALL[at], &layers), cx);
                         });
                     }
                     cx.notify();
@@ -134,10 +129,10 @@ impl Sidebar {
     }
 
     /// Back to the tree under the group's crumb, and ON MAP for the whole group.
-    fn group_bar(&self, map: &Map, board: &Board, at: (usize, usize), cx: &Context<Self>) -> Div {
+    fn group_bar(&self, board: &Board, at: (usize, usize), cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
-        let group = &map.categories[at.0].groups[at.1];
-        let shown = !board.saved.view().hidden_groups.contains(&group.id);
+        let group = board.layers.group(at);
+        let shown = !board.saved.view().hides(&group.id);
         let back = pressable("map-back", t(cx, key::MAP_BACK), Variant::Ghost, Role::Neutral, Size::Sm, cx)
             .flex_1()
             .min_w_0()
@@ -145,20 +140,11 @@ impl Sidebar {
             .px(tk.u(1.5))
             .gap(tk.u(1.5))
             .child(icon(Icon::ChevronLeft.path(), 12., tk.color.text_3))
-            .child(clipped("map-crumb", Text::Tag, kind(map, at)).min_w_0().text_color(tk.color.text_2))
+            .child(clipped("map-crumb", Text::Tag, kind(&board.layers, at)).min_w_0().text_color(tk.color.text_2))
             .on_press(cx.listener(|sidebar, _, window, cx| sidebar.open_group(None, window, cx)));
         let id = group.id.clone();
         let on_map = switch("map-on-map", t(cx, key::MAP_ON_MAP), shown, cx).on_press(cx.listener(move |sidebar, _, _, cx| {
-            sidebar.board.update(cx, |board, cx| {
-                board.filter(
-                    |view| {
-                        if !view.hidden_groups.remove(&id) {
-                            view.hidden_groups.insert(id.clone());
-                        }
-                    },
-                    cx,
-                )
-            })
+            sidebar.board.update(cx, |board, cx| board.filter(|view| view.hide(&id, !view.hides(&id)), cx))
         }));
         h_flex().px(tk.u(2.)).pt(tk.u(2.)).gap(tk.u(2.)).child(back).child(
             h_flex()
@@ -208,10 +194,7 @@ fn progress(board: &Board, Tally { found, total }: Tally, cx: &App) -> Div {
 
 /// The open group's tally, else the map's.
 fn counted(board: &Board) -> Tally {
-    match board.scope() {
-        Some((category, group)) => board.tally[category][group],
-        None => board.tally.iter().flatten().sum(),
-    }
+    board.scope().map_or_else(|| board.layers.total(), |at| board.layers.group(at).tally)
 }
 
 fn name(view: Builtin) -> Key {

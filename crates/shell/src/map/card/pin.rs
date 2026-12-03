@@ -1,5 +1,6 @@
 //! The selected pin's card: its picture or clip, what it is, where, and the pins near it.
 
+use client::map::state::Face;
 use gpui_kit::{AnyElement, ClipboardItem, Context, Div, Role as Aria, Stateful, Window, component::v_flex, div, img, prelude::*, px, rgb};
 use i18n::Arg;
 use model::{Map, PIN_LINK};
@@ -84,7 +85,8 @@ impl Card {
         let tk = tokens(cx);
         let pin = &map.pins[index];
         let color = map.categories[pin.group.0].color;
-        let glyph = self.images.glyph(board.icon(pin.group, cx), pin.group, rgb(ink(color, MarkerPalette::of(cx))), 20., window, cx);
+        let face = Face::Map(pin.group);
+        let glyph = self.images.glyph(board.icon(Some(&face), cx), rgb(ink(color, MarkerPalette::of(cx))), 20., window, cx);
         // Under the lightbox the card's clip does not play.
         let clip = self.clip.as_ref().filter(|_| !self.lightbox).map(|clip| clip.view.clone().into_any_element());
         let preview = pin.image.as_ref().map(|image| fill(img(image.preview.clone()), ("pin-media", index)));
@@ -102,7 +104,7 @@ impl Card {
             }))
         });
         let name = text(Text::Lead, pin.name.clone(), cx).text_color(tk.color.text_1);
-        let head = head(shown, badge(color, glyph, cx), title(name, kind(map, pin.group), cx), cx);
+        let head = head(shown, badge(color, glyph, cx), title(name, kind(&board.layers, pin.group), cx), cx);
         let coordinates = pin.position.map(|position| self.coordinates(position, cx).mx(tk.u(3.5)).into_any_element());
         let description = (!pin.description.is_empty()).then(|| {
             let board = self.board.downgrade();
@@ -149,18 +151,9 @@ impl Card {
                 text
             }
         };
-        let group_id = group(map, pin).id.clone();
+        let group_id = board.layers.group(pin.group).id.clone();
         let hide_group = action("pin-hide-group", Icon::Layers, group_name, key::MAP_HIDE_GROUP_HINT, Role::Neutral, cx).on_press(
-            cx.listener(move |card, _, _, cx| {
-                card.board.update(cx, |board, cx| {
-                    board.filter(
-                        |view| {
-                            view.hidden_groups.insert(group_id.clone());
-                        },
-                        cx,
-                    )
-                })
-            }),
+            cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.filter(|view| view.hide(&group_id, true), cx))),
         );
         // The copy stands in for the pin, which it hides.
         let copy = (!hidden).then(|| {
@@ -186,7 +179,7 @@ impl Card {
                     .px(tk.u(1.5))
                     .py(tk.u(1.))
                     .gap(tk.u(2.5))
-                    .child(self.images.glyph(board.icon(pin.group, cx), pin.group, color, 14., window, cx))
+                    .child(self.images.glyph(board.icon(Some(&Face::Map(pin.group)), cx), color, 14., window, cx))
                     .child(clipped(("pin-nearby-name", other), Text::Hint, pin.name.clone()).flex_1().min_w_0().text_color(tk.color.text_2))
                     .child(text(Text::Tag, group(map, pin).name.clone(), cx).text_color(tk.color.text_4))
                     .on_activate(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.select(other, true, cx))))

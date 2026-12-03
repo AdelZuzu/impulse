@@ -1,9 +1,9 @@
-//! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories, whose boxes show or hide all
-//! their groups and whose groups open their lists.
+//! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories (the map's, then the user's),
+//! whose boxes show or hide all their groups and whose groups open their lists.
 
 use std::collections::HashSet;
 
-use client::map::state::{Tally, View};
+use client::map::state::{Link, Tally, View};
 use gpui_kit::{AnyElement, App, Context, Entity, IntoElement, Role as Aria, Toggled, Window, div, prelude::*, px, rgb};
 use model::Map;
 use rustc_hash::FxHashSet;
@@ -24,8 +24,8 @@ impl Sidebar {
         rows.extend(self.marks_section(board, cx));
         rows.extend(self.hidden_section(map, board, cx));
         rows.extend(self.regions(map, board, cx));
-        for index in 0..map.categories.len() {
-            rows.extend(self.category(map, board, index, window, cx));
+        for index in 0..board.layers.categories.len() {
+            rows.extend(self.category(board, index, window, cx));
         }
         rows
     }
@@ -88,21 +88,23 @@ impl Sidebar {
         rows
     }
 
-    fn category(&mut self, map: &Map, board: &Board, index: usize, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn category(&mut self, board: &Board, index: usize, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
-        let category = &map.categories[index];
-        let ids: Vec<String> = category.groups.iter().map(|group| group.id.clone()).collect();
-        let shown = ids.iter().filter(|id| !board.saved.view().hidden_groups.contains(*id)).count();
+        let category = &board.layers.categories[index];
+        let ids: Vec<Link> = category.groups.iter().map(|group| group.id.clone()).collect();
+        let shown = ids.iter().filter(|id| !board.saved.view().hides(id)).count();
         let check = tri(shown, ids.len());
         let open = !self.folded.contains(&index);
-        let mark = checkbox(("map-category-check", index), category.name.clone(), check, cx).on_press(
-            cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_groups, &ids, check == Check::On, cx)),
-        );
+        let mark =
+            checkbox(("map-category-check", index), category.name.clone(), check, cx).on_press(cx.listener(move |sidebar, _, _, cx| {
+                let hide = |view: &mut View| ids.iter().for_each(|id| view.hide(id, check == Check::On));
+                sidebar.board.update(cx, |board, cx| board.filter(hide, cx));
+            }));
         let header = section(
             ("map-category", index),
             open,
             category.name.clone(),
-            tally(board.tally[index].iter().sum()),
+            tally(category.groups.iter().map(|group| &group.tally).sum()),
             Some(mark),
             cx.listener(move |sidebar, _, _, cx| {
                 if !sidebar.folded.remove(&index) {
@@ -114,7 +116,7 @@ impl Sidebar {
         );
         let mut rows = vec![header.into_any_element()];
         if open {
-            let cells: Vec<_> = (0..category.groups.len()).map(|group| self.group_cell(map, board, (index, group), window, cx)).collect();
+            let cells: Vec<_> = (0..category.groups.len()).map(|group| self.group_cell(board, (index, group), window, cx)).collect();
             rows.push(
                 div()
                     .id(("map-groups", index))
@@ -130,14 +132,14 @@ impl Sidebar {
         rows
     }
 
-    /// A group: its mark, name and count, a crossed eye while hidden; a press opens its list.
-    fn group_cell(&mut self, map: &Map, board: &Board, at: (usize, usize), window: &Window, cx: &Context<Self>) -> AnyElement {
+    /// A group: its mark, name and count (a dot: it holds the user's pins), a crossed eye while hidden; a press opens
+    /// its list.
+    fn group_cell(&mut self, board: &Board, at: (usize, usize), window: &Window, cx: &Context<Self>) -> AnyElement {
         let tk = tokens(cx);
-        let category = &map.categories[at.0];
-        let group = &category.groups[at.1];
-        let shown = !board.saved.view().hidden_groups.contains(&group.id);
-        let color = if shown { legible(category.color, cx) } else { tk.color.text_4 };
-        let glyph = self.images.glyph(board.icon(at, cx), at, color, ICON, window, cx);
+        let group = board.layers.group(at);
+        let shown = !board.saved.view().hides(&group.id);
+        let color = if shown { legible(group.color, cx) } else { tk.color.text_4 };
+        let glyph = self.images.glyph(board.icon(group.face.as_ref(), cx), color, ICON, window, cx);
         let dim = if shown { tk.color.text_3 } else { tk.color.text_4 };
         let row = list_row(("map-group", at.1), false, cx)
             .h(px(32.))
@@ -147,7 +149,8 @@ impl Sidebar {
             .child(glyph)
             .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Body, group.name.clone()).flex_1().min_w_0())
             .when(!shown, |row| row.child(icon(Icon::EyeOff.path(), 12., dim)))
-            .child(text(Text::Meta, tally(board.tally[at.0][at.1]), cx).text_color(dim))
+            .when(group.mine, |row| row.child(div().size(px(5.)).flex_none().rounded_full().bg(tk.color.accent.ink)))
+            .child(text(Text::Meta, tally(group.tally), cx).text_color(dim))
             .child(icon(Icon::ChevronRight.path(), 9., dim));
         control(row, Aria::Button, group.name.clone(), cx)
             .on_press(cx.listener(move |sidebar, _, window, cx| sidebar.open_group(Some(at), window, cx)))

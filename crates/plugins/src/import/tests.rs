@@ -46,6 +46,7 @@ fn sample() -> wire::Map {
         tile_sets: vec![tile_set("sat", "https://a.tiles.io/{z}/{x}/{y}.jpg"), tile_set("far", "https://far.io/{z}/{x}/{y}.jpg")],
         background: 0x101010,
         categories: vec![wire::Category {
+            id: Some("loot".into()),
             name: "Loot".into(),
             color: 0xFF0000,
             shown: true,
@@ -82,6 +83,7 @@ fn a_map_keeps_what_its_scope_reaches_and_finds_its_groups() {
     assert_eq!(map.tile_sets.len(), 1, "the tile set off the plugin's hosts is left out");
     let tiles = &map.tile_sets[0].tiles;
     assert_eq!((tiles.template.as_str(), tiles.bounds.map(|[low, _]| low.x)), ("plugin-t://a.tiles.io/{z}/{x}/{y}.jpg", Some(0.25)));
+    assert_eq!(map.categories[0].id, "loot");
     let groups = &map.categories[0].groups;
     assert_eq!(groups[0].icon, Some(model::Icon::Image { url: "plugin-t://a.tiles.io/sprite.png".into(), cell: Some([32, 0, 32, 32]) }));
     assert_eq!(groups[1].icon, None);
@@ -96,8 +98,9 @@ fn a_map_keeps_what_its_scope_reaches_and_finds_its_groups() {
 #[test]
 fn a_broken_map_is_refused() {
     type Breaks = (&'static str, fn(&mut wire::Map));
-    let broken: [Breaks; 9] = [
+    let broken: [Breaks; 10] = [
         ("a pin id twice", |map| map.pins[1].id = "a".into()),
+        ("an empty category id", |map| map.categories[0].id = Some(String::new())),
         ("a group id twice across the map", |map| map.categories[0].groups[1].id = "chest".into()),
         ("an empty id", |map| map.regions[0].id.clear()),
         ("a pin of no group", |map| map.pins[0].group = "gone".into()),

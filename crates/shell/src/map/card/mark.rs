@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use client::map::state::{PALETTE, PinEdit, UserPin};
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, Subscription, Window,
+    AnyElement, Context, Div, Entity, EventEmitter, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState, TextareaState},
@@ -16,7 +16,7 @@ use gpui_kit::{
 use model::Map;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, button, icon, swatch, text, text_field, textarea},
+    widgets::{Press, Size, Variant, button, clipped, icon, swatch, text, text_field, textarea},
 };
 
 use super::{
@@ -30,7 +30,9 @@ use crate::{
         axis,
         board::{Board, Target, plane},
         decimal,
-        markers::{MarkerPalette, ink},
+        groups::{GroupPicker, IconPicker, icon_name},
+        kind,
+        markers::{MarkerPalette, ink, legible},
     },
     ui::{
         assets::Icon,
@@ -166,11 +168,13 @@ impl Card {
         Some(h_flex().gap(tk.u(2.)).children(fields).child(copy).into_any_element())
     }
 
-    pub(super) fn mark_card(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Option<AnyElement> {
+    pub(super) fn mark_card(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let mark = board.open_mark()?;
-        let (id, color) = (mark.id.clone(), mark.color);
+        let (id, group) = (mark.id.clone(), board.layers.group_of(mark));
+        let color = board.layers.color_of(mark);
         let tk = tokens(cx);
-        let swatches = PALETTE.iter().enumerate().map(|(slot, &hex)| {
+        // One in a group takes its color.
+        let swatches = PALETTE.iter().enumerate().filter(|_| group.is_none()).map(|(slot, &hex)| {
             swatch(("mark-color", slot), format!("#{hex:06X}"), rgb(hex), hex == color, cx).on_press(cx.listener(move |card, _, _, cx| {
                 card.board.update(cx, |board, cx| {
                     board.edit_mark(PinEdit::Color(hex), cx);
@@ -182,26 +186,62 @@ impl Card {
         let (paste_name, paste_note) = (paste_into(self.board.clone()), paste_into(self.board.clone()));
         let name = text_field(&self.mark_name, t(cx, key::MAP_NAME_FIELD)).editor(move |editor| editor.on_paste(paste_name));
         let note = textarea(&self.mark_note, t(cx, key::MAP_NOTE_FIELD), cx).editor(move |editor| editor.on_paste(paste_note));
-        let glyph = icon(Icon::Pin.path(), 20., rgb(ink(color, MarkerPalette::of(cx))));
-        let head = head(self.mark_picture(mark, cx), badge(color, glyph, cx), title(name, t(cx, key::MAP_MY_PIN), cx), cx);
+        let mark_ink = rgb(ink(color, MarkerPalette::of(cx)));
+        let glyph = match board.layers.face_of(mark) {
+            Some(face) => self.images.glyph(board.icon(Some(face), cx), mark_ink, 20., window, cx),
+            None => icon(Icon::Pin.path(), 20., mark_ink).into_any_element(),
+        };
+        let icon_row = self.icon_row(board, mark, window, cx);
+        let named =
+            group.map_or_else(|| t(cx, key::MAP_MY_PIN), |at| format!("{} · {}", kind(&board.layers, at), t(cx, key::MAP_MINE)).into());
+        let head = head(self.mark_picture(mark, cx), badge(color, glyph, cx), title(name, named, cx), cx);
         let edits = v_flex()
             .px(tk.u(3.5))
             .gap(tk.u(3.))
+            .child(self.group_row(board, group, cx))
+            .child(icon_row)
             .children(self.axes_row(map, mark, cx))
             .child(note)
             .child(h_flex().gap(tk.u(2.)).children(swatches))
             .child(self.mark_strip(mark, cx));
         let parts = [head.into_any_element(), edits.into_any_element(), self.this_mark(&id, cx)];
-        // A copy of a map's pin carries its FOUND.
-        let found = board.saved.found_of(mark).map(|on| {
+        let found = {
             let id = id.clone();
-            found(on, cx).on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx))))
-        });
+            let on = board.saved.found_mine(mark);
+            Some(
+                found(on, cx)
+                    .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_mark_found(&id, cx)))),
+            )
+        };
         let teleport = board.teleports(map).then(|| {
             let id = id.clone();
             self.teleport(board.can_teleport_to_mark(map, mark), move |board, cx| board.teleport_to_mark(&id, cx), cx)
         });
         Some(self.frame("mark-card", parts, foot(found, teleport, board.running(), cx), cx))
+    }
+
+    /// GROUP: the pin's, and CHANGE… to pick another.
+    fn group_row(&self, board: &Board, group: Option<(usize, usize)>, cx: &Context<Self>) -> Div {
+        let tk = tokens(cx);
+        let named = group.map_or_else(|| t(cx, key::MAP_GROUP_NONE), |at| kind(&board.layers, at).into());
+        h_flex()
+            .gap(tk.u(2.5))
+            .child(text(Text::Meta, t(cx, key::MAP_GROUP), cx).text_color(tk.color.text_3))
+            .child(clipped("mark-group", Text::Body, named).flex_1().min_w_0())
+            .child(GroupPicker::popover(&self.groups, cx))
+    }
+
+    /// ICON: what the pin wears, and CHANGE… to pick another.
+    fn icon_row(&mut self, board: &Board, mark: &UserPin, window: &Window, cx: &Context<Self>) -> Div {
+        let tk = tokens(cx);
+        let color = legible(board.layers.color_of(mark), cx);
+        let face = self.images.glyph(board.icon(board.layers.face_of(mark), cx), color, 16., window, cx);
+        h_flex()
+            .gap(tk.u(2.5))
+            .child(text(Text::Meta, t(cx, key::MAP_ICON), cx).text_color(tk.color.text_3))
+            .child(face)
+            .child(clipped("mark-icon", Text::Body, icon_name(board, mark.icon.as_ref(), cx)).flex_1().min_w_0())
+            .child(IconPicker::popover(&self.icons, cx))
     }
 
     /// DELETE PIN, which asks to be pressed again, and how the pin moves.

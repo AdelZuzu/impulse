@@ -92,7 +92,7 @@ fn parts(Old { mut view, found, marks, marks_shown }: Old) -> Parts {
     Parts {
         view,
         progress: Progress { found, ..Progress::default() },
-        mine: Preset { pins: marks.into_iter().enumerate().map(pin).collect() },
+        mine: Preset { pins: marks.into_iter().enumerate().map(pin).collect(), ..Preset::default() },
     }
 }
 
@@ -102,8 +102,9 @@ fn pin((index, mark): (usize, Mark)) -> UserPin {
     let digest = Sha256::digest(serde_json::to_vec(&(index, &mark)).unwrap_or_default());
     let Mark { at, position, name, note, color } = mark;
     let id = storage::hex(&digest[..16]).into();
-    let (media, origin) = (Vec::new(), None);
-    UserPin { id, at, position, name, description: note, color, media, origin, created: index as u64, updated: 0, deleted: false }
+    let (group, icon, media, origin) = (None, None, Vec::new(), None);
+    let (created, updated, deleted) = (index as u64, 0, false);
+    UserPin { id, at, position, name, description: note, color, group, icon, media, origin, created, updated, deleted }
 }
 
 fn file(map_state: &Path, id: &Ref) -> PathBuf {

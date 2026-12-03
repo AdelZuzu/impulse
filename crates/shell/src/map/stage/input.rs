@@ -8,10 +8,13 @@ use model::{Map, Point};
 use super::{
     Drag, Menu, Moving, Stage,
     camera::{Camera, Pixel},
-    marks::{drawn_at, mark_order},
+    marks::drawn_at,
     pins,
 };
-use crate::map::keys::{Follow, MarkFound, PanDown, PanLeft, PanRight, PanUp, TeleportSelected, ZoomIn, ZoomOut};
+use crate::{
+    Load,
+    map::keys::{Follow, MarkFound, PanDown, PanLeft, PanRight, PanUp, TeleportSelected, ZoomIn, ZoomOut},
+};
 
 // Zoom levels per wheel line.
 const WHEEL: f64 = 0.12;
@@ -233,8 +236,8 @@ impl Stage {
     /// The topmost user's pin under `pixel` as drawn, and its tip on the view.
     fn hit_mark_at(&self, camera: &Camera, pixel: Pixel, cx: &App) -> Option<(Rc<str>, Pixel)> {
         let (board, size, moving) = (self.board.read(cx), self.size(), self.moving(camera));
-        let open = board.mark.as_deref();
-        mark_order(&board.saved, open).rev().find_map(|mark| {
+        let (Load::Ready(map), open) = (&board.map, board.mark.as_deref()) else { return None };
+        board.marks(map).order(open).rev().find_map(|mark| {
             let tip = camera.to_view(drawn_at(mark, moving.as_ref()), size);
             pins::on_head(tip, self.mark_look(&mark.id, open).scale(), pixel).then(|| (mark.id.clone(), tip))
         })

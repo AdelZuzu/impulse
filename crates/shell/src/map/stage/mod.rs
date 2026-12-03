@@ -4,6 +4,7 @@
 mod camera;
 mod input;
 mod label;
+mod marker;
 mod marks;
 mod motion;
 mod overlays;
@@ -185,7 +186,11 @@ impl Stage {
                     }
                 }
             }
-            BoardEvent::MarkAdded | BoardEvent::MarkMoved | BoardEvent::Teleported { .. } | BoardEvent::MarkDeleted => {}
+            BoardEvent::MarkAdded
+            | BoardEvent::MarkMoved
+            | BoardEvent::Teleported { .. }
+            | BoardEvent::MarkDeleted
+            | BoardEvent::Relisted => {}
             BoardEvent::Bring { to, close } => {
                 let board = board.read(cx);
                 if let Load::Ready(map) = &board.map {
