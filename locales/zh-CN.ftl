@@ -421,6 +421,7 @@ overlay-zoom-in-hotkey = 小地图放大
 overlay-zoom-in-hotkey-hint = 拉近小地图；只在游戏位于前台时生效
 overlay-zoom-out-hotkey = 小地图缩小
 overlay-zoom-out-hotkey-hint = 拉远小地图；只在游戏位于前台时生效
+# overlay-settings = Overlay settings
 overlay-exclusive-title = 独占全屏
 overlay-exclusive-body = 这个游戏运行在独占全屏下，悬浮窗可能无法显示，游戏也可能被最小化。为获得最佳效果，请在游戏的画面设置中改为无边框窗口。
 overlay-exclusive-chip = 独占全屏：请把游戏改为无边框窗口

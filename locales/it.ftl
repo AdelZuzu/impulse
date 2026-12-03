@@ -431,6 +431,7 @@ overlay-zoom-in-hotkey = Zoom + minimappa
 overlay-zoom-in-hotkey-hint = aumenta lo zoom della minimappa solo con il gioco in primo piano
 overlay-zoom-out-hotkey = Zoom - minimappa
 overlay-zoom-out-hotkey-hint = riduce lo zoom della minimappa solo con il gioco in primo piano
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Schermo intero esclusivo
 overlay-exclusive-body = In modalità schermo intero esclusivo, l'overlay potrebbe non comparire e il gioco potrebbe ridursi a icona. Meglio usare la modalità Finestra senza bordi nelle impostazioni video del gioco.
 overlay-exclusive-chip = Schermo intero esclusivo: usa finestra senza bordi

@@ -421,6 +421,7 @@ overlay-zoom-in-hotkey = 小地圖放大
 overlay-zoom-in-hotkey-hint = 拉近小地圖視野；只在遊戲位於前景時生效
 overlay-zoom-out-hotkey = 小地圖縮小
 overlay-zoom-out-hotkey-hint = 拉遠小地圖視野；只在遊戲位於前景時生效
+# overlay-settings = Overlay settings
 overlay-exclusive-title = 獨佔全螢幕
 overlay-exclusive-body = 此遊戲正以獨佔全螢幕模式執行，重疊介面可能無法顯示，且遊戲視窗可能會被最小化。為獲得最佳體驗，請在遊戲的影像設定中改為「無邊框視窗化」。
 overlay-exclusive-chip = 獨佔全螢幕：請將遊戲改為無邊框視窗化

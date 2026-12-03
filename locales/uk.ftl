@@ -459,6 +459,7 @@ overlay-zoom-in-hotkey = Мінікарта +
 overlay-zoom-in-hotkey-hint = збільшує масштаб мінікарти, лише коли вікно гри активне
 overlay-zoom-out-hotkey = Мінікарта −
 overlay-zoom-out-hotkey-hint = зменшує масштаб мінікарти, лише коли вікно гри активне
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Ексклюзивний повний екран
 overlay-exclusive-body = В ексклюзивному повноекранному режимі оверлей може не з'явитися, а гра може згорнутися. Щоб оверлей працював краще, виберіть віконний режим без рамки в налаштуваннях графіки гри.
 overlay-exclusive-chip = Ексклюзивний екран: виберіть режим без рамки

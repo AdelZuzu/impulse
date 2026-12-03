@@ -1,4 +1,4 @@
-//! A hotkey's cap, the OVERLAY tab's and the map's: the key, PRESS KEYS while it is being bound, a press binds it. A
+//! A hotkey's cap, the OVERLAY tab's, the HUD cog's and the map's: the key, PRESS KEYS while it is being bound, a press binds it. A
 //! chord the overlay, another extra or a cheat holds is refused: the old key stays.
 
 use gpui_kit::{AnyView, App, AppContext as _, Context, Entity, IntoElement, Render, SharedString, Window, prelude::*, px};
@@ -23,21 +23,24 @@ pub struct KeyCap {
     trainers: Entity<Trainers>,
     // `None`: the overlay's own.
     slot: Option<Slot>,
-    // The kit's own size, as a list's keycaps; else a Settings row's.
     small: bool,
 }
 
 impl KeyCap {
-    pub fn new(
-        layer: Entity<Layer>,
-        hotkeys: Entity<Hotkeys>,
-        trainers: Entity<Trainers>,
+    /// `small`: the kit's own size, as a menu's keycaps; else a Settings row's.
+    pub(super) fn make(
         slot: Option<Slot>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        cx.observe(&layer, |_, _, cx| cx.notify()).detach();
-        cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
-        Self { layer, hotkeys, trainers, slot, small: false }
+        small: bool,
+        layer: &Entity<Layer>,
+        hotkeys: &Entity<Hotkeys>,
+        trainers: &Entity<Trainers>,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            cx.observe(layer, |_, _, cx| cx.notify()).detach();
+            cx.observe(hotkeys, |_, _, cx| cx.notify()).detach();
+            Self { layer: layer.clone(), hotkeys: hotkeys.clone(), trainers: trainers.clone(), slot, small }
+        })
     }
 
     fn bind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -121,9 +124,7 @@ pub(super) fn spec(slot: Option<Slot>) -> (Target, &'static str, Message) {
 
 /// PIN HERE's and PIN HERE WITH A SHOT's caps, for the map's `⋯`.
 pub fn pin_caps(layer: &Entity<Layer>, hotkeys: &Entity<Hotkeys>, trainers: &Entity<Trainers>, cx: &mut App) -> [AnyView; 2] {
-    [Slot::PinHere, Slot::PinShot].map(|slot| {
-        cx.new(|cx| KeyCap { small: true, ..KeyCap::new(layer.clone(), hotkeys.clone(), trainers.clone(), Some(slot), cx) }).into()
-    })
+    [Slot::PinHere, Slot::PinShot].map(|slot| KeyCap::make(Some(slot), true, layer, hotkeys, trainers, cx).into())
 }
 
 /// The overlay's hotkey as the hero shows it.

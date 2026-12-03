@@ -434,6 +434,7 @@ overlay-zoom-in-hotkey = Minimap-Zoom +
 overlay-zoom-in-hotkey-hint = zoomt auf der Minimap rein, nur bei aktivem Spielfenster
 overlay-zoom-out-hotkey = Minimap-Zoom −
 overlay-zoom-out-hotkey-hint = zoomt auf der Minimap raus, nur bei aktivem Spielfenster
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Exklusives Vollbild
 overlay-exclusive-body = Im exklusiven Vollbild kann es sein, dass das Overlay nicht erscheint oder sich das Spiel minimiert. Am besten in den Videoeinstellungen des Spiels auf „Randloses Fenster“ umstellen.
 overlay-exclusive-chip = Exklusives Vollbild · auf randlos wechseln

@@ -3,7 +3,7 @@
 
 use gpui_kit::{
     AnyElement, App, Bounds, CursorStyle, DispatchPhase, Div, Entity, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Role as Aria, Toggled, Window, canvas, component::h_flex, div, prelude::*, px,
+    MouseUpEvent, Pixels, Role as Aria, SharedString, Stateful, Toggled, Window, canvas, component::h_flex, div, prelude::*, px,
 };
 use tweak_ui::{
     Radius, Text, tokens,
@@ -109,6 +109,12 @@ pub fn bar_slot(active: bool, cx: &App) -> Div {
         .border_1()
         .border_color(if active { tk.color.accent.edge } else { tk.color.stroke_2 })
         .bg(tk.color.scrim)
+}
+
+/// A HUD bar's icon button, filling its `bar_slot`.
+pub fn bar_button(id: &'static str, name: SharedString, glyph: Icon, cx: &App) -> Stateful<Div> {
+    let tk = tokens(cx);
+    icon_button(id, name, icon(glyph.path(), 14., tk.color.text_3), TOGGLE - 2., cx).rounded((tk.radius(Radius::Base) - px(1.)).max(px(0.)))
 }
 
 /// One dock toggle per dock; `usable` says which may show for what is open.

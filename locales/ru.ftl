@@ -459,6 +459,7 @@ overlay-zoom-in-hotkey = Приблизить
 overlay-zoom-in-hotkey-hint = приближает миникарту; работает, только пока окно игры на переднем плане
 overlay-zoom-out-hotkey = Отдалить
 overlay-zoom-out-hotkey-hint = отдаляет миникарту; работает, только пока окно игры на переднем плане
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Полный экран
 overlay-exclusive-body = В режиме «Полный экран» оверлей может не появиться, а игра — свернуться. Выберите «Окно без рамки» в настройках графики игры.
 overlay-exclusive-chip = Полный экран: выберите окно без рамки

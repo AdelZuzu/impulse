@@ -421,6 +421,7 @@ overlay-zoom-in-hotkey = ミニマップを拡大
 overlay-zoom-in-hotkey-hint = ミニマップを拡大します。ゲームが最前面にある間のみ有効
 overlay-zoom-out-hotkey = ミニマップを縮小
 overlay-zoom-out-hotkey-hint = ミニマップを縮小します。ゲームが最前面にある間のみ有効
+# overlay-settings = Overlay settings
 overlay-exclusive-title = 排他フルスクリーン
 overlay-exclusive-body = このゲームは排他フルスクリーンで実行されています。オーバーレイが表示されなかったり、ゲームが最小化されたりする場合があります。快適に使用するには、ゲームの画面設定でボーダーレスウィンドウに切り替えてください。
 overlay-exclusive-chip = 排他フルスクリーン：ボーダーレスに切り替えてください

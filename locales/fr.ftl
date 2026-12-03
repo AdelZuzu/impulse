@@ -449,6 +449,7 @@ overlay-zoom-in-hotkey = Zoom + minicarte
 overlay-zoom-in-hotkey-hint = zoome sur la minicarte, uniquement quand le jeu est au premier plan
 overlay-zoom-out-hotkey = Zoom − minicarte
 overlay-zoom-out-hotkey-hint = élargit la vue sur la minicarte, uniquement quand le jeu est au premier plan
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Plein écran exclusif
 overlay-exclusive-body = En plein écran exclusif, l'overlay risque de ne pas s'afficher et la fenêtre du jeu peut se réduire. Pour éviter ça, choisissez le mode « Fenêtré sans bordure » dans les réglages vidéo du jeu.
 overlay-exclusive-chip = Plein écran exclusif : passez en fenêtré sans bordure

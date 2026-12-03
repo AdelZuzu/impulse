@@ -422,6 +422,7 @@ overlay-zoom-in-hotkey = ซูมเข้ามินิแมพ
 overlay-zoom-in-hotkey-hint = ขยายมินิแมพเข้าใกล้ ใช้ได้เฉพาะตอนเกมอยู่หน้าสุด
 overlay-zoom-out-hotkey = ซูมออกมินิแมพ
 overlay-zoom-out-hotkey-hint = ย่อมินิแมพให้ไกลออก ใช้ได้เฉพาะตอนเกมอยู่หน้าสุด
+# overlay-settings = Overlay settings
 overlay-exclusive-title = เต็มจอแบบเอ็กซ์คลูซีฟ
 overlay-exclusive-body = เกมนี้รันแบบเต็มจอเอ็กซ์คลูซีฟ โอเวอร์เลย์อาจไม่แสดง และเกมอาจย่อหน้าต่าง เพื่อผลลัพธ์ที่ดีที่สุด ให้เปลี่ยนเกมเป็นหน้าต่างไร้ขอบในการตั้งค่าภาพ
 overlay-exclusive-chip = เต็มจอแบบเอ็กซ์คลูซีฟ: เปลี่ยนเกมเป็นหน้าต่างไร้ขอบ

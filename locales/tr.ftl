@@ -422,6 +422,7 @@ overlay-zoom-in-hotkey = Yakınlaştır
 overlay-zoom-in-hotkey-hint = mini haritayı yakınlaştırır; sadece oyun penceresi öndeyken çalışır
 overlay-zoom-out-hotkey = Uzaklaştır
 overlay-zoom-out-hotkey-hint = mini haritayı uzaklaştırır; sadece oyun penceresi öndeyken çalışır
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Özel tam ekran
 overlay-exclusive-body = Özel tam ekranda overlay görünmeyebilir veya oyun simge durumuna küçülebilir. En iyi sonuç için oyunun görüntü ayarlarından kenarlıksız pencere moduna geç.
 overlay-exclusive-chip = Özel tam ekran · kenarlıksız pencereye geç

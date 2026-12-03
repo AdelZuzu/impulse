@@ -25,6 +25,7 @@ pub const OVERLAY_ZOOM_IN_HOTKEY: Key = Key("overlay-zoom-in-hotkey");
 pub const OVERLAY_ZOOM_IN_HOTKEY_HINT: Key = Key("overlay-zoom-in-hotkey-hint");
 pub const OVERLAY_ZOOM_OUT_HOTKEY: Key = Key("overlay-zoom-out-hotkey");
 pub const OVERLAY_ZOOM_OUT_HOTKEY_HINT: Key = Key("overlay-zoom-out-hotkey-hint");
+pub const OVERLAY_SETTINGS: Key = Key("overlay-settings");
 pub const OVERLAY_EXCLUSIVE_TITLE: Key = Key("overlay-exclusive-title");
 pub const OVERLAY_EXCLUSIVE_ASK_HINT: Key = Key("overlay-exclusive-ask-hint");
 pub const OVERLAY_EXCLUSIVE_BODY: Key = Key("overlay-exclusive-body");

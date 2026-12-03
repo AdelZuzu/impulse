@@ -459,6 +459,7 @@ overlay-zoom-in-hotkey = Przybliż minimapę
 overlay-zoom-in-hotkey-hint = przybliża minimapę; skrót jest zajęty tylko w aktywnym oknie gry
 overlay-zoom-out-hotkey = Oddal minimapę
 overlay-zoom-out-hotkey-hint = oddala minimapę; skrót jest zajęty tylko w aktywnym oknie gry
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Wyłączny pełny ekran
 overlay-exclusive-body = W trybie wyłącznego pełnego ekranu nakładka może się nie pojawić, a gra może się zminimalizować. Nakładka działa najlepiej w trybie okna bez ramek. Można go włączyć w ustawieniach obrazu w grze.
 overlay-exclusive-chip = Wyłączny pełny ekran: wybierz okno bez ramek

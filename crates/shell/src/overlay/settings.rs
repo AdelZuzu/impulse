@@ -1,6 +1,6 @@
 //! The Settings `OVERLAY` tab: the mode, the overlay's and the minimap's hotkeys, the exclusive question.
 
-use gpui_kit::{AppContext as _, Context, Entity, IntoElement, Render, Window, div, prelude::*};
+use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*};
 use i18n::Key as Message;
 use tweak_ui::{
     tokens,
@@ -18,8 +18,9 @@ use crate::{
     ui::{key, text::t},
 };
 
-/// The tab's hotkey rows: the overlay's own (`None`), then the minimap's; each with its hint. PIN HERE's are the map's.
-const ROWS: [(Option<Slot>, Message); 4] = [
+/// The tab's hotkey rows and the HUD cog's: the overlay's own (`None`), then the minimap's; each with its hint. PIN HERE's
+/// are the map's.
+pub(super) const ROWS: [(Option<Slot>, Message); 4] = [
     (None, key::OVERLAY_HOTKEY_HINT),
     (Some(Slot::Minimap), key::OVERLAY_MINIMAP_HOTKEY_HINT),
     (Some(Slot::ZoomIn), key::OVERLAY_ZOOM_IN_HOTKEY_HINT),
@@ -40,7 +41,7 @@ impl OverlaySettings {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
-        let caps = ROWS.map(|(slot, ..)| cx.new(|cx| KeyCap::new(layer.clone(), hotkeys.clone(), trainers.clone(), slot, cx)));
+        let caps = ROWS.map(|(slot, ..)| KeyCap::make(slot, false, &layer, &hotkeys, &trainers, cx));
         Self { settings, caps }
     }
 }

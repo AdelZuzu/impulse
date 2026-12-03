@@ -420,6 +420,7 @@ overlay-zoom-in-hotkey = Minimap zoom in
 overlay-zoom-in-hotkey-hint = zooms the minimap in
 overlay-zoom-out-hotkey = Minimap zoom out
 overlay-zoom-out-hotkey-hint = zooms the minimap out
+overlay-settings = Overlay settings
 overlay-exclusive-title = Exclusive fullscreen
 overlay-exclusive-body = This game runs in exclusive fullscreen, where the overlay may not show and the game may minimize. For the best result, switch the game to borderless windowed in its video settings.
 overlay-exclusive-chip = Exclusive fullscreen: switch the game to borderless

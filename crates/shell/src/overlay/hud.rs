@@ -1,6 +1,7 @@
 //! The overlay's layout over the game: the game's title at the top left, its run's button at the top right,
-//! the docks' toggles between them, and the docks with the slices' views in them.
+//! the docks' toggles between them, the docks with the slices' views in them, the settings' cog at the bottom right.
 
+mod gear;
 mod pins;
 
 use client::{library::Game, storage::Paths};
@@ -13,8 +14,10 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Radius, Text, tokens,
-    widgets::{Dialogs, Press, icon, icon_button, panel, separator, text, toolbar},
+    widgets::{Dialogs, Press, panel, separator, text, toolbar},
 };
+
+use gear::Gear;
 
 use super::{
     Layer, Pressed, Slot,
@@ -107,8 +110,8 @@ fn side_first(screen: Size<Pixels>) -> Bounds<Pixels> {
     Bounds::new(point(screen.width - px(SIDE + EDGE), px(TOP)), size(px(SIDE), px(250.)))
 }
 
-fn minimap_first(screen: Size<Pixels>) -> Bounds<Pixels> {
-    Bounds::new(point(screen.width - px(SIDE + EDGE), screen.height - px(SIDE + EDGE)), size(px(SIDE), px(SIDE)))
+fn minimap_first(_: Size<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(point(px(EDGE), px(TOP)), size(px(SIDE), px(SIDE)))
 }
 
 pub fn bind_keys(cx: &mut App) {
@@ -143,6 +146,7 @@ pub struct Hud {
     // PIN HERE's shots hide its layers.
     in_game: Entity<InGame>,
     warning: Entity<Warning>,
+    gear: Gear,
     // A PIN HERE key's pin, whose card opens once the map shows in its dock.
     new_pin: Option<NewPin>,
     over: bool,
@@ -175,6 +179,7 @@ impl Hud {
         let glance = cx.new(|cx| Glance::new(&layer, in_game.clone(), docks.clone(), live_map.clone(), settings, cx));
         let minimap = cx.new(|cx| Minimap::new(live_map.clone(), cx));
         let warning = cx.new(|_| Warning::new(settings.clone()));
+        let gear = Gear::new(&layer, &hotkeys, &trainers, cx);
         // The focus must not stay in a gone dialog, or Escape would reach nothing.
         cx.subscribe_in(&warning, window, |hud, _, _: &Closed, window, cx| {
             if hud.over {
@@ -267,6 +272,7 @@ impl Hud {
             _glance: glance,
             in_game,
             warning,
+            gear,
             new_pin: None,
             over: false,
             focus: cx.focus_handle(),
@@ -419,11 +425,8 @@ impl Render for Hud {
             .collect();
         let frames = docks::frame(&self.docks, docked, window, cx);
         let layer = self.layer.clone();
-        let close = docks::bar_slot(false, cx).child(
-            icon_button("hud-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 14., tk.color.text_3), 38., cx)
-                .rounded((tk.radius(Radius::Base) - px(1.)).max(px(0.)))
-                .on_press(move |_, _, cx| layer.read(cx).leave()),
-        );
+        let close = docks::bar_slot(false, cx)
+            .child(docks::bar_button("hud-close", t(cx, key::CLOSE), Icon::Close, cx).on_press(move |_, _, cx| layer.read(cx).leave()));
         let bar = h_flex()
             .absolute()
             .top_0()
@@ -480,6 +483,7 @@ impl Render for Hud {
             .bg(Hsla { a: 0.4, ..tk.stage.base })
             .child(bar)
             .children(frames)
+            .child(self.gear.view(cx))
             .child(docks::input(&self.docks))
     }
 }

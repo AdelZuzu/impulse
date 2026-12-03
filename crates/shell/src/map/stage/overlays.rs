@@ -23,13 +23,13 @@ use crate::{
         board::Board,
         kind,
         markers::HEAD_ABOVE,
-        more::{menu_row, menu_title},
         picture::{fill, picture, stand_in},
         plain,
     },
     ui::{
         assets::Icon,
         key,
+        menu::{menu_row, menu_title},
         text::{failed, t, text as source_text, tf},
     },
 };

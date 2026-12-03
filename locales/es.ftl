@@ -443,6 +443,7 @@ overlay-zoom-in-hotkey = Acercar minimapa
 overlay-zoom-in-hotkey-hint = acerca el minimapa; solo funciona con el juego en primer plano
 overlay-zoom-out-hotkey = Alejar minimapa
 overlay-zoom-out-hotkey-hint = aleja el minimapa; solo funciona con el juego en primer plano
+# overlay-settings = Overlay settings
 overlay-exclusive-title = Pantalla completa exclusiva
 overlay-exclusive-body = En pantalla completa exclusiva, el overlay puede no aparecer y el juego puede minimizarse. El overlay funciona mejor en modo ventana sin bordes. Puedes activarlo en los ajustes de video del juego.
 overlay-exclusive-chip = Pantalla completa exclusiva: usa ventana sin bordes

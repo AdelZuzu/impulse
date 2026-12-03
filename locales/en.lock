@@ -374,6 +374,7 @@ overlay-zoom-in-hotkey f2a2e08f4bfe6268
 overlay-zoom-in-hotkey-hint ee1601eee811cb52
 overlay-zoom-out-hotkey fec469ceb1ea8fbe
 overlay-zoom-out-hotkey-hint aeaf9f77ecff7564
+overlay-settings c9843174ef4e4c95
 overlay-exclusive-title 52074d096baca597
 overlay-exclusive-body 715ab09078031ba2
 overlay-exclusive-chip c4230fcf7806da0c

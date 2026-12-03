@@ -2,7 +2,7 @@
 //! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, REFRESH.
 
 use gpui_kit::{
-    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
+    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, Stateful, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -24,7 +24,12 @@ use super::{
 };
 use crate::{
     Load,
-    ui::{assets::Icon, key, text::t},
+    ui::{
+        assets::Icon,
+        key,
+        menu::{menu_row, menu_title},
+        text::t,
+    },
 };
 
 const WIDTH: f32 = 300.;
@@ -186,24 +191,6 @@ impl Render for More {
             .child(rule(cx))
             .child(refresh)
     }
-}
-
-/// A corner menu's section title.
-pub(super) fn menu_title(label: Key, cx: &App) -> impl IntoElement + use<> {
-    let tk = tokens(cx);
-    text(Text::Meta, t(cx, label), cx).px(tk.u(2.5)).pt(tk.u(2.)).pb(tk.u(1.)).text_color(tk.color.text_3)
-}
-
-/// A corner menu's row: a name, and its control at the end.
-pub(super) fn menu_row(name: SharedString, control: impl IntoElement, cx: &App) -> Div {
-    let tk = tokens(cx);
-    h_flex()
-        .h(px(30.))
-        .px(tk.u(2.5))
-        .gap(tk.u(2.5))
-        .justify_between()
-        .child(text(Text::Body, name, cx).min_w_0().text_color(tk.color.text_2))
-        .child(control)
 }
 
 #[derive(Clone, Copy)]

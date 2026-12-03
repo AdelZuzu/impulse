@@ -15,6 +15,7 @@ pub mod flash;
 pub mod fonts;
 pub mod input;
 pub mod key;
+pub mod menu;
 pub mod select;
 pub mod text;
 
