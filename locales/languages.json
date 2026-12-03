@@ -32,6 +32,14 @@
     "fallbacks": ["Yu Gothic UI", "Meiryo", "Chakra Petch"]
   },
   {
+    "tag": "ko",
+    "name": "한국어",
+    "script": "hangul",
+    "match": ["ko"],
+    "fonts": ["Malgun Gothic"],
+    "fallbacks": ["Malgun Gothic", "Chakra Petch", "Microsoft YaHei UI"]
+  },
+  {
     "tag": "fr",
     "name": "Français",
     "script": "latin",
@@ -108,6 +116,22 @@
     "name": "ไทย",
     "script": "latin",
     "match": ["th"],
+    "fonts": ["Chakra Petch"],
+    "fallbacks": ["Microsoft YaHei UI"]
+  },
+  {
+    "tag": "hi",
+    "name": "हिन्दी",
+    "script": "devanagari",
+    "match": ["hi"],
+    "fonts": ["Nirmala UI"],
+    "fallbacks": ["Nirmala UI", "Chakra Petch", "Microsoft YaHei UI"]
+  },
+  {
+    "tag": "id",
+    "name": "Bahasa Indonesia",
+    "script": "latin",
+    "match": ["id", "in"],
     "fonts": ["Chakra Petch"],
     "fallbacks": ["Microsoft YaHei UI"]
   }

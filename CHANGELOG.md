@@ -25,6 +25,7 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - An update downloads as a zip, about a third of the size.
 - A game's `⋯` OVERLAY has OFF: no overlay and no overlay keys for that game.
 - Linux (experimental): one command installs Impulse as a Steam compatibility tool for games under Proton; a game then starts with Impulse and its trainer. The overlay draws only inside the game; where it can't, Impulse says so and offers OFF. See the README.
+- Korean, Hindi and Indonesian, and every language covers every text of 0.9.0.
 
 ### Fixes
 

@@ -369,7 +369,7 @@ fn load_language(dir: &Path, language: Language) -> Option<String> {
 fn fonts(language: Language) -> Patch {
     let mut patch = Patch::new();
     patch.insert("fallbacks".into(), language.fallbacks.to_vec().into());
-    if let Some(font) = language.fonts.first().filter(|_| language.is_cyrillic() || language.is_cjk()) {
+    if let Some(font) = language.fonts.first().filter(|_| language.needs_font()) {
         patch.insert("font".into(), (*font).into());
     }
     patch
