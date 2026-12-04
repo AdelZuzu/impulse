@@ -2,25 +2,24 @@
 
 use client::map::{
     pack::SUFFIX,
-    state::{Fit, Offer},
+    state::{PackFile, PackFit},
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FileFilter, IntoElement, PathPromptOptions, Render, SharedString, Window,
-    component::{h_flex, v_flex},
+    App, AppContext as _, Context, Entity, FileFilter, IntoElement, PathPromptOptions, Render, SharedString, Window, component::v_flex,
     prelude::*,
 };
 use i18n::Arg;
 use model::Ref;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{DialogHandle, Press, Size, Variant, button, eyebrow, note, text, toast},
+    widgets::{DialogHandle, Press, note, text, toast},
 };
 
 use super::{counts, say, tick};
 use crate::{
     map::board::Board,
     ui::{
-        dialog::{show, titled},
+        dialog::{Kept, captioned, form, form_buttons, show, titled},
         key,
         text::{failed, t, tf},
     },
@@ -33,12 +32,12 @@ pub struct PackImport {
     // The map it opened on.
     map: Ref,
     // Until it is taken in.
-    offer: Option<Offer>,
+    offer: Option<PackFile>,
     // Its words, made once.
     name: SharedString,
     description: SharedString,
     by: SharedString,
-    fit: Fit,
+    fit: PackFit,
     progress: bool,
     dialog: Option<DialogHandle>,
 }
@@ -66,7 +65,7 @@ impl PackImport {
             .detach();
     }
 
-    fn open(board: Entity<Board>, offer: Offer, window: &mut Window, cx: &mut App) {
+    fn open(board: Entity<Board>, offer: PackFile, window: &mut Window, cx: &mut App) {
         let shown = board.read(cx);
         let (Some(fit), Some(map)) = (shown.fit(&offer), shown.id().cloned()) else { return };
         let about = &offer.about;
@@ -81,12 +80,6 @@ impl PackImport {
         import.update(cx, |import, cx| import.dialog = show(titled(key::MAP_PACK_IMPORT_TITLE, WIDTH, cx.entity(), cx), window, cx));
     }
 
-    fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
-    }
-
     fn takes(&self) -> bool {
         self.offer.is_some() && self.fit.takes()
     }
@@ -95,14 +88,14 @@ impl PackImport {
     fn take(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fit = self.offer.as_ref().and_then(|offer| self.board.read(cx).fit(offer));
         if fit != Some(self.fit) {
-            self.fit = fit.unwrap_or(Fit::Elsewhere);
+            self.fit = fit.unwrap_or(PackFit::Elsewhere);
             cx.notify();
             return;
         }
         let Some(offer) = self.offer.take().filter(|_| self.fit.takes()) else { return };
         let (map, progress) = (self.map.clone(), self.progress);
         let taken = self.board.update(cx, |board, cx| board.import_pack(map, offer, progress, cx));
-        let done = if self.fit == Fit::Own { key::MAP_PACK_RESTORED } else { key::MAP_PACK_TAKEN };
+        let done = if self.fit == PackFit::Own { key::MAP_PACK_RESTORED } else { key::MAP_PACK_TAKEN };
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let taken = taken.await;
@@ -112,7 +105,7 @@ impl PackImport {
                     Err(failure) => note(failed(cx, key::MAP_IMPORT_FAILED, &failure)).role(Role::Danger),
                 };
                 say(said, window, cx);
-                this.close(window, cx);
+                this.dialog.close(window, cx);
             })
             .ok();
         })
@@ -120,15 +113,15 @@ impl PackImport {
     }
 
     /// What taking it in would do to the one kept, if anything.
-    fn fit_line(&self, offer: &Offer, cx: &App) -> Option<(SharedString, Role)> {
+    fn fit_line(&self, offer: &PackFile, cx: &App) -> Option<(SharedString, Role)> {
         let revision = |revision: u64| [("revision", Arg::Num(revision as f64))];
         Some(match self.fit {
-            Fit::New => return None,
-            Fit::Elsewhere => (tf(cx, key::MAP_PACK_ELSEWHERE, &[("map", Arg::Str(&offer.title))]), Role::Danger),
-            Fit::Own => (t(cx, key::MAP_PACK_OWN), Role::Warning),
-            Fit::Newer(kept) => (tf(cx, key::MAP_PACK_NEWER, &revision(kept)), Role::Neutral),
-            Fit::Older(kept) => (tf(cx, key::MAP_PACK_OLDER, &revision(kept)), Role::Warning),
-            Fit::Same => (t(cx, key::MAP_PACK_SAME), Role::Neutral),
+            PackFit::New => return None,
+            PackFit::Elsewhere => (tf(cx, key::MAP_PACK_ELSEWHERE, &[("map", Arg::Str(&offer.title))]), Role::Danger),
+            PackFit::Own => (t(cx, key::MAP_PACK_OWN), Role::Warning),
+            PackFit::Newer(kept) => (tf(cx, key::MAP_PACK_NEWER, &revision(kept)), Role::Neutral),
+            PackFit::Older(kept) => (tf(cx, key::MAP_PACK_OLDER, &revision(kept)), Role::Warning),
+            PackFit::Same => (t(cx, key::MAP_PACK_SAME), Role::Neutral),
         })
     }
 }
@@ -136,7 +129,7 @@ impl PackImport {
 impl Render for PackImport {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
-        let body = v_flex().p(tk.u(4.)).gap(tk.u(4.));
+        let body = form(cx);
         let Some(offer) = &self.offer else { return body };
         let head = v_flex()
             .gap(tk.u(1.))
@@ -153,9 +146,7 @@ impl Render for PackImport {
             };
             text(Text::Body, line, cx).text_color(color)
         });
-        let holds = v_flex()
-            .gap(tk.u(2.))
-            .child(eyebrow(t(cx, key::MAP_PACK_HOLDS), cx))
+        let holds = captioned(key::MAP_PACK_HOLDS, cx)
             .child(text(Text::Body, counts(offer.counts, cx), cx))
             .when(offer.counts.views > 0, |holds| {
                 let views = tf(cx, key::MAP_PACK_VIEWS, &[("count", Arg::Num(offer.counts.views as f64))]);
@@ -169,18 +160,14 @@ impl Render for PackImport {
                     },
                 )))
             });
-        let take = if self.fit == Fit::Own { key::MAP_PACK_RESTORE } else { key::MAP_PACK_TAKE };
-        let buttons = h_flex()
-            .justify_end()
-            .gap(tk.u(2.))
-            .child(
-                button("map-pack-cancel", t(cx, key::MAP_PACK_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
-                    .on_press(cx.listener(|import, _, window, cx| import.close(window, cx))),
-            )
-            .child(
-                button("map-pack-take", t(cx, take), Variant::Solid, Role::Accent, Size::Md, cx)
-                    .on_press_unless(!self.takes(), cx.listener(|import, _, window, cx| import.take(window, cx))),
-            );
-        body.child(head).child(holds).children(fit).child(buttons)
+        let take = if self.fit == PackFit::Own { key::MAP_PACK_RESTORE } else { key::MAP_PACK_TAKE };
+        body.child(head).child(holds).children(fit).child(form_buttons(
+            &self.dialog,
+            key::MAP_PACK_CANCEL,
+            take,
+            Self::take,
+            self.takes(),
+            cx,
+        ))
     }
 }

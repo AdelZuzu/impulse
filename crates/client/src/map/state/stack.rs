@@ -5,7 +5,10 @@ use std::rc::Rc;
 
 use model::Map;
 
-use super::{Face, IconRef, Layers, Link, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, SavedView, UserPin, flip};
+use super::{
+    Face, IconRef, Layers, Link, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, SavedView, UserPin,
+    records::{flip, is_on, live},
+};
 
 /// The pack whose record `id` is, by its id; `None`: My map's.
 pub fn pack_of(id: &str) -> Option<&str> {
@@ -33,7 +36,7 @@ impl Link {
 }
 
 impl Pack {
-    /// Its records under keys of their own (`pack_of` tells them), `hidden` as a set, its badge.
+    /// Its records under keys of their own (`pack_of` tells them), its badge.
     pub(super) fn scoped(mut self) -> Self {
         let id = self.about.id.clone();
         let key = |own: &str| key(&id, own);
@@ -64,7 +67,6 @@ impl Pack {
             view.id = key(&view.id);
             view.filters.hidden_mine = view.filters.hidden_mine.iter().map(|own| key(own)).collect();
         }
-        self.hides = self.hidden.iter().cloned().collect();
         self.badge = initials(&self.about.name).into();
         self
     }
@@ -136,30 +138,29 @@ impl Saved {
 
     /// My map's pins, oldest first.
     pub fn my_pins(&self) -> impl DoubleEndedIterator<Item = &UserPin> {
-        self.mine.pins.iter().filter(|pin| !pin.deleted)
+        live(&self.mine.pins)
     }
 
     pub fn categories(&self) -> impl Iterator<Item = &OwnCategory> {
-        let mine = self.mine.categories.iter().filter(|category| !category.deleted);
-        mine.chain(self.packs_on().flat_map(|pack| &pack.layer.categories))
+        live(&self.mine.categories).chain(self.packs_on().flat_map(|pack| &pack.layer.categories))
     }
 
     pub fn groups(&self) -> impl Iterator<Item = &OwnGroup> {
-        self.mine.groups.iter().filter(|group| !group.deleted).chain(self.packs_on().flat_map(|pack| &pack.layer.groups))
+        live(&self.mine.groups).chain(self.packs_on().flat_map(|pack| &pack.layer.groups))
     }
 
     pub fn icons(&self) -> impl Iterator<Item = &OwnIcon> {
         self.my_icons().chain(self.packs_on().flat_map(|pack| &pack.layer.icons))
     }
 
-    /// My icons, oldest first.
+    /// Oldest first.
     pub fn my_icons(&self) -> impl Iterator<Item = &OwnIcon> {
-        self.mine.icons.iter().filter(|icon| !icon.deleted)
+        live(&self.mine.icons)
     }
 
     /// The packs on that hide the map's pin `id`.
     pub fn hidden_by(&self, id: &str) -> impl Iterator<Item = &Pack> {
-        self.packs_on().filter(move |pack| pack.hides.contains(id))
+        self.packs_on().filter(move |pack| pack.hidden.contains(id))
     }
 
     /// Whether the map's pin `id` is hidden: by the user, or by a pack on unless the user shows it anyway.
@@ -169,15 +170,13 @@ impl Saved {
 
     /// Whether a pack on hides the map's pin `id` and the user does not show it anyway.
     pub fn pack_hides(&self, id: &str) -> bool {
-        !self.progress.shown.get(id).is_some_and(|flag| flag.on) && self.hidden_by(id).next().is_some()
+        !is_on(&self.progress.shown, id) && self.hidden_by(id).next().is_some()
     }
 
     /// SHOW ANYWAY: the map's pin `id` shows, whoever hides it; the user's own HIDE hides it again.
     pub fn show_anyway(&mut self, id: &str) {
-        if self.hidden(id) {
-            self.toggle_hidden(id);
-        }
-        if !self.progress.shown.get(id).is_some_and(|flag| flag.on) {
+        self.set_hidden(id, false);
+        if !is_on(&self.progress.shown, id) {
             flip(&mut self.progress.get_mut().shown, id);
         }
     }
@@ -195,10 +194,8 @@ impl Saved {
             },
             None => None,
         };
-        if let Some(original) = pin.stands_for().filter(|original| map.pins.iter().any(|pin| pin.id == *original))
-            && !self.hidden(original)
-        {
-            self.toggle_hidden(original);
+        if let Some(original) = pin.stands_for().filter(|original| map.pins.iter().any(|pin| pin.id == *original)) {
+            self.set_hidden(original, true);
         }
         let group = pin.group.clone().filter(|group| matches!(group, Link::Map(_)));
         let at = model::Point { x: pin.at.0, y: pin.at.1 };

@@ -7,7 +7,7 @@ use anyhow::anyhow;
 use blocking::unblock;
 use client::map::{
     pack,
-    state::{About, Export, Fit, Hide, Layers, Offer, Pack, Saved, Share},
+    state::{Export, Hide, Layers, Pack, PackFile, PackFit, PackInfo, PackShare, Saved},
 };
 use gpui_kit::{AppContext as _, Context, Task};
 use model::{Failure, Map, Ref};
@@ -18,8 +18,8 @@ use crate::Load;
 
 impl Board {
     /// My map as a pack of `about`'s words, of the map named `title`; `None` while no map is up.
-    pub fn pack(&self, title: &str, about: About, share: Share) -> Option<Export> {
-        let (Load::Ready(_), Some(id)) = (&self.map, &self.id) else { return None };
+    pub fn pack(&self, title: &str, about: PackInfo, share: PackShare) -> Option<Export> {
+        let (_, id) = self.shown()?;
         Some(self.saved.export(id, title, about, share))
     }
 
@@ -35,12 +35,12 @@ impl Board {
         &mut self,
         map: &Ref,
         title: &str,
-        about: About,
-        share: Share,
+        about: PackInfo,
+        share: PackShare,
         file: PathBuf,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), Failure>> {
-        if !matches!(self.map, Load::Ready(_)) || self.id.as_ref() != Some(map) {
+        if self.shown().is_none_or(|(_, shown)| shown != map) {
             return Task::ready(Err(anyhow!("not the map shown").into()));
         }
         let export = self.saved_mut().reserve(map, title, about, share);
@@ -108,19 +108,19 @@ impl Board {
     }
 
     /// The pack in `file`, checked.
-    pub fn read_pack(file: PathBuf) -> blocking::Task<Result<Offer, Failure>> {
+    pub fn read_pack(file: PathBuf) -> blocking::Task<Result<PackFile, Failure>> {
         unblock(move || pack::read(&file).map_err(Failure::from))
     }
 
     /// What taking `offer` in would do on the map shown; `None` while none is up.
-    pub fn fit(&self, offer: &Offer) -> Option<Fit> {
-        let (Load::Ready(_), Some(id)) = (&self.map, &self.id) else { return None };
+    pub fn fit(&self, offer: &PackFile) -> Option<PackFit> {
+        let (_, id) = self.shown()?;
         Some(self.saved.fit(offer, id))
     }
 
     /// Takes `offer` in on map `map`, its progress when `progress`: its media and file first, then the state, while
     /// the board still holds that map. My map's own export puts My map back as it holds it.
-    pub fn import_pack(&mut self, map: Ref, offer: Offer, progress: bool, cx: &mut Context<Self>) -> Task<Result<(), Failure>> {
+    pub fn import_pack(&mut self, map: Ref, offer: PackFile, progress: bool, cx: &mut Context<Self>) -> Task<Result<(), Failure>> {
         // State kept in memory only would lose the found marks, and a folder made for the pack ends the takeover of
         // an older file.
         let writes = self.saves && self.saved.writes();
@@ -129,7 +129,7 @@ impl Board {
             return Task::ready(Err(anyhow!("not the map shown, not kept on disk, or a pack on its way").into()));
         };
         self.packing = true;
-        let (media, files, own) = (self.paths.map_media(), self.paths.map_files(&map), fit == Fit::Own);
+        let (media, files, own) = (self.paths.map_media(), self.paths.map_files(&map), fit == PackFit::Own);
         cx.spawn(async move |board, cx| {
             let (offer, kept) = unblock(move || {
                 let kept = if own { pack::take_media(&offer, &media) } else { pack::install(&offer, &media, &files) };
@@ -139,8 +139,8 @@ impl Board {
             board.update(cx, |board, cx| {
                 board.packing = false;
                 kept?;
-                let Load::Ready(shown) = &board.map else { return Err(anyhow!("the map is loading again").into()) };
-                if board.id.as_ref() != Some(&map) {
+                let Some((shown, id)) = board.shown() else { return Err(anyhow!("the map is loading again").into()) };
+                if *id != map {
                     return Err(anyhow!("another map is shown").into());
                 }
                 let shown = shown.clone();

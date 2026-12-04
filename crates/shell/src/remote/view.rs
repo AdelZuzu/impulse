@@ -22,7 +22,7 @@ use crate::{
     settings::{Settings, label, row},
     ui::{
         assets::Icon,
-        dialog::{show, titled},
+        dialog::{Kept, show, titled},
         flash::flash,
         key,
         text::{t, tf},
@@ -50,7 +50,7 @@ impl RemoteView {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         // Back from Windows' settings, the network may be Private now.
         cx.observe_window_activation(window, |view, window, cx| {
-            if window.is_window_active() && view.dialog.as_ref().is_some_and(|handle| handle.is_open(cx)) {
+            if window.is_window_active() && view.dialog.is_open(cx) {
                 view.remote.update(cx, |remote, cx| remote.check_firewall(cx));
             }
         })
@@ -63,7 +63,7 @@ impl RemoteView {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx)) {
+        if self.dialog.is_open(cx) {
             return;
         }
         self.remote.update(cx, |remote, cx| remote.check_firewall(cx));
@@ -92,9 +92,7 @@ impl RemoteView {
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 

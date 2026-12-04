@@ -12,7 +12,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use super::{
     media,
-    state::{Export, Found, Offer},
+    state::{Export, PackFile, PackFound},
 };
 use crate::storage::MapFiles;
 
@@ -63,29 +63,29 @@ pub fn size(export: &Export, media_dir: &Path) -> u64 {
 }
 
 /// The pack in `file`, checked.
-pub fn read(file: &Path) -> Result<Offer> {
+pub fn read(file: &Path) -> Result<PackFile> {
     let mut zip = Archive::open(file)?;
     let json = zip.get(PACK, PACK_BYTES)?;
     let found = match zip.has(PROGRESS) {
-        true => Some(serde_json::from_slice::<Found>(&zip.get(PROGRESS, PROGRESS_BYTES)?).context("not a pack's progress")?),
+        true => Some(serde_json::from_slice::<PackFound>(&zip.get(PROGRESS, PROGRESS_BYTES)?).context("not a pack's progress")?),
         false => None,
     };
     let held = |name: &str| zip.size(&format!("{MEDIA}{name}"));
-    let offer = Offer::new(file.to_owned(), json, found, held)?;
+    let offer = PackFile::new(file.to_owned(), json, found, held)?;
     ensure!(offer.media.iter().map(|(_, size)| size).sum::<u64>() <= MEDIA_BYTES, "a pack too large");
     Ok(offer)
 }
 
 /// Keeps `offer`'s media in `media_dir`, then the pack where `files` keep the map's state; a file changed since it was
 /// read is refused.
-pub fn install(offer: &Offer, media_dir: &Path, files: &MapFiles) -> Result<()> {
+pub fn install(offer: &PackFile, media_dir: &Path, files: &MapFiles) -> Result<()> {
     take_media(offer, media_dir)?;
     offer.keep(files)
 }
 
 /// Keeps `offer`'s media in `media_dir`, all a restore of My map needs of the file; one changed since it was read is
 /// refused.
-pub fn take_media(offer: &Offer, media_dir: &Path) -> Result<()> {
+pub fn take_media(offer: &PackFile, media_dir: &Path) -> Result<()> {
     let mut zip = Archive::open(&offer.file)?;
     ensure!(zip.get(PACK, PACK_BYTES)? == offer.json, "the file changed since it was read");
     for (name, size) in &offer.media {

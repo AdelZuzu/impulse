@@ -2,7 +2,7 @@
 //! the stage show. The map's keep their indexes, My map's come after them, then the packs'; made again on every change
 //! of the state.
 
-use std::rc::Rc;
+use std::{collections::hash_map::Entry, rc::Rc};
 
 use model::Map;
 use rustc_hash::FxHashMap as HashMap;
@@ -35,14 +35,14 @@ pub enum Hide {
 
 /// What the packs on change of a group: their pins in it, and its own pins they hide.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Diff {
+pub struct GroupDiff {
     pub added: usize,
     pub hidden: usize,
 }
 
-impl<'a> std::iter::Sum<&'a Diff> for Diff {
-    fn sum<I: Iterator<Item = &'a Diff>>(diffs: I) -> Self {
-        diffs.fold(Diff::default(), |sum, diff| Diff { added: sum.added + diff.added, hidden: sum.hidden + diff.hidden })
+impl<'a> std::iter::Sum<&'a GroupDiff> for GroupDiff {
+    fn sum<I: Iterator<Item = &'a GroupDiff>>(diffs: I) -> Self {
+        diffs.fold(GroupDiff::default(), |sum, diff| GroupDiff { added: sum.added + diff.added, hidden: sum.hidden + diff.hidden })
     }
 }
 
@@ -70,7 +70,7 @@ pub struct Group {
     pub mine: bool,
     /// `None`: the default mark.
     pub face: Option<Face>,
-    pub diff: Diff,
+    pub diff: GroupDiff,
 }
 
 impl Category {
@@ -84,7 +84,7 @@ impl Category {
 impl Layers {
     pub fn new(map: &Map, saved: &Saved) -> Self {
         let group = |id: Link, name: &str, color, face| {
-            let (tally, diff) = (Tally::default(), Diff::default());
+            let (tally, diff) = (Tally::default(), GroupDiff::default());
             Group { id, name: name.to_owned(), color, tally, mine: false, face, diff }
         };
         let categories: Vec<Category> = map
@@ -160,23 +160,20 @@ impl Layers {
         // Each original's copy on top: whether it is in a group.
         let mut first: HashMap<&str, bool> = HashMap::default();
         for pin in saved.pins().rev() {
-            let (at, found) = (self.group_of(pin), usize::from(saved.found_mine(pin)));
+            let (at, found) = (self.group_of(pin), saved.found_mine(pin));
             if let Some(tally) = pack_of(&pin.id).and_then(|pack| self.packs.get_mut(pack)) {
-                (tally.total, tally.found) = (tally.total + 1, tally.found + found);
+                tally.add(found);
                 if let Some((category, slot)) = at {
                     self.categories[category].groups[slot].diff.added += 1;
                 }
             }
-            let on_top = pin.stands_for().is_none_or(|original| {
-                let on_top = !first.contains_key(original);
-                if on_top {
-                    first.insert(original, at.is_some());
-                }
-                on_top
-            });
-            let Some((category, slot)) = at.filter(|_| on_top) else { continue };
+            if let Some(original) = pin.stands_for() {
+                let Entry::Vacant(slot) = first.entry(original) else { continue };
+                slot.insert(at.is_some());
+            }
+            let Some((category, slot)) = at else { continue };
             let group = &mut self.categories[category].groups[slot];
-            (group.tally.total, group.tally.found) = (group.tally.total + 1, group.tally.found + found);
+            group.tally.add(found);
             group.mine |= pack_of(&pin.id).is_none();
         }
         for (index, pin) in map.pins.iter().enumerate() {
@@ -190,8 +187,7 @@ impl Layers {
             }
             self.counted[index] = first.get(pin.id.as_str()).map_or(self.hidden[index] == Hide::No, |&grouped| !grouped);
             if self.counted[index] {
-                let tally = &mut self.categories[pin.group.0].groups[pin.group.1].tally;
-                (tally.total, tally.found) = (tally.total + 1, tally.found + usize::from(saved.found(&pin.id)));
+                self.categories[pin.group.0].groups[pin.group.1].tally.add(saved.found(&pin.id));
             }
         }
     }

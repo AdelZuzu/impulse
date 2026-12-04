@@ -18,7 +18,7 @@ use tweak_ui::{
 use super::{Folders, Prefs, Settings, Shown, fonts::Face, look_fields::LookFields};
 use crate::ui::{
     assets::Icon,
-    dialog::{show, titled},
+    dialog::{Kept, show, titled},
     key,
     text::t,
 };
@@ -133,7 +133,7 @@ impl SettingsView {
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
-        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+        self.dialog.is_open(cx)
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -151,9 +151,7 @@ impl SettingsView {
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 
     pub(super) fn edit_prefs(&self, change: impl FnOnce(&mut Prefs), cx: &mut App) {

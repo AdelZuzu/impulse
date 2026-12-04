@@ -17,7 +17,7 @@ use image::ImageFormat;
 use model::{Pin, Ref};
 
 use super::Board;
-use crate::{Load, ui::art::Router};
+use crate::ui::art::Router;
 
 /// What to keep as a pin's picture or clip.
 pub enum Attach {
@@ -58,8 +58,8 @@ impl Board {
 
     /// The map shown, for what lands on it alone.
     pub fn map_target(&self) -> Option<Target> {
-        let target = Target { map: self.id.clone()?, id: None };
-        self.holds(&target).then_some(target)
+        let (_, map) = self.shown()?;
+        Some(Target { map: map.clone(), id: None })
     }
 
     pub(super) fn target(&self, id: Rc<str>) -> Option<Target> {
@@ -75,7 +75,7 @@ impl Board {
     }
 
     fn holds_map(&self, target: &Target) -> bool {
-        matches!(self.map, Load::Ready(_)) && self.id.as_ref() == Some(&target.map)
+        self.shown().is_some_and(|(_, id)| *id == target.map)
     }
 
     pub(super) fn holds(&self, target: &Target) -> bool {

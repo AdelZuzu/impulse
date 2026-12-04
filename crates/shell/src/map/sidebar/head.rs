@@ -1,6 +1,6 @@
 //! The sidebar's head: the search, an open group's bar, the view, the found progress and TELEPORTABLE ONLY.
 
-use client::map::state::{Current, Diff, Tally};
+use client::map::state::{CurrentView, GroupDiff, Tally};
 use gpui_kit::{
     AnyElement, App, Context, Div, IntoElement, Role as Aria, Toggled, Window,
     component::{h_flex, v_flex},
@@ -99,8 +99,8 @@ impl Sidebar {
             .child(text(Text::Label, t(cx, key::MAP_VIEW), cx).text_color(tk.color.text_3))
             .child(select);
         let changed = match current {
-            Current::Own { changed, .. } => changed.then_some(true),
-            Current::Pack { changed, .. } => changed.then_some(false),
+            CurrentView::Own { changed, .. } => changed.then_some(true),
+            CurrentView::Pack { changed, .. } => changed.then_some(false),
             _ => None,
         };
         v_flex()
@@ -141,7 +141,7 @@ impl Sidebar {
             .child(div().flex_1())
             .child(only);
         // While the packs on change the group: ALL or only what they change.
-        let packs = (group.diff != Diff::default() || board.packs_only()).then(|| {
+        let packs = (group.diff != GroupDiff::default() || board.packs_only()).then(|| {
             let (picked, options) = (self.board.clone(), [t(cx, key::MAP_LIST_ALL), t(cx, key::MAP_LIST_FROM_PACKS)]);
             let pick = move |at, _: &mut Window, cx: &mut App| picked.update(cx, |board, cx| board.set_packs_only(at == 1, cx));
             segmented("map-from-packs", t(cx, key::MAP_LIST_WHICH), options, usize::from(board.packs_only()), pick).pl(tk.u(1.5))

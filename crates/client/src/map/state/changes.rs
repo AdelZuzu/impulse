@@ -60,7 +60,7 @@ impl Pack {
                 moved.push(at);
             }
         }
-        let hidden = self.hidden.iter().filter_map(|id| index(id)).filter(|at| !moved.contains(at)).collect();
+        let hidden = (0..map.pins.len()).filter(|at| self.hidden.contains(&map.pins[*at].id) && !moved.contains(at)).collect();
         let media = self.media().iter().filter(|(_, icon)| !icon).count();
         Changes { categories, added, hidden, moved, icons: layer.icons.len(), media }
     }

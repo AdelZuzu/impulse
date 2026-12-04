@@ -25,7 +25,7 @@ use crate::{
     account::Account,
     ui::{
         assets::Icon,
-        dialog::{link, message, show, titled},
+        dialog::{Kept, link, message, show, titled},
         input::input,
         key,
         text::{self as words, failed, t, tf},
@@ -111,7 +111,7 @@ impl SignedOut {
 
     /// The dialog is up while the notice is due.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        let has = self.dialog.is_open(cx);
         match (self.is_open(cx), has) {
             (true, false) => {
                 self.form = self.registry.form();
@@ -146,9 +146,7 @@ impl SignedOut {
     }
 
     fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {

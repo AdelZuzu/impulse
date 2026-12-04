@@ -17,7 +17,7 @@ use super::disclaimer::Disclaimer;
 use crate::{
     setup::{Check, Getting, Setup},
     ui::{
-        dialog::{card, link, show},
+        dialog::{Kept, card, link, show},
         key,
         text::{self as words, failed, t, tf},
     },
@@ -73,7 +73,7 @@ impl SetupNotice {
             let setup = self.setup.read(cx);
             self.shown = !setup.probing() && setup.missing();
         }
-        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        let has = self.dialog.is_open(cx);
         match (self.shown, has) {
             (true, false) => {
                 self.opened += 1;
@@ -95,9 +95,7 @@ impl SetupNotice {
     }
 
     fn shut(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 
     /// Dialog `number` closed. By Escape or the ×, while it was due, that is the user's close.

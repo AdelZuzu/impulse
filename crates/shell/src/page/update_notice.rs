@@ -17,7 +17,7 @@ use tweak_ui::{
 use super::signed_out::SignedOut;
 use crate::{
     ui::{
-        dialog::{card, show},
+        dialog::{Kept, card, show},
         key,
         text::{t, tf},
     },
@@ -85,7 +85,7 @@ impl UpdateNotice {
 
     /// The dialog is up while the notice is open.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        let has = self.dialog.is_open(cx);
         match (self.is_open(cx), has) {
             (true, false) => {
                 self.opened += 1;
@@ -101,9 +101,7 @@ impl UpdateNotice {
                 cx.emit(Opened);
             }
             (false, true) => {
-                if let Some(handle) = &self.dialog {
-                    handle.close(window, cx);
-                }
+                self.dialog.close(window, cx);
             }
             _ => {}
         }
@@ -113,9 +111,7 @@ impl UpdateNotice {
     /// A close from a button: what was due behind it comes next.
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = None;
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
         self.sync(window, cx);
     }
 

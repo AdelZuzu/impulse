@@ -3,8 +3,8 @@
 
 mod category;
 mod editor;
-mod icons;
-mod picker;
+mod group_picker;
+mod icon_picker;
 
 use client::map::state::PALETTE;
 use gpui_kit::{App, Context, Div, IntoElement, SharedString, Stateful, component::h_flex, div, prelude::*, rgb};
@@ -15,8 +15,8 @@ use tweak_ui::{
 
 pub use category::CategoryEditor;
 pub use editor::GroupEditor;
-pub use icons::{IconPicker, named as icon_name};
-pub use picker::GroupPicker;
+pub use group_picker::GroupPicker;
+pub use icon_picker::{IconPicker, named as icon_name};
 
 /// What a group's or an icon's select shows: its mark, then its name cut to fit.
 pub fn worn(mark: impl IntoElement, name: SharedString, cx: &App) -> Div {

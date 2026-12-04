@@ -13,7 +13,7 @@ use tweak_ui::{
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{card, message, show},
+        dialog::{Kept, card, message, show},
         key,
         text::{t, text, tf},
     },
@@ -46,7 +46,7 @@ impl Disclaimer {
         if !self.is_open(cx) {
             self.registry.consent();
         }
-        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        let has = self.dialog.is_open(cx);
         match (self.is_open(cx), has) {
             (true, false) => {
                 self.body = body(&self.registry, cx).into();
@@ -58,9 +58,7 @@ impl Disclaimer {
                 self.dialog = show(notice, window, cx);
             }
             (false, true) => {
-                if let Some(handle) = &self.dialog {
-                    handle.close(window, cx);
-                }
+                self.dialog.close(window, cx);
             }
             _ => {}
         }

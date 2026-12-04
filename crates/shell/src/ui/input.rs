@@ -49,6 +49,11 @@ pub fn input<V: 'static>(placeholder: Key, window: &mut Window, cx: &mut Context
     (state, relabel)
 }
 
+/// What `state` holds, trimmed; `None` when that is nothing.
+pub fn trimmed(state: &Entity<InputState>, cx: &App) -> Option<String> {
+    Some(state.read(cx).value().trim().to_owned()).filter(|name| !name.is_empty())
+}
+
 /// Keeps an input's placeholder in the user's language while the subscription lives.
 pub fn relabel<V: 'static, M: InputModeKind>(
     state: &Entity<InputBaseState<M>>,

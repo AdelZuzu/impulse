@@ -4,7 +4,7 @@
 use model::{AccountMap, Map};
 use rustc_hash::FxHashSet;
 
-use super::{PALETTE, Saved, UserPin};
+use super::{Saved, UserPin, palette};
 
 /// What an import changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,7 +36,7 @@ impl Saved {
                     let color = pin.color.unwrap_or(kept.color);
                     let fresh = (&pin.name, &pin.description, color, (at.x, at.y), pin.position);
                     if fresh != (&kept.name, &kept.description, kept.color, kept.at, kept.position) {
-                        self.touch(&id, |kept| {
+                        self.touch_pin(&id, |kept| {
                             (kept.name, kept.description) = (pin.name.clone(), pin.description.clone());
                             (kept.color, kept.at, kept.position) = (color, (at.x, at.y), pin.position);
                         });
@@ -46,7 +46,7 @@ impl Saved {
                 }
                 None => {
                     imported.added += 1;
-                    let color = pin.color.unwrap_or_else(|| PALETTE[self.my_pins().count() % PALETTE.len()]);
+                    let color = pin.color.unwrap_or_else(|| palette(self.my_pins().count()));
                     let (name, description, account) = (pin.name.clone(), pin.description.clone(), Some(pin.id.clone()));
                     self.push(UserPin { name, description, account, ..UserPin::new(at, pin.position, color) })
                 }

@@ -2,27 +2,26 @@
 
 use std::rc::Rc;
 
-use client::map::state::{OwnCategory, PALETTE};
+use client::map::state::{OwnCategory, palette};
 use gpui_kit::{
-    App, Context, Entity, IntoElement, Render, Subscription, Window,
+    Context, Entity, IntoElement, Render, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
-        v_flex,
     },
     prelude::*,
 };
 use tweak_ui::{
-    Role, tokens,
-    widgets::{DialogHandle, Press, Size, Variant, button, eyebrow, text_field},
+    tokens,
+    widgets::{DialogHandle, text_field},
 };
 
 use super::swatches;
 use crate::{
     map::board::{Board, Target},
     ui::{
-        dialog::{show, titled},
-        input::input,
+        dialog::{Kept, captioned, form, form_buttons, show, titled},
+        input::{input, trimmed},
         key,
         text::t,
     },
@@ -48,7 +47,7 @@ impl CategoryEditor {
             InputEvent::PressEnter { .. } => editor.keep(window, cx),
             _ => cx.notify(),
         });
-        let color = PALETTE[board.read(cx).layers.categories.len() % PALETTE.len()];
+        let color = palette(board.read(cx).layers.categories.len());
         Self { board, target, category: None, name, color, dialog: None, _typed: Subscription::join(typed, named) }
     }
 
@@ -67,31 +66,19 @@ impl CategoryEditor {
         self.name.update(cx, |name, cx| name.focus(window, cx));
     }
 
-    fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
-    }
-
-    fn named(&self, cx: &App) -> Option<String> {
-        Some(self.name.read(cx).value().trim().to_owned()).filter(|name| !name.is_empty())
-    }
-
     fn keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.named(cx) else { return };
+        let Some(name) = trimmed(&self.name, cx) else { return };
         let (target, category, color) = (self.target.clone(), self.category.clone(), self.color);
         self.board.update(cx, |board, cx| match category {
             Some(id) => board.edit_category(&target, &id, name, color, cx),
             None => board.add_category(&target, name, color, cx),
         });
-        self.close(window, cx);
+        self.dialog.close(window, cx);
     }
 }
 
 impl Render for CategoryEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tk = tokens(cx);
-        let part = |caption, cx: &App| v_flex().gap(tokens(cx).u(2.)).child(eyebrow(t(cx, caption), cx));
         let swatches = swatches(
             "map-category-color",
             Some(self.color),
@@ -101,22 +88,16 @@ impl Render for CategoryEditor {
             },
             cx,
         );
-        let buttons = h_flex()
-            .justify_end()
-            .gap(tk.u(2.))
-            .child(
-                button("map-category-cancel", t(cx, key::MAP_GROUP_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
-                    .on_press(cx.listener(|editor, _, window, cx| editor.close(window, cx))),
-            )
-            .child(
-                button("map-category-save", t(cx, key::MAP_CATEGORY_SAVE), Variant::Solid, Role::Accent, Size::Md, cx)
-                    .on_press_unless(self.named(cx).is_none(), cx.listener(|editor, _, window, cx| editor.keep(window, cx))),
-            );
-        v_flex()
-            .p(tk.u(4.))
-            .gap(tk.u(4.))
-            .child(part(key::MAP_GROUP_NAME, cx).child(text_field(&self.name, t(cx, key::MAP_GROUP_NAME))))
-            .child(part(key::MAP_GROUP_COLOR, cx).child(h_flex().gap(tk.u(2.)).children(swatches)))
-            .child(buttons)
+        form(cx)
+            .child(captioned(key::MAP_GROUP_NAME, cx).child(text_field(&self.name, t(cx, key::MAP_GROUP_NAME))))
+            .child(captioned(key::MAP_GROUP_COLOR, cx).child(h_flex().gap(tokens(cx).u(2.)).children(swatches)))
+            .child(form_buttons(
+                &self.dialog,
+                key::MAP_GROUP_CANCEL,
+                key::MAP_CATEGORY_SAVE,
+                Self::keep,
+                trimmed(&self.name, cx).is_some(),
+                cx,
+            ))
     }
 }

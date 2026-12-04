@@ -13,7 +13,7 @@ use tweak_ui::{
     widgets::{Check, Press, badge, checkbox, clipped, control, eyebrow, icon, list_row, text},
 };
 
-use super::{ICON, Sidebar, changed, menu::Spot, mine_dot, note, section, tally, tri};
+use super::{ICON, Sidebar, changed, menu::MenuTarget, mine_dot, note, section, tally, tri};
 use crate::{
     map::{board::Board, markers::legible, named_regions, packs::pack_badge},
     ui::{assets::Icon, key, text::t},
@@ -136,7 +136,7 @@ impl Sidebar {
             }),
             cx,
         )
-        .on_mouse_down(MouseButton::Right, self.on_right(Spot::Category(fold), cx));
+        .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Category(fold), cx));
         let mut rows = vec![header.into_any_element()];
         if open {
             let cells: Vec<_> = (0..category.groups.len()).map(|group| self.group_cell(board, (index, group), window, cx)).collect();
@@ -179,14 +179,20 @@ impl Sidebar {
             .child(icon(Icon::ChevronRight.path(), 9., dim));
         control(row, Aria::Button, group.name.clone(), cx)
             .on_press(cx.listener(move |sidebar, _, window, cx| sidebar.open_group(Some(at), window, cx)))
-            .on_mouse_down(MouseButton::Right, self.on_right(Spot::Group(group.id.clone()), cx))
+            .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Group(group.id.clone()), cx))
             .into_any_element()
     }
 }
 
 /// A category's fold key: the map's by place, the others by id, which stays as packs come and go.
-pub(super) fn fold(index: usize, id: &Link) -> Result<usize, Link> {
-    if matches!(id, Link::Map(_)) { Ok(index) } else { Err(id.clone()) }
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) enum FoldKey {
+    Map(usize),
+    Own(Link),
+}
+
+pub(super) fn fold(index: usize, id: &Link) -> FoldKey {
+    if matches!(id, Link::Map(_)) { FoldKey::Map(index) } else { FoldKey::Own(id.clone()) }
 }
 
 /// A box's press: `ids` hide when all show, else they all show.

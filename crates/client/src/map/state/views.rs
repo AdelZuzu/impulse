@@ -26,7 +26,7 @@ pub struct SavedView {
 
 /// What the filters are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Current {
+pub enum CurrentView {
     /// The user's view applied last, at its place in `views`; `changed` since.
     Own {
         at: usize,
@@ -60,15 +60,15 @@ impl Saved {
         &self.views.views
     }
 
-    pub fn current(&self, map: &Map, layers: &Layers, teleports: bool) -> Current {
+    pub fn current(&self, map: &Map, layers: &Layers, teleports: bool) -> CurrentView {
         let view = self.view();
         if let Some(at) = self.active() {
-            return Current::Own { at, changed: self.views()[at].differs(view) };
+            return CurrentView::Own { at, changed: self.views()[at].differs(view) };
         }
         if let Some((pack, at)) = self.active_in_pack() {
-            return Current::Pack { pack, at, changed: self.packs[pack].views[at].differs(view) };
+            return CurrentView::Pack { pack, at, changed: self.packs[pack].views[at].differs(view) };
         }
-        view.builtin(map, layers, teleports).map_or(Current::Custom, Current::Builtin)
+        view.builtin(map, layers, teleports).map_or(CurrentView::Custom, CurrentView::Builtin)
     }
 
     /// The view on, the user's or a pack's, changed or not.

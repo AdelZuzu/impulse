@@ -108,7 +108,6 @@ impl Setup {
         self.parts().iter().any(|part| part.found.is_none())
     }
 
-    /// Some part has a newer version.
     pub fn newer(&self) -> bool {
         self.parts().iter().any(|part| part.newer.is_some())
     }

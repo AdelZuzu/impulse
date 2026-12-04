@@ -18,7 +18,7 @@ use tweak_ui::{
     widgets::{Check, ListBox, Press, Size, Variant, button, checkbox, clipped, list_option, text},
 };
 
-use super::{ICON, Sidebar, hiding_pack, menu::Spot, mine_dot, tri};
+use super::{ICON, Sidebar, hiding_pack, menu::MenuTarget, mine_dot, tri};
 use crate::{
     map::{
         board::{Board, Place},
@@ -136,7 +136,7 @@ impl Sidebar {
                     });
                 let opened = place.clone();
                 let option = list_option(("map-place", index), name, selected, cx)
-                    .on_mouse_down(MouseButton::Right, self.on_right(Spot::Place(place.clone()), cx))
+                    .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Place(place.clone()), cx))
                     .items_start()
                     .px(tk.u(3.5))
                     .py(tk.u(1.5))

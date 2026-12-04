@@ -8,7 +8,7 @@ use tweak_ui::{
 
 use super::InGame;
 use crate::ui::{
-    dialog::{message, show, titled},
+    dialog::{Kept, message, show, titled},
     key,
     text::t,
 };
@@ -24,15 +24,13 @@ impl Unavailable {
     }
 
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx)) {
+        if !self.dialog.is_open(cx) {
             self.dialog = show(titled(key::OVERLAY_UNAVAILABLE, 480., cx.entity(), cx), window, cx);
         }
     }
 
     fn hide(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 

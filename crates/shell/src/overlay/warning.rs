@@ -11,7 +11,7 @@ use crate::{
     settings::Settings,
     ui::{
         assets::Icon,
-        dialog::{message, show, titled},
+        dialog::{Kept, message, show, titled},
         key,
         text::t,
     },
@@ -46,10 +46,8 @@ impl Warning {
 
     /// Closes the question; whether it was open.
     pub fn hide(&self, window: &mut Window, cx: &mut App) -> bool {
-        let was = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        let was = self.dialog.is_open(cx);
+        self.dialog.close(window, cx);
         was
     }
 }

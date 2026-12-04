@@ -224,8 +224,8 @@ impl Board {
         if self.id.as_ref() != Some(&id) {
             self.scope = None;
         }
-        (self.id, self.locale, self.map, self.icons) = (Some(id), Some(locale), Load::Pending, None);
-        (self.selected, self.mark, self.settled, self.compare) = (None, None, false, None);
+        self.unload();
+        (self.id, self.locale, self.compare) = (Some(id), Some(locale), None);
         if self.saved.original() {
             self.saved_mut().set_original(false);
         }
@@ -404,8 +404,20 @@ impl Board {
 
     /// Lets go of the map, closed for a while; the user's state of it was saved when it closed.
     pub fn forget(&mut self) {
-        (self.id, self.locale, self.map, self.icons, self.selected, self.mark) = (None, None, Load::Pending, None, None, None);
-        (self.settled, self.saved, self.layers, self.haystacks) = (false, Rc::default(), Rc::default(), Vec::new());
+        self.unload();
+        (self.id, self.locale, self.saved, self.layers) = (None, None, Rc::default(), Rc::default());
+    }
+
+    /// Lets go of the copy shown and of what points into it.
+    fn unload(&mut self) {
+        (self.map, self.icons, self.settled, self.haystacks) = (Load::Pending, None, false, Vec::new());
+        (self.selected, self.mark) = (None, None);
+    }
+
+    /// The map up, and its id.
+    fn shown(&self) -> Option<(&Rc<Map>, &Ref)> {
+        let Load::Ready(map) = &self.map else { return None };
+        Some((map, self.id.as_ref()?))
     }
 
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {

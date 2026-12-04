@@ -3,24 +3,23 @@
 
 use std::rc::Rc;
 
-use client::map::state::{IconRef, Link, OwnGroup, PALETTE};
+use client::map::state::{IconRef, Link, OwnGroup, PALETTE, palette};
 use gpui_kit::{
     App, Context, Div, Entity, IntoElement, Render, SharedString, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
-        v_flex,
     },
     prelude::*,
     rgb,
 };
 use tweak_ui::{
-    Role, tokens,
-    widgets::{DialogHandle, Dropdown, MenuEvent, Popover, Press, Size, Variant, button, eyebrow, swatch, text_field},
+    tokens,
+    widgets::{DialogHandle, Dropdown, MenuEvent, Popover, Press, swatch, text_field},
 };
 
 use super::{
-    icons::{IconPicker, drop_images, named},
+    icon_picker::{IconPicker, drop_images, named},
     swatches, worn,
 };
 use crate::{
@@ -29,8 +28,8 @@ use crate::{
         markers::{Images, legible},
     },
     ui::{
-        dialog::{show, titled},
-        input::input,
+        dialog::{Kept, captioned, form, form_buttons, show, titled},
+        input::{input, trimmed},
         key,
         select::select_face,
         text::t,
@@ -81,7 +80,7 @@ impl GroupEditor {
         let category_typed = cx.subscribe(&category_name, |_, _, _: &InputEvent, cx| cx.notify());
         let typed = Subscription::join(Subscription::join(typed, category_typed), Subscription::join(named, category_named));
         // A new category takes a color of its own.
-        let color = (home == homes.len()).then(|| PALETTE[layers.categories.len() % PALETTE.len()]);
+        let color = (home == homes.len()).then(|| palette(layers.categories.len()));
         let (chosen, shown, aimed) = (cx.weak_entity(), cx.weak_entity(), target.clone());
         let icons = cx.new(|cx| {
             let aim = move |_: &Board| Some(aimed.clone());
@@ -116,9 +115,7 @@ impl GroupEditor {
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 
     fn new_category(&self) -> bool {
@@ -126,18 +123,14 @@ impl GroupEditor {
     }
 
     fn ready(&self, cx: &App) -> bool {
-        let named = |field: &Entity<InputState>| !field.read(cx).value().trim().is_empty();
-        named(&self.name) && (!self.new_category() || named(&self.category_name))
+        trimmed(&self.name, cx).is_some() && (!self.new_category() || trimmed(&self.category_name, cx).is_some())
     }
 
     fn keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready(cx) {
-            return;
-        }
-        let name = self.name.read(cx).value().trim().to_owned();
+        let Some(name) = trimmed(&self.name, cx).filter(|_| self.ready(cx)) else { return };
         let (home, color) = match self.homes.get(self.home) {
             Some((id, ..)) => (Home::In(id.clone()), self.color),
-            None => (Home::New(self.category_name.read(cx).value().trim().to_owned(), self.color.unwrap_or(PALETTE[0])), None),
+            None => (Home::New(trimmed(&self.category_name, cx).unwrap_or_default(), self.color.unwrap_or(PALETTE[0])), None),
         };
         let (target, group) = (self.target.clone(), self.group.clone());
         let edit = GroupEdit { name, home, color, icon: self.icon.clone() };
@@ -203,30 +196,14 @@ impl GroupEditor {
 
 impl Render for GroupEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tk = tokens(cx);
-        let part = |caption, cx: &App| v_flex().gap(tokens(cx).u(2.)).child(eyebrow(t(cx, caption), cx));
-        let icon = part(key::MAP_ICON, cx).child(self.icon_row(window, cx));
-        let category = part(key::MAP_GROUP_CATEGORY, cx)
+        let category = captioned(key::MAP_GROUP_CATEGORY, cx)
             .child(self.category_select(cx))
             .when(self.new_category(), |part| part.child(text_field(&self.category_name, t(cx, key::MAP_CATEGORY_NAME))));
-        let buttons = h_flex()
-            .justify_end()
-            .gap(tk.u(2.))
-            .child(
-                button("map-group-cancel", t(cx, key::MAP_GROUP_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
-                    .on_press(cx.listener(|editor, _, window, cx| editor.close(window, cx))),
-            )
-            .child(
-                button("map-group-save", t(cx, key::MAP_GROUP_SAVE), Variant::Solid, Role::Accent, Size::Md, cx)
-                    .on_press_unless(!self.ready(cx), cx.listener(|editor, _, window, cx| editor.keep(window, cx))),
-            );
-        v_flex()
-            .p(tk.u(4.))
-            .gap(tk.u(4.))
-            .child(part(key::MAP_GROUP_NAME, cx).child(text_field(&self.name, t(cx, key::MAP_GROUP_NAME))))
+        form(cx)
+            .child(captioned(key::MAP_GROUP_NAME, cx).child(text_field(&self.name, t(cx, key::MAP_GROUP_NAME))))
             .child(category)
-            .child(part(key::MAP_GROUP_COLOR, cx).child(self.swatches(cx)))
-            .child(icon)
-            .child(buttons)
+            .child(captioned(key::MAP_GROUP_COLOR, cx).child(self.swatches(cx)))
+            .child(captioned(key::MAP_ICON, cx).child(self.icon_row(window, cx)))
+            .child(form_buttons(&self.dialog, key::MAP_GROUP_CANCEL, key::MAP_GROUP_SAVE, Self::keep, self.ready(cx), cx))
     }
 }

@@ -8,7 +8,7 @@ use tweak_ui::{
     widgets::{ListBox, Press, clipped, list_option, text},
 };
 
-use super::{Sidebar, hiding_pack, menu::Spot, note, section};
+use super::{Sidebar, hiding_pack, menu::MenuTarget, note, section};
 use crate::{
     map::{board::Board, group, packs::pack_badge},
     ui::{key, text::t},
@@ -44,7 +44,7 @@ impl Sidebar {
             .map(|index| {
                 let pin = &map.pins[index];
                 list_option(("map-hidden-pin", index), pin.name.clone(), board.selected == Some(index), cx)
-                    .on_mouse_down(MouseButton::Right, self.on_right(Spot::Hidden(index), cx))
+                    .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Hidden(index), cx))
                     .h(px(28.))
                     .pl(tk.u(8.))
                     .pr(tk.u(3.5))

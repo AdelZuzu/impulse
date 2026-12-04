@@ -4,7 +4,10 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PinEdit, Saved, UserPin, flip, stamp};
+use super::{
+    PinEdit, Saved, UserPin,
+    records::{delete, flip, is_on, live, stamp, touch},
+};
 use crate::storage;
 
 /// From the user's layer: a record of the built-in map of that id, or one of the layer's own.
@@ -91,10 +94,9 @@ impl Saved {
 
     /// My map's group `id` as the editor left it; `color` `None`, its category's.
     pub fn edit_group(&mut self, id: &str, name: String, category: Link, color: Option<u32>, icon: Option<IconRef>) {
-        if let Some(group) = self.mine.get_mut().groups.iter_mut().find(|group| *group.id == *id && !group.deleted) {
-            (group.name, group.category, group.color, group.icon) = (name, category, color, icon);
-            group.updated = stamp(group.updated);
-        }
+        touch(&mut self.mine.get_mut().groups, id, |group| {
+            (group.name, group.category, group.color, group.icon) = (name, category, color, icon)
+        });
     }
 
     /// Deletes My map's group `id`; its pins stay, of no group.
@@ -104,52 +106,48 @@ impl Saved {
         for pin in pins {
             self.edit_pin(&pin, PinEdit::Group(None));
         }
-        if let Some(group) = self.mine.get_mut().groups.iter_mut().find(|group| *group.id == *id && !group.deleted) {
-            (group.deleted, group.updated) = (true, stamp(group.updated));
-        }
+        delete(&mut self.mine.get_mut().groups, id);
     }
 
     pub fn edit_category(&mut self, id: &str, name: String, color: u32) {
-        if let Some(category) = self.mine.get_mut().categories.iter_mut().find(|category| *category.id == *id && !category.deleted) {
-            (category.name, category.color, category.updated) = (name, color, stamp(category.updated));
-        }
+        touch(&mut self.mine.get_mut().categories, id, |category| (category.name, category.color) = (name, color));
     }
 
     /// Deletes My map's category `id` with its groups; their pins stay, of no group.
     pub fn delete_category(&mut self, id: &str) {
         let home = Link::Own(id.to_owned());
-        let groups: Vec<Rc<str>> =
-            self.mine.groups.iter().filter(|group| !group.deleted && group.category == home).map(|group| group.id.clone()).collect();
+        let groups: Vec<Rc<str>> = live(&self.mine.groups).filter(|group| group.category == home).map(|group| group.id.clone()).collect();
         for group in groups {
             self.delete_group(&group);
         }
-        if let Some(category) = self.mine.get_mut().categories.iter_mut().find(|category| *category.id == *id && !category.deleted) {
-            (category.deleted, category.updated) = (true, stamp(category.updated));
-        }
+        delete(&mut self.mine.get_mut().categories, id);
     }
 
     /// A copy's is its original's.
     pub fn found_mine(&self, pin: &UserPin) -> bool {
         match pin.stands_for() {
             Some(original) => self.found(original),
-            None => self.progress.mine.get(&*pin.id).is_some_and(|flag| flag.on),
+            None => is_on(&self.progress.mine, &pin.id),
         }
     }
 
     /// Marks the user's pin `id` found or not; one already so keeps its stamp. Whether it changed.
     pub fn set_found_mine(&mut self, id: &str, on: bool) -> bool {
-        let changes = self.pin(id).is_some_and(|pin| self.found_mine(pin) != on);
-        if changes {
-            self.toggle_found_mine(id);
+        let Some(pin) = self.pin(id) else { return false };
+        if self.found_mine(pin) == on {
+            return false;
         }
-        changes
-    }
-
-    pub fn toggle_found_mine(&mut self, id: &str) {
-        let Some(pin) = self.pin(id) else { return };
         match pin.stands_for().map(str::to_owned) {
             Some(original) => self.toggle_found(&original),
             None => flip(&mut self.progress.get_mut().mine, id),
+        }
+        true
+    }
+
+    pub fn toggle_found_mine(&mut self, id: &str) {
+        if let Some(pin) = self.pin(id) {
+            let on = !self.found_mine(pin);
+            self.set_found_mine(id, on);
         }
     }
 }

@@ -6,13 +6,13 @@ use serde_json::json;
 use super::*;
 use crate::{
     map::state::{
-        self, About, Current, Diff, Fit, Layers, Link, PinEdit, Saved, Share, Tally, pack_of,
+        self, CurrentView, GroupDiff, Layers, Link, PackFit, PackInfo, PackShare, PinEdit, Saved, Tally, pack_of,
         tests::{id, pin},
     },
     storage::Paths,
 };
 
-const PROGRESS: Share = Share { progress: true, views: false };
+const PROGRESS: PackShare = PackShare { progress: true, views: false };
 
 fn data(name: &str) -> (PathBuf, Paths) {
     let dir = std::env::temp_dir().join(format!("impulse-pack-{name}-{}", std::process::id()));
@@ -24,8 +24,8 @@ fn map() -> Map {
     Map { pins: vec![pin("p1"), pin("p2")], ..state::tests::map() }
 }
 
-fn about(name: &str) -> About {
-    About { name: name.to_owned(), author: "me".to_owned(), ..About::default() }
+fn about(name: &str) -> PackInfo {
+    PackInfo { name: name.to_owned(), author: "me".to_owned(), ..PackInfo::default() }
 }
 
 /// A zip of `files` by name.
@@ -64,7 +64,7 @@ fn my_map_travels_as_a_pack_with_its_media_and_its_progress_only_when_asked() {
     assert_eq!(export.media.len(), 2, "the shot and the icon worn, not the other");
     let first = saved.exported().unwrap().clone();
     assert_eq!((first.revision, first.id.len()), (1, 32));
-    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), Share::default());
+    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), PackShare::default());
     assert_eq!((&saved.exported().unwrap().id, saved.exported().unwrap().revision), (&first.id, 2), "the same pack, one on");
     let file = mine.join("camps.impack");
     write(&file, &export, &paths.map_media()).unwrap();
@@ -75,11 +75,11 @@ fn my_map_travels_as_a_pack_with_its_media_and_its_progress_only_when_asked() {
     write(&file, &export, &paths.map_media()).unwrap();
     let offer = read(&file).unwrap();
     assert_eq!((offer.about.revision, offer.about.name.as_str(), offer.title.as_str(), offer.has_progress()), (3, "Camps", "Rivers", true));
-    assert_eq!(saved.fit(&offer, &id("m")), Fit::Own);
-    assert_eq!(saved.fit(&offer, &id("n")), Fit::Elsewhere);
+    assert_eq!(saved.fit(&offer, &id("m")), PackFit::Own);
+    assert_eq!(saved.fit(&offer, &id("n")), PackFit::Elsewhere);
 
     let mut friend = Saved::load(&other, &id("m"), &map);
-    assert_eq!(friend.fit(&offer, &id("m")), Fit::New);
+    assert_eq!(friend.fit(&offer, &id("m")), PackFit::New);
     install(&offer, &other.map_media(), &other.map_files(&id("m"))).unwrap();
     assert!(other.map_media().join(&shot).is_file() && other.map_media().join(&icon_name).is_file());
     assert!(!other.map_media().join(&unused).exists());
@@ -88,13 +88,16 @@ fn my_map_travels_as_a_pack_with_its_media_and_its_progress_only_when_asked() {
     friend.flush();
     let back = Saved::load(&other, &id("m"), &map);
     let [pack] = back.packs() else { panic!("one pack, got {}", back.packs().len()) };
-    assert_eq!((&pack.about, pack.hidden.as_slice(), pack.updated > 0), (&offer.about, &["p2".to_owned()][..], true));
+    assert_eq!(
+        (&pack.about, pack.hidden.iter().map(String::as_str).collect::<Vec<_>>(), pack.updated > 0),
+        (&offer.about, vec!["p2"], true)
+    );
     assert!(back.found("p1"));
 
-    let preview = saved.export(&id("m"), "Rivers", about("Camps"), Share::default());
+    let preview = saved.export(&id("m"), "Rivers", about("Camps"), PackShare::default());
     assert_eq!(saved.exported().unwrap().revision, 3, "a look at it bumps nothing");
     zip(&file, &[(PACK, &preview.json)]);
-    assert_eq!(back.fit(&read(&file).unwrap(), &id("m")), Fit::Newer(3));
+    assert_eq!(back.fit(&read(&file).unwrap(), &id("m")), PackFit::Newer(3));
     fs::remove_dir_all(mine).unwrap();
     fs::remove_dir_all(theirs).unwrap();
 }
@@ -128,7 +131,7 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     assert!(layers.hides(1) && !friend.hidden("p2"), "the pack hides p2, the friend did not");
     assert_eq!(layers.group((0, 0)).tally.total, 1, "p1 counts once, through the friend's copy on top");
     assert_eq!(layers.packs[pack.as_str()], Tally { total: 2, found: 1 });
-    assert_eq!(layers.group((0, 0)).diff, Diff { added: 1, hidden: 1 }, "its copy of p1; p2 it hides, p1 the friend does");
+    assert_eq!(layers.group((0, 0)).diff, GroupDiff { added: 1, hidden: 1 }, "its copy of p1; p2 it hides, p1 the friend does");
     assert_eq!(layers.pack_hides[pack.as_str()], 1);
     friend.set_original(true);
     assert!(friend.pin(&key(&tent)).is_none() && !friend.hides("p2") && friend.pack_on(&pack), "ORIGINAL: no pack shows, its switch kept");
@@ -156,7 +159,7 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     friend.flush();
     let back = Saved::load(&other, &id("m"), &map);
     assert!(back.packs().is_empty() && back.pin(&copy).is_some() && back.pack_on(&pack));
-    assert_eq!(back.fit(&offer, &id("m")), Fit::New, "taken in again as new");
+    assert_eq!(back.fit(&offer, &id("m")), PackFit::New, "taken in again as new");
     fs::remove_dir_all(mine).unwrap();
     fs::remove_dir_all(theirs).unwrap();
 }
@@ -175,7 +178,7 @@ fn my_own_export_puts_my_map_back_as_it_was() {
     saved.save_view("Kept".to_owned(), false);
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("mine.impack");
-    write(&file, &saved.reserve(&id("m"), "Rivers", about("Mine"), Share { progress: true, views: true }), &paths.map_media()).unwrap();
+    write(&file, &saved.reserve(&id("m"), "Rivers", about("Mine"), PackShare { progress: true, views: true }), &paths.map_media()).unwrap();
     let stamp = saved.pin(&kept).unwrap().updated;
 
     saved.edit_pin(&edited, PinEdit::Name("After".to_owned()));
@@ -212,7 +215,7 @@ fn a_pack_brings_its_authors_views_which_show_while_it_is_on() {
     author.save_view("Tents only".to_owned(), false);
     fs::create_dir_all(&mine).unwrap();
     let file = mine.join("tents.impack");
-    let export = author.reserve(&id("m"), "Rivers", about("Tents"), Share { progress: false, views: true });
+    let export = author.reserve(&id("m"), "Rivers", about("Tents"), PackShare { progress: false, views: true });
     assert_eq!(export.counts.views, 1);
     write(&file, &export, &paths.map_media()).unwrap();
     let offer = read(&file).unwrap();
@@ -223,10 +226,10 @@ fn a_pack_brings_its_authors_views_which_show_while_it_is_on() {
     let pack = offer.about.id.clone();
     let (layers, theirs_group) = (Layers::new(&map, &friend), Link::Own(format!("{pack}/{tents}")));
     friend.apply_pack_view(0, 0);
-    assert_eq!(friend.current(&map, &layers, false), Current::Pack { pack: 0, at: 0, changed: false });
+    assert_eq!(friend.current(&map, &layers, false), CurrentView::Pack { pack: 0, at: 0, changed: false });
     assert!(!friend.view().hides(&theirs_group) && friend.view().hides(&Link::Map("g".to_owned())), "its groups under its keys");
     friend.view_mut().hide(&theirs_group, true);
-    assert!(matches!(friend.current(&map, &layers, false), Current::Pack { changed: true, .. }));
+    assert!(matches!(friend.current(&map, &layers, false), CurrentView::Pack { changed: true, .. }));
     friend.reset_view();
     assert!(friend.views().is_empty() && friend.active_view().is_some_and(|view| view.name == "Tents only"), "never the user's");
     friend.toggle_pack(&pack);

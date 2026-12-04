@@ -6,7 +6,6 @@ use gpui_kit::{
     component::{
         h_flex,
         input::{InputEvent, InputState},
-        v_flex,
     },
     prelude::*,
     px,
@@ -14,8 +13,8 @@ use gpui_kit::{
 use i18n::Key;
 use model::Ref;
 use tweak_ui::{
-    Role, Text, tokens,
-    widgets::{DialogHandle, Press, Size, Variant, button, checkbox, clipped, control, eyebrow, text, text_field},
+    Text, tokens,
+    widgets::{DialogHandle, Press, checkbox, clipped, control, text, text_field},
 };
 
 use super::{found, groups, regions};
@@ -23,8 +22,8 @@ use crate::{
     Load,
     map::board::Board,
     ui::{
-        dialog::{show, titled},
-        input::input,
+        dialog::{Kept, captioned, form, form_buttons, show, titled},
+        input::{input, trimmed},
         key,
         text::t,
     },
@@ -68,19 +67,9 @@ impl ViewEditor {
         self.name.update(cx, |name, cx| name.focus(window, cx));
     }
 
-    fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
-    }
-
-    fn named(&self, cx: &App) -> Option<String> {
-        Some(self.name.read(cx).value().trim().to_owned()).filter(|name| !name.is_empty())
-    }
-
     /// Saves or renames on the map it opened on; while that map loads again, it waits open.
     fn keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.named(cx) else { return };
+        let Some(name) = trimmed(&self.name, cx) else { return };
         let (map, rename, look) = (self.map.clone(), self.rename.clone(), self.look);
         let done = self.board.update(cx, |board, cx| {
             if board.id() != map.as_ref() {
@@ -99,7 +88,7 @@ impl ViewEditor {
             true
         });
         if done {
-            self.close(window, cx);
+            self.dialog.close(window, cx);
         }
     }
 
@@ -132,9 +121,7 @@ impl ViewEditor {
         let layers =
             h_flex().gap(tk.u(2.)).child(ticked).child(clipped("map-view-look", Text::Name, layers(view.look, cx)).flex_1().min_w_0());
         Some(
-            v_flex()
-                .gap(tk.u(2.))
-                .child(eyebrow(t(cx, key::MAP_VIEW_KEEPS), cx))
+            captioned(key::MAP_VIEW_KEEPS, cx)
                 .child(line("map-view-groups", key::MAP_VIEW_GROUPS, groups(&view.filters, &board.layers, cx)))
                 .children(regions(&view.filters, map, cx).map(|regions| line("map-view-regions", key::MAP_REGIONS, regions)))
                 .child(line("map-view-found", key::MAP_VIEW_FOUND, found(&view.filters, cx)))
@@ -159,29 +146,10 @@ fn layers(look: Look, cx: &App) -> SharedString {
 
 impl Render for ViewEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tk = tokens(cx);
         let save = if self.rename.is_some() { key::MAP_VIEW_RENAME } else { key::MAP_VIEW_SAVE };
-        let buttons = h_flex()
-            .justify_end()
-            .gap(tk.u(2.))
-            .child(
-                button("map-view-cancel", t(cx, key::MAP_VIEW_CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
-                    .on_press(cx.listener(|editor, _, window, cx| editor.close(window, cx))),
-            )
-            .child(
-                button("map-view-keep", t(cx, save), Variant::Solid, Role::Accent, Size::Md, cx)
-                    .on_press_unless(self.named(cx).is_none(), cx.listener(|editor, _, window, cx| editor.keep(window, cx))),
-            );
-        v_flex()
-            .p(tk.u(4.))
-            .gap(tk.u(4.))
-            .child(
-                v_flex()
-                    .gap(tk.u(2.))
-                    .child(eyebrow(t(cx, key::MAP_VIEW_NAME), cx))
-                    .child(text_field(&self.name, t(cx, key::MAP_VIEW_NAME))),
-            )
+        form(cx)
+            .child(captioned(key::MAP_VIEW_NAME, cx).child(text_field(&self.name, t(cx, key::MAP_VIEW_NAME))))
             .children(self.rename.is_none().then(|| self.keeps(cx)).flatten())
-            .child(buttons)
+            .child(form_buttons(&self.dialog, key::MAP_VIEW_CANCEL, save, Self::keep, trimmed(&self.name, cx).is_some(), cx))
     }
 }

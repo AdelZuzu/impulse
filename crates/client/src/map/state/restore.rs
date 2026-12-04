@@ -4,42 +4,16 @@ use anyhow::Result;
 use model::Map;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use super::{Offer, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, UserPin, stamp};
-
-/// A record of My map: kept by id, stamped, deleted as a tombstone.
-trait Record {
-    fn id(&self) -> &str;
-    fn updated(&self) -> u64;
-    fn deleted(&self) -> bool;
-    fn mark(&mut self, updated: u64, deleted: bool);
-}
-
-macro_rules! record {
-    ($($kind:ty),*) => {$(
-        impl Record for $kind {
-            fn id(&self) -> &str {
-                &self.id
-            }
-            fn updated(&self) -> u64 {
-                self.updated
-            }
-            fn deleted(&self) -> bool {
-                self.deleted
-            }
-            fn mark(&mut self, updated: u64, deleted: bool) {
-                (self.updated, self.deleted) = (updated, deleted);
-            }
-        }
-    )*};
-}
-
-record!(OwnCategory, OwnGroup, OwnIcon, UserPin);
+use super::{
+    Pack, PackFile, Saved,
+    records::{Record, ids_on, stamp, tombstone},
+};
 
 impl Saved {
     /// My map as `offer`, one of its own exports, holds it: its categories, groups, pins and hidden pins, the rest
     /// deleted; My icons and views only added back, as an export leaves out icons not worn and views unless asked.
     /// Found only added, when `progress`.
-    pub fn restore(&mut self, map: &Map, offer: &Offer, progress: bool) -> Result<()> {
+    pub fn restore(&mut self, map: &Map, offer: &PackFile, progress: bool) -> Result<()> {
         let Pack { layer, hidden, views, .. } = Pack::parse(&offer.json)?;
         self.add_views(views);
         let own: HashSet<String> = layer.pins.iter().map(|pin| pin.id.to_string()).collect();
@@ -52,11 +26,12 @@ impl Saved {
         put(&mut mine.icons, layer.icons, |_, _| {});
         // A file has no account ids: a later import must still find the pin.
         put(&mut mine.pins, layer.pins, |kept, pin| pin.account.clone_from(&kept.account));
-        let hidden: HashSet<String> = hidden.into_iter().collect();
-        let shown = self.progress.hidden.iter().filter(|(id, flag)| flag.on && !hidden.contains(*id)).map(|(id, _)| id.clone());
-        let flips: Vec<String> = shown.chain(hidden.iter().filter(|id| !self.hidden(id)).cloned()).collect();
-        for id in flips {
-            self.toggle_hidden(&id);
+        let shown: Vec<String> = ids_on(&self.progress.hidden).filter(|id| !hidden.contains(*id)).cloned().collect();
+        for id in &shown {
+            self.set_hidden(id, false);
+        }
+        for id in &hidden {
+            self.set_hidden(id, true);
         }
         if let Some(found) = offer.found.as_ref().filter(|_| progress) {
             self.add_found(map, found, |id| own.contains(id).then(|| id.to_owned()));
@@ -68,9 +43,7 @@ impl Saved {
 /// What `file` lacks of `kept`, deleted.
 fn retire<T: Record>(kept: &mut [T], file: &[T]) {
     let wanted: HashSet<&str> = file.iter().map(Record::id).collect();
-    for record in kept.iter_mut().filter(|record| !record.deleted() && !wanted.contains(record.id())) {
-        record.mark(stamp(record.updated()), true);
-    }
+    kept.iter_mut().filter(|record| !record.deleted() && !wanted.contains(record.id())).for_each(tombstone);
 }
 
 /// `file`'s records as it holds them, stamped past what they replace; one unchanged since keeps its stamp. `keep`

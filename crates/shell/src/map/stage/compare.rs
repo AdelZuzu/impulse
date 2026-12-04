@@ -27,8 +27,7 @@ const BARB: (f64, f64) = (7., 0.45);
 // How far off the view a mark may be and still reach into it.
 const REACH: f64 = 48.;
 
-/// A point on the window.
-type Spot = gpui_kit::Point<gpui_kit::Pixels>;
+type WindowPoint = gpui_kit::Point<gpui_kit::Pixels>;
 
 impl Stage {
     #[expect(clippy::too_many_arguments, reason = "what a frame holds, the camera and its look over the window")]
@@ -90,7 +89,7 @@ fn head((x, y): Pixel) -> Pixel {
 
 /// A line from the head at `from` to the head at `to`, each end short of its head, barbed at `to`; none when the
 /// heads are too close for it.
-fn paint_arrow(from: Pixel, to: Pixel, place: &impl Fn(Pixel) -> Spot, ink: Hsla, window: &mut Window) -> bool {
+fn paint_arrow(from: Pixel, to: Pixel, place: &impl Fn(Pixel) -> WindowPoint, ink: Hsla, window: &mut Window) -> bool {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let length = dx.hypot(dy);
     let short = HEAD_RADIUS + RING;

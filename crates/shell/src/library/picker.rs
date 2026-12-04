@@ -28,7 +28,7 @@ use tweak_ui::{
 
 use super::{Found, Library};
 use crate::ui::{
-    dialog::{card, show},
+    dialog::{Kept, card, show},
     input::input,
     key,
     text::{t, tf},
@@ -107,7 +107,7 @@ impl GamePicker {
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
-        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+        self.dialog.is_open(cx)
     }
 
     fn title(&self) -> Key {
@@ -249,9 +249,7 @@ impl GamePicker {
 
     /// Closes the dialog, as entering the overlay does.
     pub fn dismiss(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 

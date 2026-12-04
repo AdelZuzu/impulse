@@ -5,7 +5,7 @@ mod editor;
 mod picker;
 mod reminder;
 
-use client::map::state::{Builtin, Current, Filters, Layers, Tally};
+use client::map::state::{Builtin, CurrentView, Filters, Layers, Tally};
 use gpui_kit::{
     App, Div, Entity, FocusHandle, SharedString,
     component::{h_flex, v_flex},
@@ -28,12 +28,12 @@ use crate::ui::{
 };
 
 /// What VIEW shows: the user's view by name, a built-in one or CUSTOM with how many places show.
-pub fn face(map: &Map, board: &Board, current: Current, cx: &App) -> SharedString {
+pub fn face(map: &Map, board: &Board, current: CurrentView, cx: &App) -> SharedString {
     match current {
-        Current::Own { at, .. } => board.saved.views()[at].name.clone().into(),
-        Current::Pack { pack, at, .. } => board.saved.packs()[pack].views()[at].name.clone().into(),
-        Current::Builtin(view) => builtin(view, board.tally(), cx),
-        Current::Custom => counted(key::MAP_VIEW_CUSTOM, board.shown_places(map), cx),
+        CurrentView::Own { at, .. } => board.saved.views()[at].name.clone().into(),
+        CurrentView::Pack { pack, at, .. } => board.saved.packs()[pack].views()[at].name.clone().into(),
+        CurrentView::Builtin(view) => builtin(view, board.tally(), cx),
+        CurrentView::Custom => counted(key::MAP_VIEW_CUSTOM, board.shown_places(map), cx),
     }
 }
 

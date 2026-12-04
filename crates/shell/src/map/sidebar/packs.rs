@@ -3,14 +3,14 @@
 
 use std::rc::Rc;
 
-use client::map::state::{Diff, UserPin};
+use client::map::state::{GroupDiff, UserPin};
 use gpui_kit::{AnyElement, App, Context, IntoElement, MouseButton, Window, component::h_flex, prelude::*};
 use tweak_ui::{
     Role, tokens,
     widgets::{Press, Size, Variant, button, checkbox, note},
 };
 
-use super::{Sidebar, changed, menu::Spot, note as count, section, tally};
+use super::{Sidebar, changed, menu::MenuTarget, note as count, section, tally};
 use crate::{
     Load,
     map::{
@@ -38,7 +38,7 @@ impl Sidebar {
             let hidden = board.layers.pack_hides.get(id.as_str()).copied().unwrap_or(0);
             let note = h_flex()
                 .gap(tokens(cx).u(2.))
-                .child(changed(Diff { added: pins.total, hidden }, cx))
+                .child(changed(GroupDiff { added: pins.total, hidden }, cx))
                 .when(pins.found > 0, |row| row.child(count(tally(pins), cx)));
             let folded = id.clone();
             let header = section(
@@ -56,7 +56,7 @@ impl Sidebar {
                 }),
                 cx,
             )
-            .on_mouse_down(MouseButton::Right, self.on_right(Spot::Pack(id.clone()), cx));
+            .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Pack(id.clone()), cx));
             rows.push(header.into_any_element());
             if open {
                 // An off pack's groups are not in the layers: none of its pins is listed.

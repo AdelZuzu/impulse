@@ -51,12 +51,12 @@ pub static MAP_TOUR: Tour = Tour {
     ],
 };
 
-/// A tour's title, the words HELP's search finds it by (none: HELP does not list it), a text per step.
+/// A tour's title, the words HELP's search finds it by (none: HELP does not list it), a text per step in its order.
 pub struct Guided {
     pub tour: &'static Tour,
     pub title: Key,
     pub keywords: Option<Key>,
-    pub steps: &'static [(&'static str, Key)],
+    pub steps: &'static [Key],
 }
 
 pub static TOURS: [Guided; 2] = [
@@ -65,15 +65,15 @@ pub static TOURS: [Guided; 2] = [
         title: key::TOUR_ONBOARDING,
         keywords: Some(key::TOUR_ONBOARDING_KEYWORDS),
         steps: &[
-            ("search", key::TOUR_ONBOARDING_SEARCH),
-            ("add", key::TOUR_ONBOARDING_ADD),
-            ("links", key::TOUR_ONBOARDING_LINKS),
-            ("log", key::TOUR_ONBOARDING_LOG),
-            ("hotkey", key::TOUR_ONBOARDING_HOTKEY),
-            ("hotkeys", key::TOUR_ONBOARDING_HOTKEYS),
-            ("settings", key::TOUR_ONBOARDING_SETTINGS),
-            ("remote", key::TOUR_ONBOARDING_REMOTE),
-            ("help", key::TOUR_ONBOARDING_HELP),
+            key::TOUR_ONBOARDING_SEARCH,
+            key::TOUR_ONBOARDING_ADD,
+            key::TOUR_ONBOARDING_LINKS,
+            key::TOUR_ONBOARDING_LOG,
+            key::TOUR_ONBOARDING_HOTKEY,
+            key::TOUR_ONBOARDING_HOTKEYS,
+            key::TOUR_ONBOARDING_SETTINGS,
+            key::TOUR_ONBOARDING_REMOTE,
+            key::TOUR_ONBOARDING_HELP,
         ],
     },
     Guided {
@@ -81,13 +81,13 @@ pub static TOURS: [Guided; 2] = [
         title: key::TOUR_MAP,
         keywords: None,
         steps: &[
-            ("view", key::TOUR_MAP_VIEW),
-            ("menus", key::TOUR_MAP_MENUS),
-            ("layers", key::TOUR_MAP_LAYERS),
-            ("more", key::TOUR_MAP_MORE),
-            ("pin-here", key::TOUR_MAP_PIN_HERE),
-            ("packs", key::TOUR_MAP_PACKS),
-            ("again", key::TOUR_MAP_AGAIN),
+            key::TOUR_MAP_VIEW,
+            key::TOUR_MAP_MENUS,
+            key::TOUR_MAP_LAYERS,
+            key::TOUR_MAP_MORE,
+            key::TOUR_MAP_PIN_HERE,
+            key::TOUR_MAP_PACKS,
+            key::TOUR_MAP_AGAIN,
         ],
     },
 ];
@@ -113,7 +113,9 @@ pub fn title(tour: &str) -> Option<Key> {
 }
 
 pub fn step(tour: &str, step: &str) -> Option<Key> {
-    guided(tour)?.steps.iter().find(|(id, _)| *id == step).map(|&(_, text)| text)
+    let guided = guided(tour)?;
+    let at = guided.tour.steps.iter().position(|shown| shown.id == step)?;
+    guided.steps.get(at).copied()
 }
 
 #[cfg(test)]
@@ -123,8 +125,8 @@ mod tests {
     #[test]
     fn every_step_has_its_text_and_every_text_a_step() {
         for guided in &TOURS {
-            let ids: Vec<_> = guided.tour.steps.iter().map(|step| step.id).collect();
-            assert_eq!(ids, guided.steps.iter().map(|&(id, _)| id).collect::<Vec<_>>(), "{}", guided.tour.id);
+            let ids: Vec<_> = guided.tour.steps.iter().map(|step| format!("tour-{}-{}", guided.tour.id, step.id)).collect();
+            assert_eq!(ids, guided.steps.iter().map(|text| text.0).collect::<Vec<_>>());
         }
     }
 }

@@ -14,7 +14,7 @@ use tweak_ui::{
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{show, titled},
+        dialog::{Kept, show, titled},
         input::filter_input,
         key,
     },
@@ -54,7 +54,7 @@ impl Help {
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialog.as_ref().is_some_and(|dialog| dialog.is_open(cx)) {
+        if self.dialog.is_open(cx) {
             return;
         }
         let (filter, typed) = filter_input(key::HELP_FILTER, window, cx);

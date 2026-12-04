@@ -8,7 +8,7 @@ use tweak_ui::{
     widgets::{ListBox, Press, checkbox, clipped, hint, list_option},
 };
 
-use super::{ICON, Sidebar, menu::Spot, note, section};
+use super::{ICON, Sidebar, menu::MenuTarget, note, section};
 use crate::{
     map::{
         board::{Board, Place},
@@ -75,7 +75,7 @@ impl Sidebar {
                 let color = legible(board.layers.color_of(mark), cx);
                 let glyph = self.images.glyph(board.icon(board.layers.face_of(mark), cx), color, ICON, window, cx);
                 list_option(("map-mark", index), label.clone(), current == Some(index), cx)
-                    .on_mouse_down(MouseButton::Right, self.on_right(Spot::Place(Place::Mine(id.clone())), cx))
+                    .on_mouse_down(MouseButton::Right, self.on_right(MenuTarget::Place(Place::Mine(id.clone())), cx))
                     .h(px(28.))
                     .pl(tk.u(8.))
                     .pr(tk.u(3.5))

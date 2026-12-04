@@ -1,33 +1,32 @@
 //! The sidebar's right-click menu: what the row under the press offers, each a command of the board or a dialog. A row
-//! names itself (`Spot`) as the press passes it on the way to the sidebar's menu; on no row, the tree's commands.
+//! names itself (`MenuTarget`) as the press passes it on the way to the sidebar's menu; on no row, the tree's commands.
 
 use std::rc::Rc;
 
 use client::map::state::{Hide, Link, Tally, View, pack_of};
 use gpui_kit::{App, Context, Div, MouseDownEvent, Stateful, Window, prelude::*};
-use i18n::{Arg, Key};
+use i18n::Key;
 use model::Map;
 use tweak_ui::widgets::{ContextMenu, Item, context_menu};
 
-use super::{Sidebar, tree::fold};
+use super::{
+    Sidebar,
+    tree::{FoldKey, fold},
+};
 use crate::{
     Load,
     map::{
         board::{Board, Place},
         groups::{CategoryEditor, GroupEditor},
     },
-    ui::{
-        dialog::ask,
-        key,
-        text::{t, tf},
-    },
+    ui::{dialog::ask, key, text::t},
 };
 
 /// What a right press was on.
 #[derive(Clone)]
-pub(super) enum Spot {
+pub(super) enum MenuTarget {
     /// A category by its fold key.
-    Category(Result<usize, Link>),
+    Category(FoldKey),
     Group(Link),
     Place(Place),
     /// A map's pin in HIDDEN PINS.
@@ -64,9 +63,9 @@ enum Command {
 
 /// A menu's items and what each does.
 #[derive(Default)]
-struct Offer(Vec<(Item, Command)>);
+struct MenuItems(Vec<(Item, Command)>);
 
-impl Offer {
+impl MenuItems {
     fn push(&mut self, item: Item, command: Command) {
         self.0.push((item, command));
     }
@@ -108,13 +107,13 @@ impl Offer {
 
 impl Sidebar {
     /// A row's right press: what the menu it opens is for.
-    pub(super) fn on_right(&self, spot: Spot, cx: &Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
-        cx.listener(move |sidebar, _, _, _| sidebar.spot = Some(spot.clone()))
+    pub(super) fn on_right(&self, row: MenuTarget, cx: &Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |sidebar, _, _, _| sidebar.menu_for = Some(row.clone()))
     }
 
     /// `body`, with the menu of the row a right press was on.
     pub(super) fn with_menu(&self, body: Stateful<Div>, map: &Map, board: &Board, cx: &Context<Self>) -> ContextMenu {
-        let offer = if self.menu_open { self.offer(map, board, cx) } else { Offer::default() };
+        let offer = if self.menu_open { self.offer(map, board, cx) } else { MenuItems::default() };
         let (items, commands): (Vec<Item>, Vec<Command>) = offer.0.into_iter().unzip();
         let (picked, opened) = (cx.weak_entity(), cx.weak_entity());
         let pick = move |at: usize, window: &mut Window, cx: &mut App| {
@@ -125,21 +124,21 @@ impl Sidebar {
             _ = opened.update(cx, |sidebar, cx| {
                 sidebar.menu_open = open;
                 if !open {
-                    sidebar.spot = None;
+                    sidebar.menu_for = None;
                 }
                 cx.notify();
             });
         })
     }
 
-    fn offer(&self, map: &Map, board: &Board, cx: &App) -> Offer {
-        let mut offer = Offer::default();
-        match &self.spot {
-            Some(Spot::Category(key)) => offer_category(key, board, &mut offer, cx),
-            Some(Spot::Group(id)) => offer_group(id, board, &mut offer, cx),
-            Some(Spot::Place(place)) => offer_place(place, map, board, &mut offer, cx),
-            Some(Spot::Hidden(index)) => offer_hidden(*index, map, board, &mut offer, cx),
-            Some(Spot::Pack(id)) => offer_pack(id, board, &mut offer, cx),
+    fn offer(&self, map: &Map, board: &Board, cx: &App) -> MenuItems {
+        let mut offer = MenuItems::default();
+        match &self.menu_for {
+            Some(MenuTarget::Category(key)) => offer_category(key, board, &mut offer, cx),
+            Some(MenuTarget::Group(id)) => offer_group(id, board, &mut offer, cx),
+            Some(MenuTarget::Place(place)) => offer_place(place, map, board, &mut offer, cx),
+            Some(MenuTarget::Hidden(index)) => offer_hidden(*index, map, board, &mut offer, cx),
+            Some(MenuTarget::Pack(id)) => offer_pack(id, board, &mut offer, cx),
             None => {}
         }
         // On no row, or one gone since the press.
@@ -174,31 +173,51 @@ impl Sidebar {
                 editor.update(cx, |editor, cx| editor.open(window, cx));
             }
             Command::DeleteGroup(id, name) => {
-                let words = tf(cx, key::MAP_GROUP_DELETE_ASK, &[("name", Arg::Str(&name))]);
                 let delete = move |_: &mut Window, cx: &mut App| _ = weak.update(cx, |board, cx| board.delete_group(&target, &id, cx));
-                ask(key::MAP_GROUP_DELETE_TITLE, words, t(cx, key::MAP_DELETE), delete, window, cx);
+                ask((key::MAP_GROUP_DELETE_TITLE, key::MAP_GROUP_DELETE_ASK, key::MAP_DELETE), &name, delete, window, cx);
             }
             Command::DeleteCategory(id, name) => {
-                let words = tf(cx, key::MAP_CATEGORY_DELETE_ASK, &[("name", Arg::Str(&name))]);
                 let delete = move |_: &mut Window, cx: &mut App| _ = weak.update(cx, |board, cx| board.delete_category(&target, &id, cx));
-                ask(key::MAP_CATEGORY_DELETE_TITLE, words, t(cx, key::MAP_DELETE), delete, window, cx);
+                ask((key::MAP_CATEGORY_DELETE_TITLE, key::MAP_CATEGORY_DELETE_ASK, key::MAP_DELETE), &name, delete, window, cx);
             }
             Command::DeletePin(id, name) => {
-                let words = tf(cx, key::MAP_PIN_DELETE_ASK, &[("name", Arg::Str(&name))]);
                 let delete = move |_: &mut Window, cx: &mut App| _ = weak.update(cx, |board, cx| board.delete_mark(&id, cx));
-                ask(key::MAP_DELETE_PIN, words, t(cx, key::MAP_DELETE), delete, window, cx);
+                ask((key::MAP_DELETE_PIN, key::MAP_PIN_DELETE_ASK, key::MAP_DELETE), &name, delete, window, cx);
             }
             Command::RemovePack(id, name) => {
-                let words = tf(cx, key::MAP_PACK_REMOVE_ASK, &[("name", Arg::Str(&name))]);
                 let sidebar = cx.weak_entity();
                 let remove = move |window: &mut Window, cx: &mut App| {
                     _ = sidebar.update(cx, |sidebar, cx| sidebar.drop_pack(&target, &id, window, cx));
                 };
-                ask(key::MAP_PACK_REMOVE, words, t(cx, key::MAP_PACK_REMOVE_YES), remove, window, cx);
+                ask((key::MAP_PACK_REMOVE, key::MAP_PACK_REMOVE_ASK, key::MAP_PACK_REMOVE_YES), &name, remove, window, cx);
             }
             Command::Details(id) => self.show_details(&id, window, cx),
             Command::Fold(all) => self.fold_all(all, cx),
-            command => board.update(cx, |board, cx| act(command, board, cx)),
+            Command::Show(ids, show) => {
+                board.update(cx, |board, cx| board.filter(|view| ids.iter().for_each(|id| view.hide(id, !show)), cx))
+            }
+            Command::ShowOnly(ids) => {
+                board.update(cx, |board, cx| board.views(|saved, layers| saved.view_mut().show_only(&ids, layers), cx))
+            }
+            Command::Found(category, group, on) => board.update(cx, |board, cx| {
+                let Load::Ready(map) = &board.map else { return };
+                let places = board.places_in(map, |(at, slot)| at == category && group.is_none_or(|group| group == slot));
+                board.set_found(&places, on, cx);
+            }),
+            Command::ToggleFound(place) => board.update(cx, |board, cx| board.toggle_place_found(&place, cx)),
+            Command::Teleport(Place::Map(index)) => board.update(cx, |board, cx| {
+                let Load::Ready(map) = &board.map else { return };
+                if let Some(to) = board.pin_teleport(map, index) {
+                    board.teleport(to, cx);
+                }
+            }),
+            Command::Teleport(Place::Mine(id)) => board.update(cx, |board, cx| board.teleport_to_mark(&id, cx)),
+            Command::Hide(index) => board.update(cx, |board, cx| board.toggle_hidden(index, cx)),
+            Command::ShowAnyway(index) => board.update(cx, |board, cx| board.show_anyway(index, cx)),
+            Command::Copy(index) => board.update(cx, |board, cx| board.clone_pin(index, cx)),
+            Command::Adopt(id) => board.update(cx, |board, cx| board.adopt_mark(&id, cx)),
+            Command::TogglePack(id) => board.update(cx, |board, cx| board.toggle_pack(&id, cx)),
+            Command::Compare => board.update(cx, |board, cx| board.start_compare(cx)),
         }
     }
 
@@ -215,45 +234,7 @@ impl Sidebar {
     }
 }
 
-/// A command the board does alone.
-fn act(command: Command, board: &mut Board, cx: &mut Context<Board>) {
-    match command {
-        Command::Show(ids, show) => board.filter(|view| ids.iter().for_each(|id| view.hide(id, !show)), cx),
-        Command::ShowOnly(ids) => board.views(|saved, layers| saved.view_mut().show_only(&ids, layers), cx),
-        Command::Found(category, group, on) => {
-            let Load::Ready(map) = &board.map else { return };
-            let places = board.places_in(map, |(at, slot)| at == category && group.is_none_or(|group| group == slot));
-            board.set_found(&places, on, cx);
-        }
-        Command::ToggleFound(place) => board.toggle_place_found(&place, cx),
-        Command::Teleport(Place::Map(index)) => {
-            let Load::Ready(map) = &board.map else { return };
-            if let Some(to) = board.pin_teleport(map, index) {
-                board.teleport(to, cx);
-            }
-        }
-        Command::Teleport(Place::Mine(id)) => board.teleport_to_mark(&id, cx),
-        Command::Hide(index) => board.toggle_hidden(index, cx),
-        Command::ShowAnyway(index) => board.show_anyway(index, cx),
-        Command::Copy(index) => board.clone_pin(index, cx),
-        Command::Adopt(id) => board.adopt_mark(&id, cx),
-        Command::TogglePack(id) => board.toggle_pack(&id, cx),
-        Command::Compare => board.start_compare(cx),
-        // Dialogs and the sidebar's own: `Sidebar::run`.
-        Command::NewGroup(_)
-        | Command::NewCategory
-        | Command::EditCategory(_)
-        | Command::DeleteCategory(..)
-        | Command::EditGroup(_)
-        | Command::DeleteGroup(..)
-        | Command::DeletePin(..)
-        | Command::Details(_)
-        | Command::RemovePack(..)
-        | Command::Fold(_) => {}
-    }
-}
-
-fn offer_category(key: &Result<usize, Link>, board: &Board, offer: &mut Offer, cx: &App) {
+fn offer_category(key: &FoldKey, board: &Board, offer: &mut MenuItems, cx: &App) {
     let categories = &board.layers.categories;
     let Some(index) = (0..categories.len()).find(|&index| fold(index, &categories[index].id) == *key) else { return };
     let category = &categories[index];
@@ -269,7 +250,7 @@ fn offer_category(key: &Result<usize, Link>, board: &Board, offer: &mut Offer, c
     }
 }
 
-fn offer_group(id: &Link, board: &Board, offer: &mut Offer, cx: &App) {
+fn offer_group(id: &Link, board: &Board, offer: &mut MenuItems, cx: &App) {
     let Some(at) = board.layers.at(id) else { return };
     let group = board.layers.group(at);
     offer.show(Rc::from([id.clone()]), board.saved.view(), cx);
@@ -281,7 +262,7 @@ fn offer_group(id: &Link, board: &Board, offer: &mut Offer, cx: &App) {
     }
 }
 
-fn offer_place(place: &Place, map: &Map, board: &Board, offer: &mut Offer, cx: &App) {
+fn offer_place(place: &Place, map: &Map, board: &Board, offer: &mut MenuItems, cx: &App) {
     let (found, teleports) = match place {
         Place::Map(index) => (board.saved.found(&map.pins[*index].id), board.pin_teleport(map, *index).is_some()),
         Place::Mine(id) => {
@@ -311,7 +292,7 @@ fn offer_place(place: &Place, map: &Map, board: &Board, offer: &mut Offer, cx: &
 }
 
 /// SHOW ANYWAY while a pack hides it too (it shows it whoever hides it), else SHOW THIS PIN.
-fn offer_hidden(index: usize, map: &Map, board: &Board, offer: &mut Offer, cx: &App) {
+fn offer_hidden(index: usize, map: &Map, board: &Board, offer: &mut MenuItems, cx: &App) {
     if board.saved.pack_hides(&map.pins[index].id) {
         offer.add(key::MAP_PIN_SHOW_ANYWAY, Command::ShowAnyway(index), cx);
     } else {
@@ -319,7 +300,7 @@ fn offer_hidden(index: usize, map: &Map, board: &Board, offer: &mut Offer, cx: &
     }
 }
 
-fn offer_pack(id: &str, board: &Board, offer: &mut Offer, cx: &App) {
+fn offer_pack(id: &str, board: &Board, offer: &mut MenuItems, cx: &App) {
     let Some(pack) = board.saved.pack(id) else { return };
     let toggle = if board.saved.pack_on(id) { key::MAP_PACK_TURN_OFF } else { key::MAP_PACK_TURN_ON };
     offer.add(toggle, Command::TogglePack(id.to_owned()), cx);

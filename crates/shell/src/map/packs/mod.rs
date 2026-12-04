@@ -6,7 +6,7 @@ mod details;
 mod export;
 mod import;
 
-use client::map::state::{Counts, Pack};
+use client::map::state::{Pack, PackCounts};
 use gpui_kit::{App, Context, Div, Role as Aria, SharedString, Stateful, Toggled, prelude::*};
 use i18n::Arg;
 use tweak_ui::{
@@ -33,9 +33,9 @@ fn tick<V: 'static>(id: &'static str, label: SharedString, on: bool, cx: &Contex
 }
 
 /// What a pack holds, in a line.
-fn counts(counts: Counts, cx: &App) -> SharedString {
+fn counts(counts: PackCounts, cx: &App) -> SharedString {
     let count = |n: usize| Arg::Num(n as f64);
-    let Counts { categories, groups, pins, hidden, .. } = counts;
+    let PackCounts { categories, groups, pins, hidden, .. } = counts;
     let counts = [("pins", count(pins)), ("groups", count(groups)), ("categories", count(categories)), ("hidden", count(hidden))];
     tf(cx, key::MAP_PACK_COUNTS, &counts)
 }

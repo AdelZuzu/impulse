@@ -1,5 +1,5 @@
 //! Packs: layers others shared over the map, each kept as taken in at `packs/<id>.json`; and My map as one to share.
-//! What crosses threads (`Export`, `Offer`) holds no `Rc`: the pack itself is read again where the state lives.
+//! What crosses threads (`Export`, `PackFile`) holds no `Rc`: the pack itself is read again where the state lives.
 
 use std::{fs, path::PathBuf, rc::Rc};
 
@@ -8,7 +8,10 @@ use model::{Map, Ref};
 use rustc_hash::FxHashSet as HashSet;
 use serde::{Deserialize, Serialize};
 
-use super::{IconRef, Preset, Saved, SavedView, stamp};
+use super::{
+    IconRef, Preset, Saved, SavedView,
+    records::{Record, flip, ids_on, is_on, live, stamp},
+};
 use crate::{
     map::media,
     storage::{self, MapFiles},
@@ -22,7 +25,7 @@ const FORMAT: u32 = 1;
 #[serde(default)]
 pub struct Pack {
     #[serde(flatten)]
-    pub about: About,
+    pub about: PackInfo,
     /// The map's `Ref` as text, and the map's name when it was made.
     pub map: String,
     pub title: String,
@@ -31,17 +34,16 @@ pub struct Pack {
     pub updated: u64,
     #[serde(flatten)]
     pub(super) layer: Preset,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub hidden: Vec<String>,
+    /// The map's pins it hides.
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub hidden: HashSet<String>,
     /// The author's views, when shared.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) views: Vec<SavedView>,
     /// Removed here: a tombstone, for a later sync.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) deleted: bool,
-    /// In memory: `hidden` as a set, and the initials it is marked with.
-    #[serde(skip)]
-    pub(super) hides: HashSet<String>,
+    /// In memory: the initials it is marked with.
     #[serde(skip)]
     pub badge: Rc<str>,
 }
@@ -49,7 +51,7 @@ pub struct Pack {
 /// A pack's id, the author's revision (one more each export), and its words.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct About {
+pub struct PackInfo {
     pub id: String,
     pub revision: u64,
     pub name: String,
@@ -62,14 +64,14 @@ pub struct About {
 /// A pack's found marks: the map's pins and its own.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Found {
+pub struct PackFound {
     pub map: Vec<String>,
     pub pins: Vec<String>,
 }
 
 /// What a pack holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Counts {
+pub struct PackCounts {
     pub categories: usize,
     pub groups: usize,
     pub pins: usize,
@@ -79,37 +81,37 @@ pub struct Counts {
 
 /// What an export shares besides My map.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Share {
+pub struct PackShare {
     pub progress: bool,
     pub views: bool,
 }
 
 /// My map as a pack, ready to be written.
 pub struct Export {
-    pub about: About,
-    pub counts: Counts,
+    pub about: PackInfo,
+    pub counts: PackCounts,
     pub(crate) json: Vec<u8>,
     pub(crate) found: Option<Vec<u8>>,
     pub(crate) media: Vec<String>,
 }
 
 /// A pack file read and checked, as the import shows it.
-pub struct Offer {
-    pub about: About,
+pub struct PackFile {
+    pub about: PackInfo,
     pub title: String,
-    pub counts: Counts,
+    pub counts: PackCounts,
     pub(crate) map: String,
     pub(crate) file: PathBuf,
     /// `pack.json` as read: the import takes the file only while it still holds this.
     pub(crate) json: Vec<u8>,
-    pub(crate) found: Option<Found>,
+    pub(crate) found: Option<PackFound>,
     /// Its media in the file: name and size; one it names but lacks shows nothing, as a file gone from the disk.
     pub(crate) media: Vec<(String, u64)>,
 }
 
 /// What taking a pack in would do; `takes`: whether it is taken at all.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Fit {
+pub enum PackFit {
     /// It is another map's.
     Elsewhere,
     /// My map's own, exported here: taking it in puts My map back as it was (`restore`).
@@ -128,7 +130,7 @@ struct Wire<P> {
     pack: P,
 }
 
-impl Fit {
+impl PackFit {
     pub fn takes(self) -> bool {
         self != Self::Elsewhere
     }
@@ -143,14 +145,10 @@ impl Pack {
         ensure!(Ref::parse(&pack.map).is_some(), "a pack of no map");
         let layer = &mut pack.layer;
         layer.pack = None;
-        layer.categories.retain(|category| !category.deleted);
-        layer.groups.retain(|group| !group.deleted);
-        layer.icons.retain(|icon| !icon.deleted);
-        layer.pins.retain(|pin| !pin.deleted);
-        unique(layer.categories.iter().map(|category| &*category.id))?;
-        unique(layer.groups.iter().map(|group| &*group.id))?;
-        unique(layer.icons.iter().map(|icon| &*icon.id))?;
-        unique(layer.pins.iter().map(|pin| &*pin.id))?;
+        clean(&mut layer.categories)?;
+        clean(&mut layer.groups)?;
+        clean(&mut layer.icons)?;
+        clean(&mut layer.pins)?;
         unique(pack.views.iter().map(|view| view.id.as_str()))?;
         ensure!(layer.icons.iter().all(|icon| media::canonical(&icon.media, true)), "an icon of an odd name");
         for pin in &mut layer.pins {
@@ -161,10 +159,10 @@ impl Pack {
         Ok(pack)
     }
 
-    pub fn counts(&self) -> Counts {
+    pub fn counts(&self) -> PackCounts {
         let layer = &self.layer;
         let (categories, groups, pins) = (layer.categories.len(), layer.groups.len(), layer.pins.len());
-        Counts { categories, groups, pins, hidden: self.hidden.len(), views: self.views.len() }
+        PackCounts { categories, groups, pins, hidden: self.hidden.len(), views: self.views.len() }
     }
 
     /// The files its pins and icons show, each once, icons marked.
@@ -176,9 +174,9 @@ impl Pack {
     }
 }
 
-impl Offer {
+impl PackFile {
     /// `json` checked as a pack, with its `found` and the sizes of the media `file` holds (`held`).
-    pub(crate) fn new(file: PathBuf, json: Vec<u8>, found: Option<Found>, held: impl Fn(&str) -> Option<u64>) -> Result<Self> {
+    pub(crate) fn new(file: PathBuf, json: Vec<u8>, found: Option<PackFound>, held: impl Fn(&str) -> Option<u64>) -> Result<Self> {
         let pack = Pack::parse(&json)?;
         ensure!(!pack.deleted, "a removed pack");
         let mut media = Vec::new();
@@ -191,7 +189,6 @@ impl Offer {
         Ok(Self { about, title, counts, map, file, json, found, media })
     }
 
-    /// Whether it carries its progress.
     pub fn has_progress(&self) -> bool {
         self.found.is_some()
     }
@@ -215,7 +212,7 @@ impl Pack {
 
 impl Saved {
     /// My map as last exported.
-    pub fn exported(&self) -> Option<&About> {
+    pub fn exported(&self) -> Option<&PackInfo> {
         self.mine.pack.as_ref()
     }
 
@@ -227,29 +224,27 @@ impl Saved {
     /// My map as a pack of `about`'s words, of `map` named `title`: the id of its last export, else a new one, one
     /// revision on; its progress too when `progress`, the user's views when `views`. A look at it: `reserve` takes the
     /// revision.
-    pub fn export(&self, map: &Ref, title: &str, about: About, Share { progress, views }: Share) -> Export {
+    pub fn export(&self, map: &Ref, title: &str, about: PackInfo, PackShare { progress, views }: PackShare) -> Export {
         let last = self.exported();
         let id = last.map_or_else(storage::random_hex::<16>, |last| last.id.clone());
-        let about = About { id, revision: last.map_or(1, |last| last.revision + 1), ..about };
-        let mine = &self.mine;
-        let (categories, groups) = (mine.categories.iter().filter(|c| !c.deleted), mine.groups.iter().filter(|g| !g.deleted));
+        let about = PackInfo { id, revision: last.map_or(1, |last| last.revision + 1), ..about };
+        let groups = live(&self.mine.groups);
         let worn = groups.clone().filter_map(|group| group.icon.as_ref()).chain(self.my_pins().filter_map(|pin| pin.icon.as_ref()));
         let worn: HashSet<&str> = worn.filter_map(|icon| if let IconRef::Own(id) = icon { Some(&**id) } else { None }).collect();
         let layer = Preset {
-            categories: categories.cloned().collect(),
+            categories: live(&self.mine.categories).cloned().collect(),
             groups: groups.cloned().collect(),
             icons: self.my_icons().filter(|icon| worn.contains(&*icon.id)).cloned().collect(),
             pins: self.my_pins().cloned().map(|pin| super::UserPin { account: None, ..pin }).collect(),
             pack: None,
         };
-        let on = |flags: &super::HashMap<String, super::Flag>| flags.iter().filter(|(_, flag)| flag.on).map(|(id, _)| id.clone()).collect();
-        let hidden: Vec<String> = on(&self.progress.hidden);
+        let hidden = ids_on(&self.progress.hidden).cloned().collect();
         let views = if views { self.views().iter().map(SavedView::shared).collect() } else { Vec::new() };
         let pack = Pack { about, map: map.to_string(), title: title.to_owned(), layer, hidden, views, ..Pack::default() };
         let found = progress.then(|| {
             let mine: HashSet<&str> = self.my_pins().map(|pin| &*pin.id).collect();
-            let pins = on(&self.progress.mine).into_iter().filter(|id: &String| mine.contains(id.as_str())).collect();
-            Found { map: on(&self.progress.found), pins }
+            let pins = ids_on(&self.progress.mine).filter(|id| mine.contains(id.as_str())).cloned().collect();
+            PackFound { map: ids_on(&self.progress.found).cloned().collect(), pins }
         });
         let json = serde_json::to_vec(&Wire { format: FORMAT, pack: &pack }).expect("a pack is JSON");
         let found = found.map(|found| serde_json::to_vec(&found).expect("found pins are JSON"));
@@ -258,31 +253,31 @@ impl Saved {
     }
 
     /// `export`, whose revision is taken, written or not: two exports never share one.
-    pub fn reserve(&mut self, map: &Ref, title: &str, about: About, share: Share) -> Export {
+    pub fn reserve(&mut self, map: &Ref, title: &str, about: PackInfo, share: PackShare) -> Export {
         let export = self.export(map, title, about, share);
         self.mine.get_mut().pack = Some(export.about.clone());
         export
     }
 
     /// What taking `offer` in on `map` would do.
-    pub fn fit(&self, offer: &Offer, map: &Ref) -> Fit {
+    pub fn fit(&self, offer: &PackFile, map: &Ref) -> PackFit {
         if offer.map != map.to_string() {
-            return Fit::Elsewhere;
+            return PackFit::Elsewhere;
         }
         if self.exported().is_some_and(|mine| mine.id == offer.about.id) {
-            return Fit::Own;
+            return PackFit::Own;
         }
         match self.packs.iter().find(|pack| pack.about.id == offer.about.id) {
-            None => Fit::New,
-            Some(kept) if offer.about.revision > kept.about.revision => Fit::Newer(kept.about.revision),
-            Some(kept) if offer.about.revision < kept.about.revision => Fit::Older(kept.about.revision),
-            Some(_) => Fit::Same,
+            None => PackFit::New,
+            Some(kept) if offer.about.revision > kept.about.revision => PackFit::Newer(kept.about.revision),
+            Some(kept) if offer.about.revision < kept.about.revision => PackFit::Older(kept.about.revision),
+            Some(_) => PackFit::Same,
         }
     }
 
     /// `offer`, kept on disk by `pack::install`, in place of the one of its id, whose found marks stay; its progress
     /// when `progress`, found only added (the map's pins `map` has, and its own, as `progress.mine` keeps a pack's).
-    pub fn add_pack(&mut self, map: &Map, offer: &Offer, progress: bool) -> Result<()> {
+    pub fn add_pack(&mut self, map: &Map, offer: &PackFile, progress: bool) -> Result<()> {
         let pack = Rc::new(Pack::parse(&offer.json)?.scoped());
         if let Some(found) = offer.found.as_ref().filter(|_| progress) {
             let own: HashSet<&str> = pack.layer.pins.iter().map(|pin| &*pin.id).collect();
@@ -296,16 +291,16 @@ impl Saved {
     }
 
     /// `found`'s marks, only added: the map's pins `map` has, and the pins `own` names by their key here.
-    pub(super) fn add_found(&mut self, map: &Map, found: &Found, own: impl Fn(&str) -> Option<String>) {
+    pub(super) fn add_found(&mut self, map: &Map, found: &PackFound, own: impl Fn(&str) -> Option<String>) {
         let pins: HashSet<&str> = map.pins.iter().map(|pin| pin.id.as_str()).collect();
         for id in found.map.iter().filter(|id| pins.contains(id.as_str())) {
             self.set_found(id, true);
         }
-        let flags = &mut self.progress.get_mut().mine;
-        for id in found.pins.iter().filter_map(|id| own(id)) {
-            if !flags.get(&id).is_some_and(|flag| flag.on) {
-                super::flip(flags, &id);
-            }
+        // Only those still off: a store asked for mutably is saved.
+        let off: Vec<String> = found.pins.iter().filter_map(|id| own(id)).filter(|id| !is_on(&self.progress.mine, id)).collect();
+        if !off.is_empty() {
+            let flags = &mut self.progress.get_mut().mine;
+            off.iter().for_each(|id| flip(flags, id));
         }
     }
 
@@ -313,7 +308,7 @@ impl Saved {
     pub fn remove_pack(&mut self, files: &MapFiles, id: &str) -> Result<()> {
         let Some(at) = self.packs.iter().position(|pack| pack.about.id == id) else { return Ok(()) };
         let kept = &self.packs[at];
-        let about = About { id: kept.about.id.clone(), revision: kept.about.revision, ..About::default() };
+        let about = PackInfo { id: kept.about.id.clone(), revision: kept.about.revision, ..PackInfo::default() };
         Pack { about, map: kept.map.clone(), updated: stamp(kept.updated), deleted: true, ..Pack::default() }.write(files)?;
         self.packs.remove(at);
         let view = self.view.get_mut();
@@ -337,6 +332,12 @@ pub(super) fn load(files: &MapFiles, id: &Ref) -> Vec<Rc<Pack>> {
     let mut packs: Vec<Rc<Pack>> = dir.flatten().map(|entry| entry.path()).filter_map(parse).map(|pack| Rc::new(pack.scoped())).collect();
     packs.sort_by(|a, b| a.about.id.cmp(&b.about.id));
     packs
+}
+
+/// Drops the tombstones; the ids left must be `unique`.
+fn clean<T: Record>(records: &mut Vec<T>) -> Result<()> {
+    records.retain(|record| !record.deleted());
+    unique(records.iter().map(Record::id))
 }
 
 /// Ids within a file: unique, and short words of letters, digits, `-` and `_`.

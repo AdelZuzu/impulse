@@ -12,7 +12,7 @@ mod tree;
 
 use std::{collections::HashSet, sync::Arc};
 
-use client::map::state::{Diff, Hide, Link, Pack, Tally};
+use client::map::state::{GroupDiff, Hide, Pack, Tally};
 use gpui_kit::{
     App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, RenderImage, Role as Aria, SharedString,
     Stateful, Subscription, Window,
@@ -58,7 +58,7 @@ pub struct Sidebar {
     labeled: bool,
     // Kept inside the sidebar when a press takes away the control it was on.
     focus: FocusHandle,
-    folded: HashSet<Result<usize, Link>>,
+    folded: HashSet<tree::FoldKey>,
     regions_open: bool,
     marks_open: bool,
     hidden_open: bool,
@@ -67,7 +67,7 @@ pub struct Sidebar {
     removing: Option<String>,
     // The right-click menu: open, and the row it is for.
     menu_open: bool,
-    spot: Option<menu::Spot>,
+    menu_for: Option<menu::MenuTarget>,
     views: Entity<ViewPicker>,
     // The list's places, made again when what shows changes, and how many of them are drawn.
     listed: Option<list::Listed>,
@@ -100,11 +100,11 @@ impl Sidebar {
         cx.subscribe_in(&board, window, |sidebar, _, event: &BoardEvent, window, cx| match event {
             BoardEvent::Installed { first, .. } => {
                 sidebar.stale.extend(sidebar.images.clear());
-                // A spot holds the old copy's indexes.
+                // A menu's row holds the old copy's indexes.
                 if sidebar.menu_open {
                     window.focus(&sidebar.focus, cx);
                 }
-                (sidebar.listed, sidebar.spot, sidebar.menu_open) = (None, None, false);
+                (sidebar.listed, sidebar.menu_for, sidebar.menu_open) = (None, None, false);
                 if *first {
                     sidebar.folded.clear();
                 }
@@ -129,7 +129,7 @@ impl Sidebar {
             packs_open: HashSet::new(),
             removing: None,
             menu_open: false,
-            spot: None,
+            menu_for: None,
             views,
             listed: None,
             shown: list::SHOWN,
@@ -238,7 +238,7 @@ fn note(words: String, cx: &App) -> Div {
 }
 
 /// What the packs on change, as chips: their pins added, the map's they hide.
-fn changed(Diff { added, hidden }: Diff, cx: &App) -> Div {
+fn changed(GroupDiff { added, hidden }: GroupDiff, cx: &App) -> Div {
     let tk = tokens(cx);
     let chip = |words: String, color| text(Text::Meta, words, cx).text_color(color);
     h_flex()

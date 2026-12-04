@@ -32,7 +32,7 @@ use crate::{
     trainer::Trainers,
     ui::{
         assets::Icon,
-        dialog::{card, show},
+        dialog::{Kept, card, show},
         input::input,
         key,
         text::{t, tf},
@@ -253,9 +253,7 @@ impl CollectionEditor {
     }
 
     pub(super) fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 

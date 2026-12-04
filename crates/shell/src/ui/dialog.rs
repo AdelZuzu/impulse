@@ -2,17 +2,78 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, Div, ElementId, Entity, IntoElement, Render, SharedString, Stateful, Window, div, prelude::*, px};
-use i18n::Key;
+use gpui_kit::{
+    App, Context, Div, ElementId, Entity, IntoElement, Render, SharedString, Stateful, Window,
+    component::{h_flex, v_flex},
+    div,
+    prelude::*,
+    px,
+};
+use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Dialog, DialogCard, DialogHandle, Dialogs, Press, Size, Variant, button, dialog, dialog_card, styled},
+    widgets::{Dialog, DialogCard, DialogHandle, Dialogs, Press, Size, Variant, button, dialog, dialog_card, eyebrow, styled},
 };
 
-use super::{key, text::t};
+use super::{
+    key,
+    text::{t, tf},
+};
 
 // A question's card.
 const WIDTH: f32 = 420.;
+
+/// What a dialog's owner keeps of it: `None` until it opened.
+pub trait Kept {
+    fn close(&self, window: &mut Window, cx: &mut App);
+    fn is_open(&self, cx: &App) -> bool;
+}
+
+impl Kept for Option<DialogHandle> {
+    fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(handle) = self {
+            handle.close(window, cx);
+        }
+    }
+
+    fn is_open(&self, cx: &App) -> bool {
+        self.as_ref().is_some_and(|handle| handle.is_open(cx))
+    }
+}
+
+/// A form dialog's body, its parts spaced.
+pub fn form(cx: &App) -> Div {
+    let tk = tokens(cx);
+    v_flex().p(tk.u(4.)).gap(tk.u(4.))
+}
+
+/// A form's part: `caption` over what the caller adds.
+pub fn captioned(caption: Key, cx: &App) -> Div {
+    v_flex().gap(tokens(cx).u(2.)).child(eyebrow(t(cx, caption), cx))
+}
+
+/// A form's foot: `cancel`, which closes `dialog`, then `yes`, which runs `on_yes` only while `ready`.
+pub fn form_buttons<V: 'static>(
+    dialog: &Option<DialogHandle>,
+    cancel: Key,
+    yes: Key,
+    on_yes: fn(&mut V, &mut Window, &mut Context<V>),
+    ready: bool,
+    cx: &Context<V>,
+) -> Div {
+    let dialog = dialog.clone();
+    h_flex()
+        .justify_end()
+        .gap(tokens(cx).u(2.))
+        .child(
+            button(cancel.0, t(cx, cancel), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(move |_, window, cx| dialog.close(window, cx)),
+        )
+        .child(
+            button(yes.0, t(cx, yes), Variant::Solid, Role::Accent, Size::Md, cx)
+                .on_press_unless(!ready, cx.listener(move |view, _, window, cx| on_yes(view, window, cx))),
+        )
+}
 
 /// Opens `dialog` over the window's others, hung from the top: Settings' tabs and the lists differ in height, and a
 /// centered card would jump. None without a host (a window made without `Root`).
@@ -34,15 +95,15 @@ pub fn titled<V: Render>(title: Key, width: f32, view: Entity<V>, cx: &App) -> D
     dialog(t(cx, title), move |handle, _, cx| card(t(cx, title), width, Some(handle), view.clone(), cx))
 }
 
-/// Asks before something that cannot be undone: `words` over CANCEL and `yes`, which closes it and runs `on_yes`.
+/// Asks before something that cannot be undone to `name`: `words` over CANCEL and `yes`, which closes it and runs `on_yes`.
 pub fn ask(
-    title: Key,
-    words: SharedString,
-    yes: SharedString,
+    (title, words, yes): (Key, Key, Key),
+    name: &str,
     on_yes: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<DialogHandle> {
+    let (words, yes) = (tf(cx, words, &[("name", Arg::Str(name))]), t(cx, yes));
     let on_yes = Rc::new(on_yes);
     let asked = dialog(t(cx, title), move |handle, _, cx| {
         let (no, sure, on_yes) = (handle.clone(), handle.clone(), on_yes.clone());
