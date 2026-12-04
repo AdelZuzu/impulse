@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use client::map::state::{Group, Layers, Link, Saved, Tally, UserPin, View, pack_of};
+use client::map::state::{Group, Hide, Layers, Link, Saved, Tally, UserPin, View, pack_of};
 use gpui_kit::Context;
 use model::Map;
 use rustc_hash::FxHashSet;
@@ -53,7 +53,20 @@ impl Board {
     /// Opens a group's list, `None` the tree; the search starts over.
     pub fn set_scope(&mut self, at: Option<(usize, usize)>, cx: &mut Context<Self>) {
         self.scope = at.map(|at| Scope { at, id: self.layers.group(at).id.clone() });
+        self.packs_only = false;
         self.set_query(String::new(), cx);
+    }
+
+    /// FROM PACKS, which goes with its group however the group goes (a reload, another map).
+    pub fn packs_only(&self) -> bool {
+        self.packs_only && self.scope.is_some()
+    }
+
+    /// FROM PACKS or ALL in the open group's list.
+    pub fn set_packs_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.packs_only = on && self.scope.is_some();
+        cx.emit(BoardEvent::Filtered);
+        cx.notify();
     }
 
     /// The open group by its id, in fresher layers.
@@ -77,17 +90,25 @@ impl Board {
     }
 
     /// Whether pin `index` is in the sidebar's list: the filters, the search and the open group, whether its group
-    /// shows or not; never a hidden pin.
+    /// shows or not; a hidden pin only in its group's list, when a pack hides it; FROM PACKS only those.
     pub fn listed(&self, map: &Map, index: usize) -> bool {
         let pin = &map.pins[index];
-        self.passes(map, index)
+        let seen = match self.layers.hider(index) {
+            Hide::No => !self.packs_only(),
+            Hide::Packs => self.scope.is_some(),
+            Hide::User => false,
+        };
+        seen && self.passes(map, index)
             && self.scope().is_none_or(|scope| pin.group == scope)
             && (self.query.is_empty() || self.haystacks[index].contains(&self.query))
     }
 
-    /// Whether pin `index` shows on the map: what the sidebar lists, of the shown groups unless a search runs.
+    /// Whether pin `index` shows on the map: what the sidebar lists and nothing hides, of the shown groups unless a
+    /// search runs.
     pub fn shows(&self, map: &Map, index: usize) -> bool {
-        self.listed(map, index) && (self.searching() || !self.saved.view().hides(&self.layers.group(map.pins[index].group).id))
+        !self.layers.hides(index)
+            && self.listed(map, index)
+            && (self.searching() || !self.saved.view().hides(&self.layers.group(map.pins[index].group).id))
     }
 
     /// What tells which of the user's pins are listed and shown.
@@ -98,6 +119,7 @@ impl Board {
             scope: self.scope(),
             matched: self.searching().then(|| self.matched.clone()),
             teleports: self.teleports(map),
+            packs_only: self.packs_only(),
         }
     }
 
@@ -105,28 +127,41 @@ impl Board {
     pub(super) fn match_marks(&mut self) {
         let query = &self.query;
         let finds = |pin: &&UserPin| {
-            let Some((category, group)) = self.layers.group_of(pin) else { return false };
-            let category = &self.layers.categories[category];
-            let words = [pin.name.as_str(), &category.groups[group].name, &category.name, &pin.description];
-            words.iter().any(|words| words.to_lowercase().contains(query.as_str()))
+            let (group, category) = match self.layers.group_of(pin) {
+                Some((category, group)) => {
+                    let category = &self.layers.categories[category];
+                    (category.groups[group].name.as_str(), category.name.as_str())
+                }
+                None => ("", ""),
+            };
+            [pin.name.as_str(), group, category, &pin.description].iter().any(|words| words.to_lowercase().contains(query.as_str()))
         };
         let matched =
             if query.is_empty() { FxHashSet::default() } else { self.saved.pins().filter(finds).map(|pin| pin.id.clone()).collect() };
         self.matched = Rc::new(matched);
     }
 
-    /// How many places show: the map's and the user's in groups.
+    /// The places the groups `within` takes count, by place: what a group's or a category's MARK ALL AS FOUND marks.
+    pub fn places_in(&self, map: &Map, within: impl Fn((usize, usize)) -> bool) -> Vec<Place> {
+        let mut places: Vec<Place> =
+            (0..map.pins.len()).filter(|&index| self.layers.counts(index) && within(map.pins[index].group)).map(Place::Map).collect();
+        let mine = self.saved.pins().filter(|pin| self.layers.group_of(pin).is_some_and(&within));
+        places.extend(mine.map(|pin| Place::Mine(pin.id.clone())));
+        places
+    }
+
+    /// How many places show: the map's and the user's in groups, or any a search finds.
     pub fn shown_places(&self, map: &Map) -> usize {
         let marks = self.marks(map);
-        let mine = self.saved.pins().filter(|pin| self.layers.group_of(pin).is_some() && marks.shows(pin)).count();
+        let counts = |pin: &&UserPin| marks.matched.is_some() || self.layers.group_of(pin).is_some();
+        let mine = self.saved.pins().filter(counts).filter(|pin| marks.shows(pin)).count();
         (0..map.pins.len()).filter(|&index| self.shows(map, index)).count() + mine
     }
 
-    /// The filters: never a hidden pin; TELEPORTABLE ONLY counts where the trainer teleports.
+    /// The filters; TELEPORTABLE ONLY counts where the trainer teleports.
     fn passes(&self, map: &Map, index: usize) -> bool {
         let pin = &map.pins[index];
-        let found = self.saved.found(&pin.id);
-        !self.layers.hides(index) && !filtered(self.saved.view(), found, pin.position.is_some(), self.teleports(map))
+        !filtered(self.saved.view(), self.saved.found(&pin.id), pin.position.is_some(), self.teleports(map))
     }
 
     /// Whether a place is found by its name (a map pin's haystack's first line), not its group or description.
@@ -152,25 +187,29 @@ pub struct Marks {
     // While a search runs, the pins it finds.
     matched: Option<Rc<FxHashSet<Rc<str>>>>,
     teleports: bool,
+    packs_only: bool,
 }
 
 impl Marks {
-    /// In the sidebar's list as the map's are (`Board::listed`): one in a group, by the filters, the search and the open
-    /// group, whether its group shows or not.
+    /// In the sidebar's list as the map's are (`Board::listed`): by the filters, the search and the open group, whether
+    /// its group shows or not; one of no group only in a search; FROM PACKS a pack's only.
     pub fn listed(&self, pin: &UserPin) -> bool {
-        let Some(at) = self.layers.group_of(pin) else { return false };
+        let at = self.layers.group_of(pin);
         let found = self.saved.found_mine(pin);
-        !filtered(self.saved.view(), found, pin.position.is_some(), self.teleports)
-            && self.scope.is_none_or(|scope| scope == at)
+        (at.is_some() || self.matched.is_some())
+            && (!self.packs_only || pack_of(&pin.id).is_some())
+            && !filtered(self.saved.view(), found, pin.position.is_some(), self.teleports)
+            && self.scope.is_none_or(|scope| Some(scope) == at)
             && self.matched.as_ref().is_none_or(|matched| matched.contains(&pin.id))
     }
 
-    /// On the map: one of My map's of no group while MY PINS shows, a pack's while its pack is on; one in a group as
-    /// the map's (`Board::shows`).
+    /// On the map: what a search or an open group lists; else one of My map's of no group while MY PINS shows, a
+    /// pack's while its pack is on, one in a group as the map's (`Board::shows`).
     pub fn shows(&self, pin: &UserPin) -> bool {
         match self.layers.group_of(pin) {
-            None => pack_of(&pin.id).is_some() || self.saved.view().pins_shown(),
-            Some(at) => self.listed(pin) && (self.matched.is_some() || !self.saved.view().hides(&self.layers.group(at).id)),
+            _ if self.matched.is_some() => self.listed(pin),
+            None => self.scope.is_none() && (pack_of(&pin.id).is_some() || self.saved.view().pins_shown()),
+            Some(at) => self.listed(pin) && !self.saved.view().hides(&self.layers.group(at).id),
         }
     }
 

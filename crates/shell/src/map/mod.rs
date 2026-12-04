@@ -50,7 +50,7 @@ use crate::{
 use board::{Board, BoardEvent};
 use card::Card;
 pub use keys::bind_keys;
-use keys::{CONTEXT, CloseMap, FindPlace, ToggleSidebar};
+use keys::{CONTEXT, CloseMap, FindPlace, NextMedia, PreviousMedia, ToggleSidebar};
 pub use link::TitlePicker;
 pub use live::LiveMap;
 pub use maps::{Maps, MapsEvent, NewPin};
@@ -246,7 +246,8 @@ impl MapView {
 
     /// Escape: the innermost open thing closes first, the map last.
     fn back(&mut self, _: &CloseMap, window: &mut Window, cx: &mut Context<Self>) {
-        let closed = self.card.update(cx, |card, cx| card.close_top(cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
+        let closed =
+            self.card.update(cx, |card, cx| card.close_top(window, cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
         if closed {
             return;
         }
@@ -396,6 +397,8 @@ impl Render for MapView {
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::find_place))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(|view, _: &PreviousMedia, _, cx| view.card.update(cx, |card, cx| card.turn(false, cx))))
+            .on_action(cx.listener(|view, _: &NextMedia, _, cx| view.card.update(cx, |card, cx| card.turn(true, cx))))
             .child(self.toolbar(cx))
             .child(h_flex().flex_1().min_h_0().items_start().children(sidebar).child(map))
     }

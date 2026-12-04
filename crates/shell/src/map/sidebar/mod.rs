@@ -6,16 +6,18 @@ mod head;
 mod hidden;
 mod list;
 mod marks;
+mod menu;
 mod packs;
 mod tree;
 
 use std::{collections::HashSet, sync::Arc};
 
-use client::map::state::{Link, Tally};
+use client::map::state::{Diff, Hide, Link, Pack, Tally};
 use gpui_kit::{
     App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, RenderImage, Role as Aria, SharedString,
     Stateful, Subscription, Window,
     component::{
+        h_flex,
         input::{InputEvent, InputState},
         v_flex,
     },
@@ -23,6 +25,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use model::Map;
 use tweak_ui::{
     Text, tokens,
     widgets::{Check, Checkbox, Edge, Press, bar, clipped, control, icon, list_row, text},
@@ -62,6 +65,9 @@ pub struct Sidebar {
     // Packs folded open, and the one whose REMOVE PACK was pressed once, by id.
     packs_open: HashSet<String>,
     removing: Option<String>,
+    // The right-click menu: open, and the row it is for.
+    menu_open: bool,
+    spot: Option<menu::Spot>,
     views: Entity<ViewPicker>,
     // The list's places, made again when what shows changes, and how many of them are drawn.
     listed: Option<list::Listed>,
@@ -91,10 +97,14 @@ impl Sidebar {
         })
         .detach();
         cx.observe_global::<Look>(|sidebar, _| sidebar.stale.extend(sidebar.images.clear())).detach();
-        cx.subscribe(&board, |sidebar, _, event: &BoardEvent, _| match event {
+        cx.subscribe_in(&board, window, |sidebar, _, event: &BoardEvent, window, cx| match event {
             BoardEvent::Installed { first, .. } => {
                 sidebar.stale.extend(sidebar.images.clear());
-                sidebar.listed = None;
+                // A spot holds the old copy's indexes.
+                if sidebar.menu_open {
+                    window.focus(&sidebar.focus, cx);
+                }
+                (sidebar.listed, sidebar.spot, sidebar.menu_open) = (None, None, false);
                 if *first {
                     sidebar.folded.clear();
                 }
@@ -118,6 +128,8 @@ impl Sidebar {
             hidden_open: false,
             packs_open: HashSet::new(),
             removing: None,
+            menu_open: false,
+            spot: None,
             views,
             listed: None,
             shown: list::SHOWN,
@@ -193,6 +205,13 @@ impl Render for Sidebar {
             Load::Ready(map) => (self.head(map, board, cx), self.tree(map, board, window, cx)),
             _ => (Vec::new(), Vec::new()),
         };
+        // The rows keep their heights in one column that never shrinks: the scroll takes what is left.
+        let scroll =
+            v_flex().id("map-sidebar").flex_1().min_h_0().overflow_y_scroll().child(v_flex().flex_none().pb(tk.u(2.5)).children(body));
+        let scroll = match &board.map {
+            Load::Ready(map) => self.with_menu(scroll, map, board, cx).into_any_element(),
+            _ => scroll.into_any_element(),
+        };
         bar(Edge::Right, cx)
             .track_focus(&self.focus)
             .size_full()
@@ -200,10 +219,7 @@ impl Render for Sidebar {
             .flex_col()
             .child(self.search_row(board, cx))
             .children(head)
-            // The rows keep their heights in one column that never shrinks: the scroll takes what is left.
-            .child(
-                v_flex().id("map-sidebar").flex_1().min_h_0().overflow_y_scroll().child(v_flex().flex_none().pb(tk.u(2.5)).children(body)),
-            )
+            .child(scroll)
     }
 }
 
@@ -214,6 +230,32 @@ fn listing(board: &Board) -> bool {
 
 fn tally(Tally { found, total }: Tally) -> String {
     if found > 0 { format!("{found}/{total}") } else { total.to_string() }
+}
+
+/// A header's or a row's count.
+fn note(words: String, cx: &App) -> Div {
+    text(Text::Meta, words, cx).text_color(tokens(cx).color.text_3)
+}
+
+/// What the packs on change, as chips: their pins added, the map's they hide.
+fn changed(Diff { added, hidden }: Diff, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let chip = |words: String, color| text(Text::Meta, words, cx).text_color(color);
+    h_flex()
+        .flex_none()
+        .gap(tk.u(1.))
+        .when(added > 0, |chips| chips.child(chip(format!("+{added}"), tk.color.accent.ink)))
+        .when(hidden > 0, |chips| chips.child(chip(format!("\u{2212}{hidden}"), tk.color.text_3)))
+}
+
+/// The pack on that hides the map's pin `index`, when one does.
+fn hiding_pack<'a>(board: &'a Board, map: &Map, index: usize) -> Option<&'a Pack> {
+    (board.layers.hider(index) == Hide::Packs).then(|| board.saved.hidden_by(&map.pins[index].id).next()).flatten()
+}
+
+/// The dot of what holds or is My map's pins.
+fn mine_dot(cx: &App) -> Div {
+    div().size(px(5.)).flex_none().rounded_full().bg(tokens(cx).color.accent.ink)
 }
 
 /// A box over `shown` of `all`.
@@ -232,7 +274,7 @@ pub(super) fn section(
     open: bool,
     badge: Option<Div>,
     title: impl Into<SharedString>,
-    note: String,
+    note: Div,
     check: Option<Checkbox>,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -249,7 +291,7 @@ pub(super) fn section(
         .gap(tk.u(2.))
         .children(badge)
         .child(clipped((id.clone(), "title"), Text::Name, title.clone()).flex_1().min_w_0().text_color(tk.color.text_1))
-        .child(text(Text::Meta, note, cx).text_color(tk.color.text_3))
+        .child(note)
         .child(icon(
             if open { Icon::ChevronDown } else { Icon::ChevronRight }.path(),
             11.,

@@ -12,8 +12,8 @@ use tweak_ui::{
 };
 
 use super::{
-    Card, PICTURE,
-    parts::{action, badge, foot, found, head, named, section, title},
+    Card, PICTURE, pages,
+    parts::{action, badge, foot, found, head, name, named, section, title},
 };
 use crate::{
     Load,
@@ -100,13 +100,12 @@ impl Card {
                 preview.into_iter().chain(clip),
                 (CARD_WIDTH - 2., PICTURE),
             ));
-            control(box_, Aria::Button, t(cx, key::MAP_MEDIA), cx).on_press(cx.listener(|card, _, _, cx| {
-                (card.lightbox, card.photo) = (true, false);
-                cx.notify();
-            }))
+            let open = control(box_, Aria::Button, t(cx, key::MAP_MEDIA), cx)
+                .on_press(cx.listener(|card, _, window, cx| card.open_lightbox(window, cx)));
+            self.pages("pin-pages", self.page_of(pin), pages(pin), |card, at| card.photo = at == 1, cx).child(open)
         });
-        let name = text(Text::Lead, pin.name.clone(), cx).text_color(tk.color.text_1);
-        let head = head(shown, badge(color, glyph, cx), title(name, kind(&board.layers, pin.group), cx), cx);
+        let title = title(name(pin.name.clone(), cx), kind(&board.layers, pin.group), cx);
+        let head = head(shown, badge(color, glyph, cx), title, self.close_button(cx), cx);
         let coordinates = pin.position.map(|position| self.coordinates(position, cx).mx(tk.u(3.5)).into_any_element());
         let description = (!pin.description.is_empty()).then(|| {
             let board = self.board.downgrade();

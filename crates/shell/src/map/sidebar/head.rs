@@ -1,8 +1,8 @@
 //! The sidebar's head: the search, an open group's bar, the view, the found progress and TELEPORTABLE ONLY.
 
-use client::map::state::{Current, Tally};
+use client::map::state::{Current, Diff, Tally};
 use gpui_kit::{
-    AnyElement, App, Context, Div, IntoElement, Role as Aria, Toggled,
+    AnyElement, App, Context, Div, IntoElement, Role as Aria, Toggled, Window,
     component::{h_flex, v_flex},
     div,
     prelude::*,
@@ -14,7 +14,7 @@ use tweak_ui::{
     Role, Text, tokens,
     widgets::{
         Press, Size, Variant, button, checkbox, clipped, control, icon, icon_button, input as bare, keycap, list_row, pressable,
-        progress as progress_bar, switch, text,
+        progress as progress_bar, segmented, switch, text,
     },
 };
 
@@ -122,7 +122,9 @@ impl Sidebar {
         }));
         let only = button("map-view-show-only", t(cx, key::MAP_VIEW_SHOW_ONLY), Variant::Ghost, Role::Neutral, Size::Sm, cx).on_press(
             cx.listener(move |sidebar, _, _, cx| {
-                sidebar.board.update(cx, |board, cx| board.views(|saved, layers| saved.view_mut().show_only(&only, layers), cx))
+                sidebar.board.update(cx, |board, cx| {
+                    board.views(|saved, layers| saved.view_mut().show_only(std::slice::from_ref(&only), layers), cx)
+                })
             }),
         );
         let controls = h_flex()
@@ -132,7 +134,13 @@ impl Sidebar {
             .child(on_map)
             .child(div().flex_1())
             .child(only);
-        v_flex().px(tk.u(2.)).pt(tk.u(2.)).gap(tk.u(1.)).child(h_flex().child(back)).child(controls)
+        // While the packs on change the group: ALL or only what they change.
+        let packs = (group.diff != Diff::default() || board.packs_only()).then(|| {
+            let (picked, options) = (self.board.clone(), [t(cx, key::MAP_LIST_ALL), t(cx, key::MAP_LIST_FROM_PACKS)]);
+            let pick = move |at, _: &mut Window, cx: &mut App| picked.update(cx, |board, cx| board.set_packs_only(at == 1, cx));
+            segmented("map-from-packs", t(cx, key::MAP_LIST_WHICH), options, usize::from(board.packs_only()), pick).pl(tk.u(1.5))
+        });
+        v_flex().px(tk.u(2.)).pt(tk.u(2.)).gap(tk.u(1.)).child(h_flex().child(back)).child(controls).children(packs)
     }
 
     fn teleportable(&self, board: &Board, cx: &Context<Self>) -> impl IntoElement {

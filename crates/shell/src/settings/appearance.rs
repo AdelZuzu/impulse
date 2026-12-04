@@ -374,6 +374,7 @@ fn choose_media(settings: gpui_kit::Entity<super::Settings>, cx: &mut App) {
         directories: false,
         multiple: false,
         prompt: Some(t(cx, key::LOOK_MEDIA_CHOOSE)),
+        filter: None,
     });
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = chosen.await else { return };

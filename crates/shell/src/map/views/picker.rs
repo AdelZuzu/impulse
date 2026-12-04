@@ -19,7 +19,7 @@ use super::{builtin, editor::ViewEditor, found, groups};
 use crate::{
     Load,
     map::board::Board,
-    ui::{key, select::select_face, text::t},
+    ui::{key, menu::menu_add, select::select_face, text::t},
 };
 
 pub struct ViewPicker {
@@ -51,6 +51,7 @@ impl ViewPicker {
             held
         })
         .align(Align::Start)
+        .tight()
         .on_open_change(move |open, window, cx| {
             let opened = opened.clone();
             // A close comes from inside the picker's own update too (`close`); the handle kept would keep the pop.
@@ -115,7 +116,7 @@ impl ViewPicker {
         list_option(id, name, here, cx)
             .min_h(px(30.))
             .py(tk.u(1.))
-            .px(tk.u(3.))
+            .px(tk.u(2.5))
             .child(words)
             .on_activate(cx.listener(move |picker, _, window, cx| picker.pick(pick, window, cx)))
     }
@@ -136,7 +137,7 @@ impl Render for ViewPicker {
             Current::Own { at, .. } => Some(Builtin::ALL.len() + at),
             Current::Custom => None,
         };
-        let section = |name, cx: &App| eyebrow(t(cx, name), cx).px(tk.u(3.)).pt(tk.u(2.)).pb(tk.u(1.)).into_any_element();
+        let section = |name, cx: &App| eyebrow(t(cx, name), cx).px(tk.u(2.5)).pt(tk.u(2.)).pb(tk.u(1.)).into_any_element();
         let options = v_flex().id("map-view-options").max_h(px(360.)).overflow_y_scroll();
         let mut list = ListBox::new(options, t(cx, key::MAP_VIEW), picked).in_pop(entering).child(section(key::MAP_BUILT_IN, cx));
         for (slot, view) in Builtin::ALL.into_iter().enumerate() {
@@ -165,11 +166,8 @@ impl Render for ViewPicker {
                 list = list.child(h_flex().px(tk.u(1.5)).gap(tk.u(1.)).child(rename).child(delete));
             }
         }
-        let save = self
-            .action("map-view-save", t(cx, key::MAP_VIEW_SAVE_CURRENT), cx)
-            .mx(tk.u(1.5))
-            .justify_start()
+        let save = menu_add("map-view-save", t(cx, key::MAP_VIEW_SAVE_CURRENT), cx)
             .on_press(cx.listener(|picker, _, window, cx| picker.save_as(window, cx)));
-        v_flex().py(tk.u(1.5)).child(list).child(rule(cx).my(tk.u(1.5))).child(save)
+        v_flex().child(list).child(rule(cx).my(tk.u(1.))).child(save)
     }
 }

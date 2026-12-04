@@ -11,7 +11,7 @@ use client::map::{
 use gpui_kit::{AppContext as _, Context, Task};
 use model::{Failure, Ref};
 
-use super::{Board, BoardEvent};
+use super::{Board, BoardEvent, Target};
 use crate::Load;
 
 impl Board {
@@ -53,8 +53,11 @@ impl Board {
         self.repacked(cx);
     }
 
-    /// REMOVE PACK `id`, not while one is on its way in.
-    pub fn remove_pack(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), Failure> {
+    /// REMOVE PACK `id` of `target`'s map while it shows, not while one is on its way in.
+    pub fn remove_pack(&mut self, target: &Target, id: &str, cx: &mut Context<Self>) -> Result<(), Failure> {
+        if !self.holds(target) {
+            return Ok(());
+        }
         let Some(map) = self.id.clone().filter(|_| !self.packing && self.saves && self.saved.writes()) else {
             return Err(anyhow!("a pack on its way, or the state not kept on disk").into());
         };
@@ -87,19 +90,20 @@ impl Board {
     }
 
     /// Takes `offer` in on map `map`, its progress when `progress`: its media and file first, then the state, while
-    /// the board still holds that map.
+    /// the board still holds that map. My map's own export puts My map back as it holds it.
     pub fn import_pack(&mut self, map: Ref, offer: Offer, progress: bool, cx: &mut Context<Self>) -> Task<Result<(), Failure>> {
         // State kept in memory only would lose the found marks, and a folder made for the pack ends the takeover of
         // an older file.
         let writes = self.saves && self.saved.writes();
-        if self.packing || !writes || !self.fit(&offer).is_some_and(Fit::takes) || self.id.as_ref() != Some(&map) {
+        let fit = self.fit(&offer).filter(|fit| fit.takes());
+        let Some(fit) = fit.filter(|_| !self.packing && writes && self.id.as_ref() == Some(&map)) else {
             return Task::ready(Err(anyhow!("not the map shown, not kept on disk, or a pack on its way").into()));
-        }
+        };
         self.packing = true;
-        let (media, files) = (self.paths.map_media(), self.paths.map_files(&map));
+        let (media, files, own) = (self.paths.map_media(), self.paths.map_files(&map), fit == Fit::Own);
         cx.spawn(async move |board, cx| {
             let (offer, kept) = unblock(move || {
-                let kept = pack::install(&offer, &media, &files);
+                let kept = if own { pack::take_media(&offer, &media) } else { pack::install(&offer, &media, &files) };
                 (offer, kept)
             })
             .await;
@@ -111,7 +115,13 @@ impl Board {
                     return Err(anyhow!("another map is shown").into());
                 }
                 let shown = shown.clone();
-                board.saved_mut().add_pack(&shown, &offer, progress)?;
+                if own {
+                    board.saved_mut().restore(&shown, &offer, progress)?;
+                    // An open card shows its pin as it was.
+                    cx.emit(BoardEvent::MarkMoved);
+                } else {
+                    board.saved_mut().add_pack(&shown, &offer, progress)?;
+                }
                 board.repacked(cx);
                 Ok(())
             })?

@@ -18,10 +18,8 @@ use crate::map::icons;
 impl Board {
     /// The pin wears `icon`; `None`, its group's.
     pub fn set_icon(&mut self, target: &Target, icon: Option<IconRef>, cx: &mut Context<Self>) {
-        if !self.holds(target) {
-            return;
-        }
-        self.saved_mut().edit_pin(&target.id(), PinEdit::Icon(icon));
+        let Some(id) = target.id().filter(|_| self.holds(target)) else { return };
+        self.saved_mut().edit_pin(&id, PinEdit::Icon(icon));
         self.recount();
         self.save();
         cx.notify();

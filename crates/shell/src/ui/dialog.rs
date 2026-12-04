@@ -1,5 +1,7 @@
 //! Our dialogs over the kit's `Dialogs` host: it owns the scrim, the focus, Escape and the press beside the box.
 
+use std::rc::Rc;
+
 use gpui_kit::{App, Div, ElementId, Entity, IntoElement, Render, SharedString, Stateful, Window, div, prelude::*, px};
 use i18n::Key;
 use tweak_ui::{
@@ -8,6 +10,9 @@ use tweak_ui::{
 };
 
 use super::{key, text::t};
+
+// A question's card.
+const WIDTH: f32 = 420.;
 
 /// Opens `dialog` over the window's others, hung from the top: Settings' tabs and the lists differ in height, and a
 /// centered card would jump. None without a host (a window made without `Root`).
@@ -27,6 +32,31 @@ pub fn card(title: impl Into<SharedString>, width: f32, close: Option<&DialogHan
 /// A dialog of `view`'s body under the fixed `title`, which is its name for assistive tech in the language it opens in.
 pub fn titled<V: Render>(title: Key, width: f32, view: Entity<V>, cx: &App) -> Dialog {
     dialog(t(cx, title), move |handle, _, cx| card(t(cx, title), width, Some(handle), view.clone(), cx))
+}
+
+/// Asks before something that cannot be undone: `words` over CANCEL and `yes`, which closes it and runs `on_yes`.
+pub fn ask(
+    title: Key,
+    words: SharedString,
+    yes: SharedString,
+    on_yes: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DialogHandle> {
+    let on_yes = Rc::new(on_yes);
+    let asked = dialog(t(cx, title), move |handle, _, cx| {
+        let (no, sure, on_yes) = (handle.clone(), handle.clone(), on_yes.clone());
+        let buttons = [
+            button("ask-no", t(cx, key::CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(move |_, window, cx| no.close(window, cx)),
+            button("ask-yes", yes.clone(), Variant::Solid, Role::Danger, Size::Md, cx).on_press(move |_, window, cx| {
+                sure.close(window, cx);
+                on_yes(window, cx);
+            }),
+        ];
+        card(t(cx, title), WIDTH, Some(handle), message(words.clone(), buttons, cx), cx)
+    });
+    show(asked, window, cx)
 }
 
 /// A dialog's body: `words` at reading size over `buttons` pressed to the right.

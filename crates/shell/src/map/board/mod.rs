@@ -25,7 +25,7 @@ use image::RgbaImage;
 use model::{Failure, Icon, Locale, Map, Point, Ref, Snapshot};
 use rustc_hash::FxHashSet;
 
-pub use groups::Home;
+pub use groups::{GroupEdit, Home};
 pub use listing::{Marks, Place};
 pub use media::{Attach, Target};
 pub use teleport::Abilities;
@@ -91,6 +91,8 @@ pub struct Board {
     pub selected: Option<usize>,
     // The group whose places the sidebar lists; the map dims the other groups' pins.
     scope: Option<Scope>,
+    // FROM PACKS: the open group lists only what the packs on change.
+    packs_only: bool,
     // The user's own pin whose card is open.
     pub mark: Option<Rc<str>>,
     run: Option<Run>,
@@ -148,6 +150,7 @@ impl Board {
             matched: Rc::default(),
             selected: None,
             scope: None,
+            packs_only: false,
             mark: None,
             run: None,
             player: None,

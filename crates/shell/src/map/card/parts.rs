@@ -1,17 +1,17 @@
-//! What both cards are made of: the frame with its foot, the head, a section of labelled actions, FOUND and TELEPORT.
-//! Their buttons keep the focus where it was: a field, or the stage, whose keys work on.
+//! What both cards are made of: the frame with its foot, the head, a labelled row, a section of labelled actions, FOUND and
+//! TELEPORT. Their buttons keep the focus where it was: a field, or the stage, whose keys work on.
 
 use gpui_kit::{
     AnyElement, App, Context, Div, IntoElement, SharedString, Stateful, Toggled,
     component::{h_flex, v_flex},
     div,
     prelude::*,
-    px, rgb,
+    px, relative, rgb,
 };
 use i18n::Key;
 use tweak_ui::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Size, Variant, checkbox, icon, icon_button, keycap, pop, pressable, text},
+    widgets::{Press, Size, Variant, WithTip, checkbox, clipped, icon, icon_button, keycap, pop, pressable, text, tip},
 };
 
 use super::Card;
@@ -29,8 +29,13 @@ pub(super) enum Confirm {
     Delete,
 }
 
+/// A field's height: what the head's badge and close button match, so they stand in line with the name.
+pub(super) fn field_height(cx: &App) -> f32 {
+    tokens(cx).character.controls[Size::Md as usize].height
+}
+
 impl Card {
-    /// A card at the map's top right: `parts` scroll, `foot` stays under it, the close button over both.
+    /// A card at the map's top right: `parts` scroll, `foot` stays under them.
     pub(super) fn frame(
         &self,
         id: &'static str,
@@ -39,14 +44,6 @@ impl Card {
         cx: &Context<Self>,
     ) -> AnyElement {
         let tk = tokens(cx);
-        let close = icon_button("card-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), 28., cx)
-            .keeps_focus()
-            .on_press(cx.listener(|card, _, _, cx| {
-                card.board.update(cx, |board, cx| board.deselect(cx));
-            }));
-        // Occluding, so a part scrolled under it does not take its click too.
-        let close =
-            div().occlude().absolute().top(tk.u(1.5)).right(tk.u(1.5)).rounded(tk.radius(Radius::Sm)).bg(tk.color.scrim).child(close);
         let body = div().id("card-body").flex_shrink_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(tk.u(3.)).pb(tk.u(3.5));
         let foot = foot.map(|foot| foot.flex_none().px(tk.u(3.5)).py(tk.u(2.5)).border_t_1().border_color(tk.color.stroke_2));
         pop(cx)
@@ -63,8 +60,17 @@ impl Card {
             .overflow_hidden()
             .child(body.children(parts))
             .children(foot)
-            .child(close)
             .into_any_element()
+    }
+
+    /// The cross that closes the card, as tall as a field.
+    pub(super) fn close_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let tk = tokens(cx);
+        icon_button("card-close", t(cx, key::CLOSE), icon(Icon::Close.path(), 11., tk.color.text_3), field_height(cx), cx)
+            .keeps_focus()
+            .on_press(cx.listener(|card, _, _, cx| {
+                card.board.update(cx, |board, cx| board.deselect(cx));
+            }))
     }
 
     /// TELEPORT, which asks to be pressed again; off while it cannot go (the game not running).
@@ -77,7 +83,7 @@ impl Card {
             .min_w_0()
             .keeps_focus()
             .child(icon(Icon::Zap.path(), 13., tk.color.accent.fg))
-            .child(name)
+            .child(clipped("card-teleport-label", Text::Label, name).min_w_0())
             .on_press_unless(
                 !can,
                 cx.listener(move |card, _, _, cx| {
@@ -93,22 +99,35 @@ impl Card {
     }
 }
 
-/// The picture across the card's top, the badge half over it, the title under it; with no picture, room for the close
-/// button.
-pub(super) fn head(picture: Option<impl IntoElement>, badge: Div, title: Div, cx: &App) -> Div {
+/// The picture across the card's top with the close button over it, the badge a quarter over the picture, the title under it;
+/// with no picture one row: the badge and the close button as tall as the name's field.
+pub(super) fn head(picture: Option<impl IntoElement>, badge: Div, title: Div, close: Stateful<Div>, cx: &App) -> Div {
     let tk = tokens(cx);
-    let row = h_flex().gap(tk.u(3.)).px(tk.u(3.5));
     match picture {
-        Some(picture) => v_flex().child(picture).child(row.items_start().child(badge.mt(px(-BADGE / 2.))).child(title.pt(tk.u(2.)))),
-        None => v_flex().child(row.items_end().pt(tk.u(3.5)).pr(tk.u(9.)).child(badge).child(title)),
+        Some(picture) => {
+            // Occluding, so the picture under it does not take its press too.
+            let close =
+                div().occlude().absolute().top(tk.u(1.5)).right(tk.u(1.5)).rounded(tk.radius(Radius::Sm)).bg(tk.color.scrim).child(close);
+            let badge = badge.size(px(BADGE)).mt(px(-BADGE / 4.));
+            let row = h_flex().items_start().gap(tk.u(3.)).px(tk.u(3.5)).child(badge).child(title.pt(tk.u(1.)));
+            v_flex().relative().child(picture).child(close).child(row)
+        }
+        None => h_flex()
+            .items_start()
+            .gap(tk.u(2.5))
+            .pl(tk.u(3.5))
+            .pr(tk.u(2.))
+            .pt(tk.u(3.5))
+            .child(badge.size(px(field_height(cx))))
+            .child(title)
+            .child(close),
     }
 }
 
-/// A pin's square in its color, edged in the card's own.
+/// A pin's square in its color, edged in the card's own; its size is the head's.
 pub(super) fn badge(color: u32, glyph: impl IntoElement, cx: &App) -> Div {
     let tk = tokens(cx);
     h_flex()
-        .size(px(BADGE))
         .flex_none()
         .justify_center()
         .rounded(tk.radius(Radius::Base))
@@ -118,10 +137,22 @@ pub(super) fn badge(color: u32, glyph: impl IntoElement, cx: &App) -> Div {
         .child(glyph)
 }
 
-/// The name over what kind of pin it is.
+/// The name over what kind of pin it is, close under it.
 pub(super) fn title(name: impl IntoElement, kind: impl Into<SharedString>, cx: &App) -> Div {
     let tk = tokens(cx);
-    v_flex().flex_1().min_w_0().gap(tk.u(0.75)).child(name).child(text(Text::Meta, kind, cx).text_color(tk.color.text_3))
+    v_flex().flex_1().min_w_0().gap(tk.u(0.5)).child(name).child(text(Text::Meta, kind, cx).text_color(tk.color.text_3))
+}
+
+/// A name that is no field, as tight as a title line.
+pub(super) fn name(words: impl Into<SharedString>, cx: &App) -> Div {
+    text(Text::Lead, words, cx).line_height(relative(1.2)).text_color(tokens(cx).color.text_1)
+}
+
+/// A form row: its name in a column of its own, so every control starts at the same place; `control` fills the rest.
+pub(super) fn labelled(label: Key, control: impl IntoElement, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let name = clipped(label.0, Text::Meta, t(cx, label)).w(tk.u(16.)).flex_none().text_color(tk.color.text_3);
+    h_flex().items_center().gap(tk.u(2.)).child(name).child(control)
 }
 
 /// A section under a line; its rows line up with `named`.
@@ -159,26 +190,28 @@ pub(super) fn action(id: &'static str, glyph: Icon, name: SharedString, hint: Ke
         )
 }
 
-/// MARK AS FOUND with its box and its key, or FOUND with the box checked.
+/// FOUND with its box and its key, in the accent once found: at most half the foot, its word cut where a language needs more.
 pub(super) fn found(found: bool, cx: &App) -> Stateful<Div> {
     let tk = tokens(cx);
     let name = t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND });
-    pressable("card-found", name.clone(), Variant::Outline, Role::Neutral, Size::Sm, cx)
+    let (variant, role) = if found { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+    pressable("card-found", name.clone(), variant, role, Size::Sm, cx)
         .keeps_focus()
-        .flex_1()
-        .min_w_0()
-        .justify_start()
+        .flex_none()
+        .max_w(relative(0.5))
         .px(tk.u(2.5))
         .aria_toggled(if found { Toggled::True } else { Toggled::False })
-        .child(checkbox("card-found-box", name.clone(), found, cx))
-        .child(text(Text::Label, name, cx).flex_1().min_w_0())
-        .child(keycap("card-found-key", t(cx, key::MAP_FOUND_KEY), cx))
+        .child(checkbox("card-found-box", name, found, cx))
+        .child(clipped("card-found-label", Text::Label, t(cx, key::MAP_FOUND)).min_w_0())
+        // A cap's own line stands nearly as tall as a small button.
+        .child(keycap("card-found-key", t(cx, key::MAP_FOUND_KEY), cx).py(px(2.)).line_height(relative(1.2)))
 }
 
-/// FOUND then TELEPORT, and why TELEPORT is off until the game runs; none without either.
+/// FOUND then TELEPORT across what is left, whose tip says why it is off until the game runs; none without either.
 pub(super) fn foot(found: Option<Stateful<Div>>, teleport: Option<Stateful<Div>>, running: bool, cx: &App) -> Option<Div> {
-    let tk = tokens(cx);
-    let why = (teleport.is_some() && !running).then(|| text(Text::Hint, t(cx, key::MAP_TELEPORT_OFF), cx).text_color(tk.color.text_4));
-    (found.is_some() || teleport.is_some())
-        .then(|| v_flex().gap(tk.u(1.5)).child(h_flex().gap(tk.u(2.)).children(found).children(teleport)).children(why))
+    let teleport = teleport.map(|button| match running {
+        true => button.into_any_element(),
+        false => button.tip(tip(t(cx, key::MAP_TELEPORT_OFF))).into_any_element(),
+    });
+    (found.is_some() || teleport.is_some()).then(|| h_flex().gap(tokens(cx).u(2.)).children(found).children(teleport))
 }

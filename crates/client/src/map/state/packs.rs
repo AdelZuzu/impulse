@@ -101,7 +101,7 @@ pub struct Offer {
 pub enum Fit {
     /// It is another map's.
     Elsewhere,
-    /// My map's own, exported here.
+    /// My map's own, exported here: taking it in puts My map back as it was (`restore`).
     Own,
     New,
     /// It replaces the one kept, of that revision.
@@ -119,7 +119,7 @@ struct Wire<P> {
 
 impl Fit {
     pub fn takes(self) -> bool {
-        !matches!(self, Self::Elsewhere | Self::Own)
+        self != Self::Elsewhere
     }
 }
 
@@ -149,13 +149,13 @@ impl Pack {
         Ok(pack)
     }
 
-    fn counts(&self) -> Counts {
+    pub fn counts(&self) -> Counts {
         let layer = &self.layer;
         Counts { categories: layer.categories.len(), groups: layer.groups.len(), pins: layer.pins.len(), hidden: self.hidden.len() }
     }
 
     /// The files its pins and icons show, each once, icons marked.
-    fn media(&self) -> Vec<(&str, bool)> {
+    pub(super) fn media(&self) -> Vec<(&str, bool)> {
         let mut seen = HashSet::default();
         let pins = self.layer.pins.iter().flat_map(|pin| pin.media.iter().map(|name| (name.as_str(), false)));
         let icons = self.layer.icons.iter().map(|icon| (&*icon.media, true));
@@ -270,23 +270,28 @@ impl Saved {
     pub fn add_pack(&mut self, map: &Map, offer: &Offer, progress: bool) -> Result<()> {
         let pack = Rc::new(Pack::parse(&offer.json)?.scoped());
         if let Some(found) = offer.found.as_ref().filter(|_| progress) {
-            let pins: HashSet<&str> = map.pins.iter().map(|pin| pin.id.as_str()).collect();
-            for id in found.map.iter().filter(|id| pins.contains(id.as_str())) {
-                self.set_found(id, true);
-            }
             let own: HashSet<&str> = pack.layer.pins.iter().map(|pin| &*pin.id).collect();
-            let flags = &mut self.progress.get_mut().mine;
-            for id in found.pins.iter().map(|id| super::stack::key(&pack.about.id, id)).filter(|id| own.contains(id.as_str())) {
-                if !flags.get(&id).is_some_and(|flag| flag.on) {
-                    super::flip(flags, &id);
-                }
-            }
+            self.add_found(map, found, |id| Some(super::stack::key(&pack.about.id, id)).filter(|id| own.contains(id.as_str())));
         }
         match self.packs.binary_search_by(|kept| kept.about.id.cmp(&pack.about.id)) {
             Ok(at) => self.packs[at] = pack,
             Err(at) => self.packs.insert(at, pack),
         }
         Ok(())
+    }
+
+    /// `found`'s marks, only added: the map's pins `map` has, and the pins `own` names by their key here.
+    pub(super) fn add_found(&mut self, map: &Map, found: &Found, own: impl Fn(&str) -> Option<String>) {
+        let pins: HashSet<&str> = map.pins.iter().map(|pin| pin.id.as_str()).collect();
+        for id in found.map.iter().filter(|id| pins.contains(id.as_str())) {
+            self.set_found(id, true);
+        }
+        let flags = &mut self.progress.get_mut().mine;
+        for id in found.pins.iter().filter_map(|id| own(id)) {
+            if !flags.get(&id).is_some_and(|flag| flag.on) {
+                super::flip(flags, &id);
+            }
+        }
     }
 
     /// REMOVE PACK: its file becomes a tombstone, then it goes, on again when taken in again; its found marks stay.

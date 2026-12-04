@@ -48,7 +48,7 @@ impl Plugins {
     /// Asks for a folder or a `.zip`, then what installing it would grant.
     pub fn pick(&mut self, zip: bool, cx: &mut Context<Self>) {
         let prompt = Some(t(cx, if zip { key::PLUGINS_PICK_ZIP } else { key::PLUGINS_PICK_FOLDER }));
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: zip, directories: !zip, multiple: false, prompt });
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: zip, directories: !zip, multiple: false, prompt, filter: None });
         let plugins = self.plugins.clone();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(mut paths))) = picked.await else { return };

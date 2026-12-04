@@ -1,16 +1,19 @@
-//! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories (the map's, then the user's),
-//! whose boxes show or hide all their groups and whose groups open their lists.
+//! The sidebar's tree: the user's pins, the packs, the hidden ones, regions, then the categories (the map's and the
+//! packs', then the user's), whose boxes show or hide all their groups and whose groups open their lists; what the packs
+//! on change shows where it happens.
 
 use client::map::state::{Link, View};
-use gpui_kit::{AnyElement, App, Context, Entity, IntoElement, Role as Aria, Toggled, Window, div, prelude::*, px, rgb};
+use gpui_kit::{
+    AnyElement, App, Context, Entity, IntoElement, MouseButton, Role as Aria, Toggled, Window, component::h_flex, div, prelude::*, px, rgb,
+};
 use model::Map;
 use rustc_hash::FxHashSet;
 use tweak_ui::{
-    Text, tokens,
-    widgets::{Check, Press, checkbox, clipped, control, icon, list_row, text},
+    Role, Text, tokens,
+    widgets::{Check, Press, badge, checkbox, clipped, control, eyebrow, icon, list_row, text},
 };
 
-use super::{ICON, Sidebar, section, tally, tri};
+use super::{ICON, Sidebar, changed, menu::Spot, mine_dot, note, section, tally, tri};
 use crate::{
     map::{board::Board, markers::legible, named_regions, packs::pack_badge},
     ui::{assets::Icon, key, text::t},
@@ -19,11 +22,22 @@ use crate::{
 impl Sidebar {
     pub(super) fn tree(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        rows.extend(self.marks_section(board, cx));
-        rows.extend(self.packs_section(board, cx));
+        rows.extend(self.marks_section(board, window, cx));
+        rows.extend(self.packs_section(board, window, cx));
         rows.extend(self.hidden_section(map, board, cx));
         rows.extend(self.regions(map, board, cx));
-        for index in 0..board.layers.categories.len() {
+        // The map's and the packs', then MY MAP's under its heading.
+        let categories = &board.layers.categories;
+        let mine = |index: &usize| categories[*index].id.mine().is_some();
+        for index in (0..categories.len()).filter(|index| !mine(index)) {
+            rows.extend(self.category(board, index, window, cx));
+        }
+        let mut own = (0..categories.len()).filter(mine).peekable();
+        if own.peek().is_some() {
+            let tk = tokens(cx);
+            rows.push(eyebrow(t(cx, key::MAP_MY_MAP), cx).px(tk.u(3.5)).pt(tk.u(3.)).pb(tk.u(1.)).into_any_element());
+        }
+        for index in own {
             rows.extend(self.category(board, index, window, cx));
         }
         rows
@@ -55,7 +69,7 @@ impl Sidebar {
             self.regions_open,
             None,
             title,
-            names.len().to_string(),
+            note(names.len().to_string(), cx),
             Some(mark),
             cx.listener(|sidebar, _, _, cx| {
                 sidebar.regions_open ^= true;
@@ -98,21 +112,31 @@ impl Sidebar {
                 let hide = |view: &mut View| ids.iter().for_each(|id| view.hide(id, check == Check::On));
                 sidebar.board.update(cx, |board, cx| board.filter(hide, cx));
             }));
+        let folded = fold.clone();
+        // A pack's own: its badge and NEW.
+        let badge = category
+            .id
+            .pack()
+            .and_then(|pack| board.saved.pack(pack))
+            .map(|pack| h_flex().gap(tk.u(1.)).child(pack_badge(pack, cx)).child(badge(t(cx, key::MAP_NEW), Role::Accent, cx)));
+        let diff = category.groups.iter().map(|group| &group.diff).sum();
+        let count = note(tally(category.groups.iter().map(|group| &group.tally).sum()), cx);
         let header = section(
             ("map-category", index),
             open,
-            None,
+            badge,
             category.name.clone(),
-            tally(category.groups.iter().map(|group| &group.tally).sum()),
+            h_flex().gap(tk.u(2.)).child(changed(diff, cx)).child(count),
             Some(mark),
             cx.listener(move |sidebar, _, _, cx| {
-                if !sidebar.folded.remove(&fold) {
-                    sidebar.folded.insert(fold.clone());
+                if !sidebar.folded.remove(&folded) {
+                    sidebar.folded.insert(folded.clone());
                 }
                 cx.notify();
             }),
             cx,
-        );
+        )
+        .on_mouse_down(MouseButton::Right, self.on_right(Spot::Category(fold), cx));
         let mut rows = vec![header.into_any_element()];
         if open {
             let cells: Vec<_> = (0..category.groups.len()).map(|group| self.group_cell(board, (index, group), window, cx)).collect();
@@ -148,18 +172,20 @@ impl Sidebar {
             .child(glyph)
             .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Body, group.name.clone()).flex_1().min_w_0())
             .when(!shown, |row| row.child(icon(Icon::EyeOff.path(), 12., dim)))
-            .when(group.mine, |row| row.child(div().size(px(5.)).flex_none().rounded_full().bg(tk.color.accent.ink)))
+            .when(group.mine, |row| row.child(mine_dot(cx)))
             .when_some(group.id.pack().and_then(|pack| board.saved.pack(pack)), |row, pack| row.child(pack_badge(pack, cx)))
+            .child(changed(group.diff, cx))
             .child(text(Text::Meta, tally(group.tally), cx).text_color(dim))
             .child(icon(Icon::ChevronRight.path(), 9., dim));
         control(row, Aria::Button, group.name.clone(), cx)
             .on_press(cx.listener(move |sidebar, _, window, cx| sidebar.open_group(Some(at), window, cx)))
+            .on_mouse_down(MouseButton::Right, self.on_right(Spot::Group(group.id.clone()), cx))
             .into_any_element()
     }
 }
 
 /// A category's fold key: the map's by place, the others by id, which stays as packs come and go.
-fn fold(index: usize, id: &Link) -> Result<usize, Link> {
+pub(super) fn fold(index: usize, id: &Link) -> Result<usize, Link> {
     if matches!(id, Link::Map(_)) { Ok(index) } else { Err(id.clone()) }
 }
 

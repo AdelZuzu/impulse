@@ -342,6 +342,8 @@ impl Settings {
             decrease: t(cx, key::DECREASE),
             increase: t(cx, key::INCREASE),
             reveal: t(cx, key::REVEAL),
+            previous: t(cx, key::PREVIOUS),
+            next: t(cx, key::NEXT),
         };
         set_words(cx, words);
         tweak_ui::look::set_defaults(cx, fonts(language));

@@ -1,5 +1,5 @@
-//! An icon to wear: Default, the map's groups' icons found by a search, My icons and UPLOAD…. It acts on the pin
-//! whose card it opened on (`Target`) through its owner's `choose`.
+//! An icon to wear: Default, the map's groups' icons found by a search, My icons and UPLOAD…. It acts on what its
+//! owner aims it at as it opens (`Target`) through the owner's `choose`.
 
 use std::rc::Rc;
 
@@ -28,20 +28,22 @@ use crate::{
         board::{Board, Target},
         markers::{Images, legible},
     },
-    ui::{input::input, key, text::t},
+    ui::{input::input, key, select::select_face, text::t},
 };
 
 const WIDTH: f32 = 284.;
 const TILE: f32 = 32.;
 const GLYPH: f32 = 18.;
 
+type Aim = Box<dyn Fn(&Board) -> Option<Target>>;
 type Choose = Rc<dyn Fn(&Target, Option<IconRef>, &mut App)>;
 type Shown = Box<dyn Fn(&Target, &App) -> Option<IconRef>>;
 
 pub struct IconPicker {
     board: Entity<Board>,
     query: Entity<InputState>,
-    /// Puts the pick where its owner keeps it; `shown` reads it back.
+    /// What a pick is for, taken as it opens; `choose` puts the pick where its owner keeps it, `shown` reads it back.
+    aim: Aim,
     choose: Choose,
     shown: Shown,
     // Kept through the popover's exit, which still draws them: dropped as it opens again, or with the picker.
@@ -57,6 +59,7 @@ pub struct IconPicker {
 impl IconPicker {
     pub fn new(
         board: Entity<Board>,
+        aim: impl Fn(&Board) -> Option<Target> + 'static,
         choose: impl Fn(&Target, Option<IconRef>, &mut App) + 'static,
         shown: impl Fn(&Target, &App) -> Option<IconRef> + 'static,
         window: &mut Window,
@@ -65,19 +68,20 @@ impl IconPicker {
         let (query, relabel) = input(key::MAP_ICON_SEARCH, window, cx);
         let typed = cx.subscribe(&query, |_, _, _: &InputEvent, cx| cx.notify());
         cx.on_release_in(window, |picker: &mut Self, window, _| drop_images(&mut picker.images, window)).detach();
-        let (choose, shown, images) = (Rc::new(choose), Box::new(shown), Images::default());
-        Self { board, query, choose, shown, images, target: None, handle: None, picks: 0, _typed: Subscription::join(typed, relabel) }
+        let (aim, choose, shown, images) = (Box::new(aim), Rc::new(choose), Box::new(shown), Images::default());
+        let typed = Subscription::join(typed, relabel);
+        Self { board, query, aim, choose, shown, images, target: None, handle: None, picks: 0, _typed: typed }
     }
 
-    /// CHANGE… and the picker it opens, for the pin whose card is open.
-    pub fn popover(picker: &Entity<Self>, cx: &App) -> Popover {
-        let trigger = button("map-icon-change", t(cx, key::MAP_GROUP_CHANGE), Variant::Ghost, Role::Neutral, Size::Sm, cx);
-        let (shown, changed) = (picker.clone(), picker.downgrade());
-        popover(t(cx, key::MAP_ICON_PICK), trigger, move |handle, _, cx| {
-            shown.update(cx, |picker, _| picker.handle = Some(handle.clone()));
-            shown
+    /// The icon select, `shown` on its face, and the picker it opens, for the pin whose card is open.
+    pub fn popover(picker: &Entity<Self>, shown: impl IntoElement, cx: &App) -> Popover {
+        let (held, changed) = (picker.clone(), picker.downgrade());
+        popover(t(cx, key::MAP_ICON_PICK), select_face("map-icon", shown, cx), move |handle, _, cx| {
+            held.update(cx, |picker, _| picker.handle = Some(handle.clone()));
+            held
         })
-        .align(Align::End)
+        .align(Align::Start)
+        .tight()
         .on_open_change(move |open, window, cx| {
             let changed = changed.clone();
             // A close comes from inside the picker's own update too (`dismiss`).
@@ -89,7 +93,7 @@ impl IconPicker {
     }
 
     fn opened(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.target = open.then(|| self.board.read(cx).mark_target()).flatten();
+        self.target = open.then(|| (self.aim)(self.board.read(cx))).flatten();
         if open {
             self.query.update(cx, |query, cx| query.set_value("", window, cx));
             drop_images(&mut self.images, window);
@@ -121,7 +125,7 @@ impl IconPicker {
         self.picks += 1;
         let (picks, board) = (self.picks, self.board.downgrade());
         let prompt = Some(t(cx, key::MAP_ICON_UPLOAD));
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt });
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt, filter: None });
         cx.spawn(async move |picker, cx| {
             let Ok(Ok(Some(mut files))) = picked.await else { return };
             let Some(file) = files.pop() else { return };
@@ -209,9 +213,9 @@ impl Render for IconPicker {
         let section = |caption, cx: &App| eyebrow(t(cx, caption), cx).pt(tk.u(1.5));
         v_flex()
             .w(px(WIDTH))
-            .p(tk.u(2.))
+            .p(tk.u(1.5))
             .gap(tk.u(1.5))
-            .child(text_field(&self.query, t(cx, key::MAP_ICON_SEARCH)))
+            .child(text_field(&self.query, t(cx, key::MAP_ICON_SEARCH)).dense())
             .child(h_flex().child(default))
             .when(!built_in.is_empty(), |list| {
                 list.child(section(key::MAP_BUILT_IN, cx))

@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use client::map::state::{Face, pack_of};
 use gpui_kit::{
-    AnyElement, App, Context, Div, IntoElement, SharedString, Window,
+    AnyElement, App, Context, Div, IntoElement, MouseButton, SharedString, Window,
     component::{h_flex, v_flex},
+    div,
     prelude::*,
     px,
 };
@@ -17,7 +18,7 @@ use tweak_ui::{
     widgets::{Check, ListBox, Press, Size, Variant, button, checkbox, clipped, list_option, text},
 };
 
-use super::{ICON, Sidebar, tri};
+use super::{ICON, Sidebar, hiding_pack, menu::Spot, mine_dot, tri};
 use crate::{
     map::{
         board::{Board, Place},
@@ -33,6 +34,8 @@ use crate::{
 
 // Rows drawn at first, and added by each SHOW MORE.
 pub(super) const SHOWN: usize = 100;
+// The FOUND box's side and drop, which the dot keeps level with.
+const CHECK: f32 = 16.;
 
 /// The places listed, the map's then the user's, names first while searching, and the drawn ones' descriptions as
 /// plain text.
@@ -45,10 +48,12 @@ pub(super) struct Listed {
 struct Row {
     name: SharedString,
     found: bool,
+    // Hidden by a pack: listed, not on the map.
+    hidden: bool,
     face: Option<Face>,
     color: u32,
     selected: bool,
-    // The pack's initials, on a pack's pin.
+    // The pack's initials on a pack's pin and on what it hides, the dot on My map's.
     badge: Option<Div>,
 }
 
@@ -107,33 +112,31 @@ impl Sidebar {
             .zip(&about)
             .enumerate()
             .filter_map(|(index, (place, about))| {
-                let Row { name, found, face, color, selected, badge } = row(map, board, place, cx)?;
+                let Row { name, found, hidden, face, color, selected, badge } = row(map, board, place, cx)?;
                 let glyph = self.images.glyph(board.icon(face.as_ref(), cx), legible(color, cx), ICON, window, cx);
                 let toggled = place.clone();
                 let mark = checkbox(("map-place-found", index), t(cx, key::MAP_MARK_FOUND), found, cx).mt(px(2.)).on_press(cx.listener(
                     move |sidebar, _, _, cx| {
                         // The row under it opens the pin.
                         cx.stop_propagation();
-                        sidebar.board.update(cx, |board, cx| match &toggled {
-                            Place::Map(pin) => board.toggle_found(*pin, cx),
-                            Place::Mine(id) => board.toggle_mark_found(id, cx),
-                        });
+                        sidebar.board.update(cx, |board, cx| board.toggle_place_found(&toggled, cx));
                     },
                 ));
                 let words = v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap(tk.u(0.5))
-                    .child(clipped(("map-place-name", index), Text::Name, name.clone()).text_color(if found {
-                        tk.color.text_3
-                    } else {
-                        tk.color.text_1
+                    .child(clipped(("map-place-name", index), Text::Name, name.clone()).text_color(match (hidden, found) {
+                        (true, _) => tk.color.text_4,
+                        (false, true) => tk.color.text_3,
+                        (false, false) => tk.color.text_1,
                     }))
                     .when(!about.is_empty(), |words| {
                         words.child(text(Text::Hint, about.clone(), cx).line_clamp(2).text_color(tk.color.text_3))
                     });
                 let opened = place.clone();
                 let option = list_option(("map-place", index), name, selected, cx)
+                    .on_mouse_down(MouseButton::Right, self.on_right(Spot::Place(place.clone()), cx))
                     .items_start()
                     .px(tk.u(3.5))
                     .py(tk.u(1.5))
@@ -179,22 +182,32 @@ fn found(map: &Map, board: &Board, place: &Place) -> bool {
     }
 }
 
-/// `None`: a pin of the user's deleted or out of its group since the list was made.
+/// `None`: a pin of the user's deleted since the list was made.
 fn row(map: &Map, board: &Board, place: &Place, cx: &App) -> Option<Row> {
     Some(match place {
         Place::Map(index) => {
             let pin = &map.pins[*index];
             let (found, color) = (board.saved.found(&pin.id), map.categories[pin.group.0].color);
             let selected = board.selected == Some(*index);
-            Row { name: pin.name.clone().into(), found, face: Some(Face::Map(pin.group)), color, selected, badge: None }
+            // A pack hides it: HIDDEN and who.
+            let hider = hiding_pack(board, map, *index);
+            let badge = hider.map(|pack| {
+                let words = text(Text::Tag, t(cx, key::MAP_PACK_HIDDEN), cx).text_color(tokens(cx).color.text_4);
+                h_flex().flex_none().gap(tokens(cx).u(1.5)).child(words).child(pack_badge(pack, cx))
+            });
+            let hidden = hider.is_some();
+            Row { name: pin.name.clone().into(), found, hidden, face: Some(Face::Map(pin.group)), color, selected, badge }
         }
         Place::Mine(id) => {
             let pin = board.saved.pin(id)?;
-            let (found, group) = (board.saved.found_mine(pin), board.layers.group_of(pin)?);
             let selected = board.mark.as_deref() == Some(&**id);
-            let face = board.layers.face_of(pin).cloned();
-            let badge = pack_of(id).and_then(|pack| board.saved.pack(pack)).map(|pack| pack_badge(pack, cx));
-            Row { name: pin.name.clone().into(), found, face, color: board.layers.group(group).color, selected, badge }
+            let badge = match pack_of(id).and_then(|pack| board.saved.pack(pack)) {
+                Some(pack) => pack_badge(pack, cx),
+                None => div().flex_none().h(px(CHECK)).mt(px(2.)).flex().items_center().child(mine_dot(cx)),
+            };
+            let (face, color) = (board.layers.face_of(pin).cloned(), board.layers.color_of(pin));
+            let found = board.saved.found_mine(pin);
+            Row { name: pin.name.clone().into(), found, hidden: false, face, color, selected, badge: Some(badge) }
         }
     })
 }

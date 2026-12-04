@@ -1,5 +1,6 @@
-//! DATA's packs: EXPORT PACK… writes My map as one, IMPORT PACK… reads one and takes it in.
+//! DATA's packs: EXPORT PACK… writes My map as one, IMPORT PACK… reads one and takes it in; DETAILS… of one taken in.
 
+mod details;
 mod export;
 mod import;
 
@@ -11,6 +12,7 @@ use tweak_ui::{
     widgets::{Toast, Toasts, badge, checkbox, control, text},
 };
 
+pub use details::details;
 pub use export::PackExport;
 pub use import::PackImport;
 

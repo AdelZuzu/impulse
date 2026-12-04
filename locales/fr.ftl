@@ -5,7 +5,10 @@ on = On
 decrease = Diminuer
 increase = Augmenter
 reveal = Afficher le mot de passe
+# previous = Previous
+# next = Next
 close = Fermer
+# cancel = Cancel
 # A number's marks: between thousands, before decimals.
 number-group = { " " }
 number-decimal = ,
@@ -388,7 +391,6 @@ map-name-field = nom du repère
 map-note-field = note
 map-no-pins = Clic droit sur la carte pour en ajouter.
 # map-group = Group
-# map-group-change = Change…
 # map-group-none = No group
 # map-group-pick = Choose a group
 # map-group-search = Find a group
@@ -435,6 +437,7 @@ map-pin-unhide = Afficher ce repère
 # map-pin-copy = Make my own copy
 # map-pin-copy-hint = Hides the original and puts your copy in its group
 map-add-media = Ajouter des médias
+# map-media-remove = Remove
 map-hidden-pins = Repères masqués
 map-pin-drag = Alt + glisser le déplace
 map-video = Vidéo
@@ -481,16 +484,19 @@ map-pin-deleted = Repère supprimé
 # map-pack-take-progress = With its progress (found only adds)
 # map-pack-save = Export…
 # map-pack-take = Import
+# map-pack-restore = Restore
 # map-pack-cancel = Cancel
 # map-pack-pick = Choose a pack
+# map-pack-file = Map pack
 # map-pack-saved = Pack exported
 # map-pack-not-saved = Not exported: { $why }
 # map-pack-taken = Pack imported
+# map-pack-restored = My map restored
 # map-pack-unreadable = Not a pack, or a damaged one
 # map-pack-by = By { $author } · revision { $revision }
 # map-pack-revision = Revision { $revision }
 # map-pack-elsewhere = This pack is for { $map }: open that map to import it.
-# map-pack-own = This is your own map, exported.
+# map-pack-own = Your own map: My map goes back to this version.
 # map-pack-newer = Updates the one you have (revision { $revision }).
 # map-pack-older = Older than the one you have (revision { $revision }).
 # map-pack-same = You have this revision already.
@@ -502,6 +508,64 @@ map-pin-deleted = Repère supprimé
 # map-pin-show-anyway-hint = Back on the map, though a pack hides it
 # map-pin-hidden-by = Hidden by { $who }
 # map-hidden-by-you = you
+# map-actions = Actions
+# map-group-new-here = New group here…
+# map-show-all = Show all
+# map-hide-all = Hide all
+# map-group-show = Show on map
+# map-group-hide = Hide on map
+# map-mark-unfound = Mark as not found
+# map-group-edit = Edit group…
+# map-group-edit-title = Edit group
+# map-group-delete = Delete group…
+# map-group-delete-title = Delete group
+# map-group-delete-ask = Delete { $name }? Its pins stay, in My pins.
+# map-category-edit = Edit category…
+# map-category-new-title = New category
+# map-category-edit-title = Edit category
+# map-category-save = Save category
+# map-category-delete = Delete category…
+# map-category-delete-title = Delete category
+# map-category-delete-ask = Delete { $name } and its groups? Their pins stay, in My pins.
+# map-pin-delete = Delete pin…
+# map-pin-delete-ask = Delete { $name } for good?
+# map-delete = Delete
+# map-pack-turn-on = Turn on
+# map-pack-turn-off = Turn off
+# map-pack-remove-menu = Remove pack…
+# map-pack-remove-ask = Remove { $name }? Your found marks on its pins stay.
+# map-pack-remove-yes = Remove
+# map-fold-all = Fold all
+# map-unfold-all = Unfold all
+# map-new = New
+# map-list-which = Which pins
+# map-list-all = All
+# map-list-from-packs = From packs
+# map-pack-details = Details…
+# map-pack-changes = What this pack changes
+# map-pack-added = Added
+# map-pack-hidden = Hidden
+# map-pack-replaced = Replaced by its copies
+# map-pack-files = Files
+# map-pack-in-group = { $category } / { $group }
+# map-pack-groups-pins = { $groups ->
+#     [one] 1 group
+#    *[other] { $groups } groups
+# } · { $pins ->
+#     [one] 1 pin
+#    *[other] { $pins } pins
+# }
+# map-pack-pins = { $count ->
+#     [one] 1 pin
+#    *[other] { $count } pins
+# }
+# map-pack-files-count = { $icons ->
+#     [one] 1 icon
+#    *[other] { $icons } icons
+# } · { $media ->
+#     [one] 1 media file
+#    *[other] { $media } media files
+# }
 map-with-key = { $name } ({ $key })
 map-keys-map = Sur la carte
 map-find = Rechercher
@@ -509,6 +573,8 @@ map-sidebar-key = Ctrl B
 map-follow-key = F
 map-found-key = M
 map-teleport-key = T
+# map-media-turn = Switch media
+# map-media-turn-key = Shift ← →
 
 ## Overlay
 

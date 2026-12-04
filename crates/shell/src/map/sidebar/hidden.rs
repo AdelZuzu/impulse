@@ -1,15 +1,16 @@
-//! The sidebar's list of the map's pins the user hid: a row opens its pin, whose card shows it again.
+//! The sidebar's list of the map's pins hidden, by the user or a pack (its badge): a row opens its pin, whose card
+//! shows it again.
 
-use gpui_kit::{AnyElement, Context, IntoElement, component::v_flex, div, prelude::*, px, rgb};
+use gpui_kit::{AnyElement, Context, IntoElement, MouseButton, component::v_flex, div, prelude::*, px, rgb};
 use model::Map;
 use tweak_ui::{
     Text, tokens,
     widgets::{ListBox, Press, clipped, list_option, text},
 };
 
-use super::{Sidebar, section};
+use super::{Sidebar, hiding_pack, menu::Spot, note, section};
 use crate::{
-    map::{board::Board, group},
+    map::{board::Board, group, packs::pack_badge},
     ui::{key, text::t},
 };
 
@@ -25,7 +26,7 @@ impl Sidebar {
             self.hidden_open,
             None,
             t(cx, key::MAP_HIDDEN_PINS),
-            hidden.len().to_string(),
+            note(hidden.len().to_string(), cx),
             None,
             cx.listener(|sidebar, _, _, cx| {
                 sidebar.hidden_open ^= true;
@@ -43,6 +44,7 @@ impl Sidebar {
             .map(|index| {
                 let pin = &map.pins[index];
                 list_option(("map-hidden-pin", index), pin.name.clone(), board.selected == Some(index), cx)
+                    .on_mouse_down(MouseButton::Right, self.on_right(Spot::Hidden(index), cx))
                     .h(px(28.))
                     .pl(tk.u(8.))
                     .pr(tk.u(3.5))
@@ -50,6 +52,7 @@ impl Sidebar {
                     .child(div().size(px(10.)).flex_none().bg(rgb(map.categories[pin.group.0].color)))
                     .child(clipped(("map-hidden-name", index), Text::Body, pin.name.clone()).flex_1().min_w_0().text_color(tk.color.text_4))
                     .child(text(Text::Tag, group(map, pin).name.clone(), cx).text_color(tk.color.text_4))
+                    .children(hiding_pack(board, map, index).map(|pack| pack_badge(pack, cx)))
                     .on_activate(cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.select(index, true, cx))))
             })
             .collect();

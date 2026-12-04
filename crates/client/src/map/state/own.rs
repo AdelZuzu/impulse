@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Saved, UserPin, flip, stamp};
+use super::{PinEdit, Saved, UserPin, flip, stamp};
 use crate::storage;
 
 /// From the user's layer: a record of the built-in map of that id, or one of the layer's own.
@@ -87,6 +87,45 @@ impl Saved {
         let group = OwnGroup { id: id.clone(), category, name, color, icon, updated: stamp(0), deleted: false };
         self.mine.get_mut().groups.push(group);
         id
+    }
+
+    /// My map's group `id` as the editor left it; `color` `None`, its category's.
+    pub fn edit_group(&mut self, id: &str, name: String, category: Link, color: Option<u32>, icon: Option<IconRef>) {
+        if let Some(group) = self.mine.get_mut().groups.iter_mut().find(|group| *group.id == *id && !group.deleted) {
+            (group.name, group.category, group.color, group.icon) = (name, category, color, icon);
+            group.updated = stamp(group.updated);
+        }
+    }
+
+    /// Deletes My map's group `id`; its pins stay, of no group.
+    pub fn delete_group(&mut self, id: &str) {
+        let link = Some(Link::Own(id.to_owned()));
+        let pins: Vec<Rc<str>> = self.my_pins().filter(|pin| pin.group == link).map(|pin| pin.id.clone()).collect();
+        for pin in pins {
+            self.edit_pin(&pin, PinEdit::Group(None));
+        }
+        if let Some(group) = self.mine.get_mut().groups.iter_mut().find(|group| *group.id == *id && !group.deleted) {
+            (group.deleted, group.updated) = (true, stamp(group.updated));
+        }
+    }
+
+    pub fn edit_category(&mut self, id: &str, name: String, color: u32) {
+        if let Some(category) = self.mine.get_mut().categories.iter_mut().find(|category| *category.id == *id && !category.deleted) {
+            (category.name, category.color, category.updated) = (name, color, stamp(category.updated));
+        }
+    }
+
+    /// Deletes My map's category `id` with its groups; their pins stay, of no group.
+    pub fn delete_category(&mut self, id: &str) {
+        let home = Link::Own(id.to_owned());
+        let groups: Vec<Rc<str>> =
+            self.mine.groups.iter().filter(|group| !group.deleted && group.category == home).map(|group| group.id.clone()).collect();
+        for group in groups {
+            self.delete_group(&group);
+        }
+        if let Some(category) = self.mine.get_mut().categories.iter_mut().find(|category| *category.id == *id && !category.deleted) {
+            (category.deleted, category.updated) = (true, stamp(category.updated));
+        }
     }
 
     /// A copy's is its original's.

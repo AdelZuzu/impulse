@@ -7,7 +7,7 @@ use gpui_kit::Context;
 use i18n::Arg;
 use model::{AccountMap, Frame, Point, Ref};
 
-use super::{Attach, Board, BoardEvent, Target, plane};
+use super::{Attach, Board, BoardEvent, Place, Target, plane};
 use crate::{
     Load,
     ui::{key, text::tf},
@@ -62,8 +62,8 @@ impl Board {
 
     /// A mark PIN HERE made away from the map, once the map shows: while the board holds its map and it lives.
     pub fn open_new_mark(&mut self, target: &Target, cx: &mut Context<Self>) {
-        if self.holds(target) {
-            self.show_new(target.id(), true, cx);
+        if let Some(id) = target.id().filter(|_| self.holds(target)) {
+            self.show_new(id, true, cx);
         }
     }
 
@@ -100,10 +100,13 @@ impl Board {
             return;
         }
         self.saved_mut().delete_pin(id);
-        self.mark = None;
+        // Another pin's card, the sidebar's menu deleting this one, stays.
+        if self.mark.as_deref() == Some(id) {
+            self.mark = None;
+            cx.emit(BoardEvent::Selected);
+        }
         self.recount();
         self.save();
-        cx.emit(BoardEvent::Selected);
         cx.emit(BoardEvent::MarkDeleted);
         cx.notify();
     }
@@ -210,12 +213,19 @@ impl Board {
         }
     }
 
+    pub fn toggle_place_found(&mut self, place: &Place, cx: &mut Context<Self>) {
+        match place {
+            Place::Map(pin) => self.toggle_found(*pin, cx),
+            Place::Mine(id) => self.toggle_mark_found(id, cx),
+        }
+    }
+
     /// Changes the open mark; the caller saves once the edit is done.
     pub fn edit_mark(&mut self, edit: PinEdit, cx: &mut Context<Self>) {
         let Some(id) = self.mark.clone() else { return };
         let worded = matches!(edit, PinEdit::Name(_) | PinEdit::Description(_));
         self.saved_mut().edit_pin(&id, edit);
-        if worded && self.saved.pin(&id).is_some_and(|pin| self.layers.group_of(pin).is_some()) {
+        if worded {
             self.match_marks();
             cx.emit(BoardEvent::Relisted);
         }

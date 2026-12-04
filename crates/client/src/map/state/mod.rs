@@ -2,11 +2,13 @@
 //! filters), this device's; `progress.json` (found pins) and `presets/<id>.json` (the user's categories, groups, icons and
 //! pins), whose records carry ids and change stamps and a delete leaves a tombstone, so two copies can merge record by record.
 
+mod changes;
 mod import;
 mod layers;
 mod legacy;
 mod own;
 mod packs;
+mod restore;
 mod stack;
 mod view;
 mod views;
@@ -24,8 +26,9 @@ use serde::{Deserialize, Serialize};
 use self::legacy::Parts;
 use self::views::Views;
 pub use self::{
+    changes::{Added, Changes},
     import::Imported,
-    layers::{Category, Face, Group, Layers},
+    layers::{Category, Diff, Face, Group, Hide, Layers},
     own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
     packs::{About, Counts, Export, Fit, Found, Offer, Pack},
     stack::pack_of,

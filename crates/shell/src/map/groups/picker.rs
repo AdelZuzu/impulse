@@ -16,10 +16,7 @@ use gpui_kit::{
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{
-        ListBox, Popover, PopoverHandle, Press, Size, Variant, badge, button, clipped, eyebrow, list_option, popover, rule, text,
-        text_field,
-    },
+    widgets::{ListBox, Popover, PopoverHandle, Press, badge, clipped, eyebrow, list_option, popover, rule, text, text_field},
 };
 
 use super::editor::GroupEditor;
@@ -28,6 +25,8 @@ use crate::{
     ui::{
         input::input,
         key,
+        menu::menu_add,
+        select::select_face,
         text::{t, tf},
     },
 };
@@ -52,15 +51,15 @@ impl GroupPicker {
         Self { board, query, back, target: None, handle: None, editor: None, _typed: Subscription::join(typed, relabel) }
     }
 
-    /// CHANGE… and the picker it opens, with an empty search, for the pin whose card is open.
-    pub fn popover(picker: &Entity<Self>, cx: &App) -> Popover {
-        let trigger = button("map-group-change", t(cx, key::MAP_GROUP_CHANGE), Variant::Ghost, Role::Neutral, Size::Sm, cx);
-        let (shown, changed) = (picker.clone(), picker.downgrade());
-        popover(t(cx, key::MAP_GROUP_PICK), trigger, move |handle, _, cx| {
-            shown.update(cx, |picker, _| picker.handle = Some(handle.clone()));
-            shown
+    /// The group select, `shown` on its face, and the picker it opens, with an empty search, for the pin whose card is open.
+    pub fn popover(picker: &Entity<Self>, shown: impl IntoElement, cx: &App) -> Popover {
+        let (held, changed) = (picker.clone(), picker.downgrade());
+        popover(t(cx, key::MAP_GROUP_PICK), select_face("map-group", shown, cx), move |handle, _, cx| {
+            held.update(cx, |picker, _| picker.handle = Some(handle.clone()));
+            held
         })
-        .align(Align::End)
+        .align(Align::Start)
+        .tight()
         .on_open_change(move |open, window, cx| {
             let changed = changed.clone();
             // A close comes from inside the picker's own update too (`close`).
@@ -122,7 +121,7 @@ impl GroupPicker {
         let tag = group.filter(|group| matches!(group.id, Link::Own(_))).map(|_| badge(t(cx, key::MAP_MINE), Role::Accent, cx));
         list_option(("map-group-option", slot), name.clone(), picked, cx)
             .h(px(30.))
-            .px(tk.u(3.))
+            .px(tk.u(2.5))
             .gap(tk.u(2.5))
             .child(div().size(px(10.)).flex_none().rounded_full().when_some(color, |dot, color| dot.bg(rgb(color))))
             .child(clipped(("map-group-option-name", slot), Text::Body, name).flex_1().min_w_0())
@@ -131,10 +130,7 @@ impl GroupPicker {
     }
 
     fn action(&self, id: &'static str, name: SharedString, category: Option<Link>, cx: &Context<Self>) -> impl IntoElement {
-        button(id, name, Variant::Ghost, Role::Neutral, Size::Sm, cx)
-            .mx(tokens(cx).u(1.5))
-            .justify_start()
-            .on_press(cx.listener(move |picker, _, window, cx| picker.make(category.clone(), window, cx)))
+        menu_add(id, name, cx).on_press(cx.listener(move |picker, _, window, cx| picker.make(category.clone(), window, cx)))
     }
 }
 
@@ -164,9 +160,9 @@ impl Render for GroupPicker {
             if slot == 1 || own && !mine {
                 mine |= own;
                 let section = t(cx, if own { key::MAP_MY_MAP } else { key::MAP_BUILT_IN });
-                entries.push(Err(eyebrow(section, cx).px(tk.u(3.)).pt(tk.u(2.5)).into_any_element()));
+                entries.push(Err(eyebrow(section, cx).px(tk.u(2.5)).pt(tk.u(2.)).into_any_element()));
             }
-            let heading = text(Text::Meta, category.name.clone(), cx).px(tk.u(3.)).pt(tk.u(1.5)).text_color(tk.color.text_3);
+            let heading = text(Text::Meta, category.name.clone(), cx).px(tk.u(2.5)).pt(tk.u(1.5)).text_color(tk.color.text_3);
             entries.push(Err(heading.into_any_element()));
             for at in found {
                 let here = current == Some((index, at));
@@ -189,10 +185,9 @@ impl Render for GroupPicker {
             self.action("map-group-new", named, Some(category.id.clone()), cx)
         });
         v_flex()
-            .py(tk.u(1.5))
-            .child(div().px(tk.u(2.)).pb(tk.u(1.5)).child(text_field(&self.query, t(cx, key::MAP_GROUP_SEARCH))))
+            .child(div().p(tk.u(1.)).child(text_field(&self.query, t(cx, key::MAP_GROUP_SEARCH)).dense()))
             .child(list)
-            .child(rule(cx).my(tk.u(1.5)))
+            .child(rule(cx).my(tk.u(1.)))
             .children(new_group)
             .child(self.action("map-category-new", t(cx, key::MAP_CATEGORY_NEW), None, cx))
     }

@@ -1,8 +1,11 @@
 //! IMPORT PACK: a pack file picked and read, what taking it in would do, then taken in on the map it opened on.
 
-use client::map::state::{Fit, Offer};
+use client::map::{
+    pack::SUFFIX,
+    state::{Fit, Offer},
+};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, PathPromptOptions, Render, SharedString, Window,
+    App, AppContext as _, Context, Entity, FileFilter, IntoElement, PathPromptOptions, Render, SharedString, Window,
     component::{h_flex, v_flex},
     prelude::*,
 };
@@ -44,7 +47,8 @@ impl PackImport {
     /// Asks for a pack file, reads it, then shows what it would do on the map `board` shows.
     pub fn pick(board: Entity<Board>, window: &mut Window, cx: &mut App) {
         let prompt = Some(t(cx, key::MAP_PACK_PICK));
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt });
+        let filter = Some(FileFilter { name: t(cx, key::MAP_PACK_FILE), extensions: vec![SUFFIX.into()] });
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt, filter });
         window
             .spawn(cx, async move |cx| {
                 let Ok(Ok(Some(mut files))) = picked.await else { return };
@@ -98,12 +102,13 @@ impl PackImport {
         let Some(offer) = self.offer.take().filter(|_| self.fit.takes()) else { return };
         let (map, progress) = (self.map.clone(), self.progress);
         let taken = self.board.update(cx, |board, cx| board.import_pack(map, offer, progress, cx));
+        let done = if self.fit == Fit::Own { key::MAP_PACK_RESTORED } else { key::MAP_PACK_TAKEN };
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let taken = taken.await;
             this.update_in(cx, |this, window, cx| {
                 let said = match taken {
-                    Ok(()) => toast(t(cx, key::MAP_PACK_TAKEN)).role(Role::Success),
+                    Ok(()) => toast(t(cx, done)).role(Role::Success),
                     Err(failure) => note(failed(cx, key::MAP_IMPORT_FAILED, &failure)).role(Role::Danger),
                 };
                 say(said, window, cx);
@@ -120,7 +125,7 @@ impl PackImport {
         Some(match self.fit {
             Fit::New => return None,
             Fit::Elsewhere => (tf(cx, key::MAP_PACK_ELSEWHERE, &[("map", Arg::Str(&offer.title))]), Role::Danger),
-            Fit::Own => (t(cx, key::MAP_PACK_OWN), Role::Danger),
+            Fit::Own => (t(cx, key::MAP_PACK_OWN), Role::Warning),
             Fit::Newer(kept) => (tf(cx, key::MAP_PACK_NEWER, &revision(kept)), Role::Neutral),
             Fit::Older(kept) => (tf(cx, key::MAP_PACK_OLDER, &revision(kept)), Role::Warning),
             Fit::Same => (t(cx, key::MAP_PACK_SAME), Role::Neutral),
@@ -160,6 +165,7 @@ impl Render for PackImport {
                     },
                 )))
             });
+        let take = if self.fit == Fit::Own { key::MAP_PACK_RESTORE } else { key::MAP_PACK_TAKE };
         let buttons = h_flex()
             .justify_end()
             .gap(tk.u(2.))
@@ -168,7 +174,7 @@ impl Render for PackImport {
                     .on_press(cx.listener(|import, _, window, cx| import.close(window, cx))),
             )
             .child(
-                button("map-pack-take", t(cx, key::MAP_PACK_TAKE), Variant::Solid, Role::Accent, Size::Md, cx)
+                button("map-pack-take", t(cx, take), Variant::Solid, Role::Accent, Size::Md, cx)
                     .on_press_unless(!self.takes(), cx.listener(|import, _, window, cx| import.take(window, cx))),
             );
         body.child(head).child(holds).children(fit).child(buttons)

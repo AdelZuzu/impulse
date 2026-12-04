@@ -79,13 +79,20 @@ pub fn read(file: &Path) -> Result<Offer> {
 /// Keeps `offer`'s media in `media_dir`, then the pack where `files` keep the map's state; a file changed since it was
 /// read is refused.
 pub fn install(offer: &Offer, media_dir: &Path, files: &MapFiles) -> Result<()> {
+    take_media(offer, media_dir)?;
+    offer.keep(files)
+}
+
+/// Keeps `offer`'s media in `media_dir`, all a restore of My map needs of the file; one changed since it was read is
+/// refused.
+pub fn take_media(offer: &Offer, media_dir: &Path) -> Result<()> {
     let mut zip = Archive::open(&offer.file)?;
     ensure!(zip.get(PACK, PACK_BYTES)? == offer.json, "the file changed since it was read");
     for (name, size) in &offer.media {
         let entry = zip.entry(&format!("{MEDIA}{name}"), *size)?;
         media::take(media_dir, name, entry, *size).with_context(|| format!("keep {name}"))?;
     }
-    offer.keep(files)
+    Ok(())
 }
 
 struct Archive(ZipArchive<BufReader<File>>);

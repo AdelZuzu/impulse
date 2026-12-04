@@ -55,6 +55,7 @@ impl SettingsView {
             directories: true,
             multiple: false,
             prompt: Some(t(cx, key::FOLDER_SELECT)),
+            filter: None,
         });
         cx.spawn_in(window, async move |view, cx| match picked.await {
             Ok(Ok(Some(paths))) => {

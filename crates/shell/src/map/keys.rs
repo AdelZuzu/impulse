@@ -1,11 +1,26 @@
-//! The map's keys, fixed: Escape, Ctrl+F and Ctrl+B anywhere in it; zoom, pan, follow, found and teleport while the map
-//! itself has focus.
+//! The map's keys, fixed: Escape, Ctrl+F and Ctrl+B anywhere in it; zoom, pan, follow, found, teleport and the card's
+//! media (Shift with the left and right arrows) while the map itself has focus.
 
 use gpui_kit::{App, KeyBinding, actions};
 
 actions!(
     map_view,
-    [CloseMap, FindPlace, ToggleSidebar, ZoomIn, ZoomOut, PanLeft, PanRight, PanUp, PanDown, Follow, MarkFound, TeleportSelected]
+    [
+        CloseMap,
+        FindPlace,
+        ToggleSidebar,
+        ZoomIn,
+        ZoomOut,
+        PanLeft,
+        PanRight,
+        PanUp,
+        PanDown,
+        Follow,
+        MarkFound,
+        TeleportSelected,
+        PreviousMedia,
+        NextMedia
+    ]
 );
 
 pub const CONTEXT: &str = "MapView";
@@ -28,5 +43,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f", Follow, stage),
         KeyBinding::new("m", MarkFound, stage),
         KeyBinding::new("t", TeleportSelected, stage),
+        KeyBinding::new("shift-left", PreviousMedia, stage),
+        KeyBinding::new("shift-right", NextMedia, stage),
     ]);
 }

@@ -1,5 +1,5 @@
-//! The open mark's pictures and clips on its card: the one shown, a strip to pick another or drop one, ADD MEDIA,
-//! a paste of a picture or files, and the shown one full size.
+//! The open mark's pictures and clips on its card: the one shown, a strip to pick another (a right click drops it), ADD
+//! MEDIA, a paste of a picture or files, and the shown one full size.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -12,11 +12,11 @@ use gpui_kit::{
 };
 use image::Frame;
 use tweak_ui::{
-    Radius, Role, tokens,
-    widgets::{Press, Size, Variant, button, control, icon, icon_button},
+    Radius, Role, Text, tokens,
+    widgets::{ContextMenu, Item as MenuItem, Pager, Press, Size, Variant, context_menu, control, icon, pressable, text},
 };
 
-use super::{Card, PICTURE, Playing, lightbox_frame};
+use super::{Card, PICTURE, Playing};
 use crate::{
     map::{
         CARD_WIDTH,
@@ -111,10 +111,21 @@ impl Card {
         })
     }
 
-    /// The item the card shows: the one picked, else the first.
+    /// The page of the open mark's media that shows: the one picked, else the first.
+    pub(super) fn mark_page(&self) -> usize {
+        self.kept.items.iter().position(|item| Some(&item.name) == self.mark_shown.as_ref()).unwrap_or(0)
+    }
+
+    pub(super) fn show_media(&mut self, at: usize) {
+        self.mark_shown = self.kept.items.get(at).map(|item| item.name.clone());
+    }
+
     fn shown_item(&self) -> Option<&Item> {
-        let picked = self.kept.items.iter().find(|item| Some(&item.name) == self.mark_shown.as_ref());
-        picked.or(self.kept.items.first())
+        self.kept.items.get(self.mark_page())
+    }
+
+    pub(super) fn media_count(&self) -> usize {
+        self.kept.items.len()
     }
 
     /// The open mark's clip due on its card, by its name.
@@ -122,8 +133,9 @@ impl Card {
         self.shown_item().filter(|item| item.clip).map(|item| &*item.name)
     }
 
-    /// The shown picture or clip across the card's top.
-    pub(super) fn mark_picture(&self, mark: &UserPin, cx: &Context<Self>) -> Option<Stateful<Div>> {
+    /// The shown picture or clip across the card's top, paged through the media; a right click on it offers REMOVE when
+    /// `editable`.
+    pub(super) fn mark_picture(&self, mark: &UserPin, editable: bool, cx: &Context<Self>) -> Option<Pager> {
         let item = self.shown_item()?;
         let layer = self.layer(item, !self.lightbox, || item.small.clone().map(|small| fill(img(small), "mark-small")));
         let picture = div().id("mark-picture").h(px(PICTURE)).flex_none().cursor_pointer().child(framed(
@@ -132,31 +144,55 @@ impl Card {
             (CARD_WIDTH - 2., PICTURE),
             cx,
         ));
-        Some(control(picture, Aria::Button, t(cx, key::MAP_MEDIA), cx).on_press(cx.listener(|card, _, _, cx| {
-            card.lightbox = true;
-            cx.notify();
-        })))
+        let open = control(picture, Aria::Button, t(cx, key::MAP_MEDIA), cx)
+            .on_press(cx.listener(|card, _, window, cx| card.open_lightbox(window, cx)));
+        let open = match editable {
+            true => self.removable(mark, item.name.clone(), open, cx).into_any_element(),
+            false => open.into_any_element(),
+        };
+        Some(self.pages("mark-pages", self.mark_page(), self.media_count(), Self::show_media, cx).child(open))
     }
 
-    /// A thumb per picture or clip, to show it, and when `editable` to drop it, and ADD MEDIA.
-    pub(super) fn mark_strip(&self, mark: &UserPin, editable: bool, cx: &Context<Self>) -> impl IntoElement {
+    /// A thumb per picture or clip, to show it (when `editable`, a right click offers REMOVE), then ADD MEDIA.
+    pub(super) fn mark_strip(&self, mark: &UserPin, editable: bool, cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
-        let add = editable.then(|| {
-            button("mark-add-media", t(cx, key::MAP_ADD_MEDIA), Variant::Outline, Role::Neutral, Size::Sm, cx)
-                .on_press(cx.listener(|card, _, _, cx| card.pick(cx)))
-        });
+        let add = editable.then(|| self.add_media(self.kept.items.is_empty(), cx));
         let thumbs = self.kept.items.iter().enumerate().map(|(index, item)| self.thumb(mark, index, item, editable, cx));
         h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).children(add)
     }
 
-    /// The open mark's shown picture full size, or its clip, over the whole map.
+    /// ADD MEDIA: a plus tile as big as a thumb after the thumbs; with none yet, wide and in words.
+    fn add_media(&self, empty: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let tk = tokens(cx);
+        let name = t(cx, key::MAP_ADD_MEDIA);
+        let tile = pressable("mark-add-media", name.clone(), Variant::Outline, Role::Neutral, Size::Sm, cx)
+            .keeps_focus()
+            .gap(tk.u(1.5))
+            .child(icon(Icon::Plus.path(), 12., tk.color.text_3))
+            .on_press(cx.listener(|card, _, _, cx| card.pick(cx)));
+        match empty {
+            true => tile.flex_1().child(text(Text::Label, name, cx).whitespace_nowrap()),
+            false => tile.w(px(THUMB.0)).h(px(THUMB.1)),
+        }
+    }
+
+    /// `area` with REMOVE at a right click: the media leaves the pin, its file stays.
+    fn removable(&self, mark: &UserPin, name: Rc<str>, area: Stateful<Div>, cx: &Context<Self>) -> ContextMenu {
+        let (board, id) = (self.board.downgrade(), mark.id.clone());
+        let remove = [MenuItem::new(t(cx, key::MAP_MEDIA_REMOVE)).danger()];
+        context_menu(t(cx, key::MAP_MEDIA), area, remove, move |_, _, cx| {
+            board.update(cx, |board, cx| board.detach(&id, &name, cx)).ok();
+        })
+    }
+
+    /// The open mark's shown picture full size, or its clip, over the whole map, paged through the media.
     pub(super) fn mark_lightbox(&self, board: &Board, cx: &Context<Self>) -> Option<AnyElement> {
         let mark = board.open_mark().filter(|_| self.lightbox)?;
         let item = self.shown_item()?;
         let full = || Some(fill(img(media::path(&self.media_dir, &item.name)), "mark-full"));
         // Its own cache: the full picture goes once the lightbox closes.
         let shown = framed(("mark-full-pictures", mark.created as usize), self.layer(item, true, full), self.lightbox_size(), cx);
-        Some(lightbox_frame(shown, None::<AnyElement>, cx))
+        Some(self.lightbox_frame(shown, self.mark_page(), self.media_count(), None, Self::show_media, cx))
     }
 
     /// A clip while it plays here (`here`), else `picture`'s.
@@ -170,26 +206,14 @@ impl Card {
         }
     }
 
-    fn thumb(&self, mark: &UserPin, index: usize, item: &Item, editable: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn thumb(&self, mark: &UserPin, index: usize, item: &Item, editable: bool, cx: &Context<Self>) -> AnyElement {
         let tk = tokens(cx);
-        let (id, name, picked) = (mark.id.clone(), item.name.clone(), self.shown_item().is_some_and(|shown| shown.name == item.name));
+        let (name, picked) = (item.name.clone(), self.shown_item().is_some_and(|shown| shown.name == item.name));
         let content = match (&item.small, item.clip) {
             (_, true) => h_flex().size_full().justify_center().child(icon(Icon::Play.path(), 12., tk.color.text_3)).into_any_element(),
             (Some(small), _) => fill(img(small.clone()), ("mark-thumb-media", index)),
             (None, _) => div().into_any_element(),
         };
-        let dropped = name.clone();
-        let remove = editable.then(|| {
-            icon_button(("mark-media-drop", index), t(cx, key::CLOSE), icon(Icon::Close.path(), 8., tk.color.text_3), 16., cx)
-                .absolute()
-                .top_0()
-                .right_0()
-                .bg(tk.color.scrim)
-                .on_press(cx.listener(move |card, _, _, cx| {
-                    cx.stop_propagation();
-                    card.board.update(cx, |board, cx| board.detach(&id, &dropped, cx));
-                }))
-        });
         let thumb = div()
             .id(("mark-thumb", index))
             .relative()
@@ -201,19 +225,23 @@ impl Card {
             .bg(tk.color.sunken)
             .border_1()
             .border_color(if picked { tk.color.accent.base } else { tk.color.stroke_2 })
-            .child(content)
-            .children(remove);
-        control(thumb, Aria::Button, name.to_string(), cx).on_press(cx.listener(move |card, _, _, cx| {
-            card.mark_shown = Some(name.clone());
+            .child(content);
+        let shown = name.clone();
+        let thumb = control(thumb, Aria::Button, name.to_string(), cx).on_press(cx.listener(move |card, _, _, cx| {
+            card.mark_shown = Some(shown.clone());
             cx.notify();
-        }))
+        }));
+        match editable {
+            true => self.removable(mark, name, thumb, cx).into_any_element(),
+            false => thumb.into_any_element(),
+        }
     }
 
     /// The target is taken before the picker opens: what lands goes to the mark it was asked for.
     fn pick(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.board.read(cx).mark_target() else { return };
         let prompt = Some(t(cx, key::MAP_ADD_MEDIA));
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt });
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt, filter: None });
         let board = self.board.downgrade();
         cx.spawn(async move |_, cx| {
             let Ok(Ok(Some(files))) = picked.await else { return };

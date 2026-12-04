@@ -1,7 +1,9 @@
-//! NEW GROUP: a group of the user's, in a category that takes one or a new category, of the category's color or its own,
-//! in an icon. It takes the pin whose card asked for it.
+//! NEW GROUP and EDIT GROUP: a group of the user's, in a category that takes one or a new category, of the category's
+//! color or its own, in an icon. A new one takes the pin whose card asked for it, if any.
 
-use client::map::state::{IconRef, Link, PALETTE};
+use std::rc::Rc;
+
+use client::map::state::{IconRef, Link, OwnGroup, PALETTE};
 use gpui_kit::{
     App, Context, Div, Entity, IntoElement, Render, SharedString, Subscription, Window,
     component::{
@@ -13,14 +15,17 @@ use gpui_kit::{
     rgb,
 };
 use tweak_ui::{
-    Role, Text, tokens,
-    widgets::{DialogHandle, Dropdown, MenuEvent, Press, Size, Variant, button, clipped, eyebrow, swatch, text_field},
+    Role, tokens,
+    widgets::{DialogHandle, Dropdown, MenuEvent, Popover, Press, Size, Variant, button, eyebrow, swatch, text_field},
 };
 
-use super::icons::{IconPicker, drop_images, named};
+use super::{
+    icons::{IconPicker, drop_images, named},
+    swatches, worn,
+};
 use crate::{
     map::{
-        board::{Board, Home, Target},
+        board::{Board, GroupEdit, Home, Target},
         markers::{Images, legible},
     },
     ui::{
@@ -37,6 +42,8 @@ const WIDTH: f32 = 360.;
 pub struct GroupEditor {
     board: Entity<Board>,
     target: Target,
+    /// My map's group it changes; `None`, it makes one.
+    group: Option<Rc<str>>,
     name: Entity<InputState>,
     category_name: Entity<InputState>,
     /// The categories a group can go in, as the dialog opened: their link, name and color.
@@ -75,8 +82,9 @@ impl GroupEditor {
         let typed = Subscription::join(Subscription::join(typed, category_typed), Subscription::join(named, category_named));
         // A new category takes a color of its own.
         let color = (home == homes.len()).then(|| PALETTE[layers.categories.len() % PALETTE.len()]);
-        let (chosen, shown) = (cx.weak_entity(), cx.weak_entity());
+        let (chosen, shown, aimed) = (cx.weak_entity(), cx.weak_entity(), target.clone());
         let icons = cx.new(|cx| {
+            let aim = move |_: &Board| Some(aimed.clone());
             let choose = move |_: &Target, icon, cx: &mut App| {
                 _ = chosen.update(cx, |editor, cx| {
                     editor.icon = icon;
@@ -84,15 +92,25 @@ impl GroupEditor {
                 })
             };
             let shown = move |_: &Target, cx: &App| shown.upgrade().and_then(|editor| editor.read(cx).icon.clone());
-            IconPicker::new(board.clone(), choose, shown, window, cx)
+            IconPicker::new(board.clone(), aim, choose, shown, window, cx)
         });
         cx.on_release_in(window, |editor: &mut Self, window, _| drop_images(&mut editor.images, window)).detach();
-        let (images, dialog) = (Images::default(), None);
-        Self { board, target, name, category_name, homes, home, color, icon: None, icons, images, choosing: false, dialog, _typed: typed }
+        let (images, dialog, group) = (Images::default(), None, None);
+        let choosing = false;
+        Self { board, target, group, name, category_name, homes, home, color, icon: None, icons, images, choosing, dialog, _typed: typed }
+    }
+
+    /// EDIT GROUP of My map's `group`, as it is.
+    pub fn edit(board: Entity<Board>, target: Target, group: OwnGroup, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self::new(board, target, Some(group.category), window, cx);
+        editor.name.update(cx, |name, cx| name.set_value(group.name, window, cx));
+        (editor.group, editor.color, editor.icon) = (Some(group.id), group.color, group.icon);
+        editor
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dialog = show(titled(key::MAP_GROUP_NEW, WIDTH, cx.entity(), cx), window, cx);
+        let title = if self.group.is_some() { key::MAP_GROUP_EDIT_TITLE } else { key::MAP_GROUP_NEW };
+        self.dialog = show(titled(title, WIDTH, cx.entity(), cx), window, cx);
         // After the dialog took the focus for its card.
         self.name.update(cx, |name, cx| name.focus(window, cx));
     }
@@ -121,8 +139,12 @@ impl GroupEditor {
             Some((id, ..)) => (Home::In(id.clone()), self.color),
             None => (Home::New(self.category_name.read(cx).value().trim().to_owned(), self.color.unwrap_or(PALETTE[0])), None),
         };
-        let (target, icon) = (self.target.clone(), self.icon.clone());
-        self.board.update(cx, |board, cx| board.add_group(&target, name, home, color, icon, cx));
+        let (target, group) = (self.target.clone(), self.group.clone());
+        let edit = GroupEdit { name, home, color, icon: self.icon.clone() };
+        self.board.update(cx, |board, cx| match group {
+            Some(id) => board.edit_group(&target, &id, edit, cx),
+            None => board.add_group(&target, edit, cx),
+        });
         self.close(window, cx);
     }
 
@@ -157,28 +179,25 @@ impl GroupEditor {
                 }),
             )
         });
-        let own = PALETTE.iter().enumerate().map(|(slot, &hex)| {
-            swatch(("map-group-color", slot), format!("#{hex:06X}"), rgb(hex), self.color == Some(hex), cx).on_press(cx.listener(
-                move |editor, _, _, cx| {
-                    editor.color = Some(hex);
-                    cx.notify();
-                },
-            ))
-        });
+        let own = swatches(
+            "map-group-color",
+            self.color,
+            |editor: &mut Self, hex, cx| {
+                editor.color = Some(hex);
+                cx.notify();
+            },
+            cx,
+        );
         h_flex().gap(tokens(cx).u(2.)).children(follows).children(own)
     }
 
-    /// The picked icon in the group's color, its name, and CHANGE….
-    fn icon_row(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+    /// The icon select: the picked icon in the group's color, and its name.
+    fn icon_row(&mut self, window: &Window, cx: &Context<Self>) -> Popover {
         let board = self.board.read(cx);
         let face = self.icon.as_ref().and_then(|icon| board.layers.resolve(icon, &board.saved));
         let color = self.color.or(self.homes.get(self.home).map(|&(_, _, color)| color)).unwrap_or(PALETTE[0]);
         let image = self.images.glyph(board.icon(face.as_ref(), cx), legible(color, cx), 16., window, cx);
-        h_flex()
-            .gap(tokens(cx).u(2.5))
-            .child(image)
-            .child(clipped("map-group-icon", Text::Body, named(board, self.icon.as_ref(), cx)).flex_1().min_w_0())
-            .child(IconPicker::popover(&self.icons, cx))
+        IconPicker::popover(&self.icons, worn(image, named(board, self.icon.as_ref(), cx), cx), cx)
     }
 }
 

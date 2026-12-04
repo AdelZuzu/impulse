@@ -16,10 +16,34 @@ pub struct Layers {
     at: HashMap<Link, (usize, usize)>,
     /// The user's pins that wear an icon of their own, by id.
     faces: HashMap<Rc<str>, Face>,
-    /// Each pack's pins as counted, by pack id.
+    /// Each pack's pins as counted, and the map's it hides now, by pack id.
     pub packs: HashMap<Rc<str>, Tally>,
-    /// The map's pins hidden, by the user or a pack (`Saved::hides`), by index.
-    hidden: Vec<bool>,
+    pub pack_hides: HashMap<Rc<str>, usize>,
+    /// Who hides each of the map's pins (`Saved::hides`), by index.
+    hidden: Vec<Hide>,
+    /// Whether its group's tally counts each of the map's pins, by index.
+    counted: Vec<bool>,
+}
+
+/// Who hides a map's pin: the user, whoever else does, else a pack on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hide {
+    No,
+    User,
+    Packs,
+}
+
+/// What the packs on change of a group: their pins in it, and its own pins they hide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diff {
+    pub added: usize,
+    pub hidden: usize,
+}
+
+impl<'a> std::iter::Sum<&'a Diff> for Diff {
+    fn sum<I: Iterator<Item = &'a Diff>>(diffs: I) -> Self {
+        diffs.fold(Diff::default(), |sum, diff| Diff { added: sum.added + diff.added, hidden: sum.hidden + diff.hidden })
+    }
 }
 
 /// What a group or a pin wears: a built-in group's icon by the group's place, or one of My icons by its file's name.
@@ -46,6 +70,7 @@ pub struct Group {
     pub mine: bool,
     /// `None`: the default mark.
     pub face: Option<Face>,
+    pub diff: Diff,
 }
 
 impl Category {
@@ -58,8 +83,10 @@ impl Category {
 
 impl Layers {
     pub fn new(map: &Map, saved: &Saved) -> Self {
-        let group =
-            |id: Link, name: &str, color, face| Group { id, name: name.to_owned(), color, tally: Tally::default(), mine: false, face };
+        let group = |id: Link, name: &str, color, face| {
+            let (tally, diff) = (Tally::default(), Diff::default());
+            Group { id, name: name.to_owned(), color, tally, mine: false, face, diff }
+        };
         let categories: Vec<Category> = map
             .categories
             .iter()
@@ -87,8 +114,16 @@ impl Layers {
             .enumerate()
             .flat_map(|(index, category)| category.groups.iter().enumerate().map(move |(slot, group)| (group.id.clone(), (index, slot))))
             .collect();
-        let hidden = map.pins.iter().map(|pin| saved.hides(&pin.id)).collect();
-        let mut layers = Self { categories, at, faces: HashMap::default(), packs: HashMap::default(), hidden };
+        let hidden = (map.pins.iter())
+            .map(|pin| match (saved.hidden(&pin.id), saved.pack_hides(&pin.id)) {
+                (true, _) => Hide::User,
+                (false, true) => Hide::Packs,
+                (false, false) => Hide::No,
+            })
+            .collect();
+        let counted = vec![false; map.pins.len()];
+        let (packs, pack_hides) = (HashMap::default(), HashMap::default());
+        let mut layers = Self { categories, at, faces: HashMap::default(), packs, pack_hides, hidden, counted };
         // A pack's group keys only its own pack's categories.
         let homes: HashMap<Link, usize> = (layers.categories.iter().enumerate())
             .filter(|(_, category)| category.id != Link::Map(String::new()))
@@ -121,12 +156,16 @@ impl Layers {
     /// pin, the one drawn on top counts.
     fn count(&mut self, map: &Map, saved: &Saved) {
         self.packs = saved.packs_on().map(|pack| (pack.about.id.as_str().into(), Tally::default())).collect();
+        self.pack_hides = self.packs.keys().map(|id| (id.clone(), 0)).collect();
         // Each original's copy on top: whether it is in a group.
         let mut first: HashMap<&str, bool> = HashMap::default();
         for pin in saved.pins().rev() {
             let (at, found) = (self.group_of(pin), usize::from(saved.found_mine(pin)));
             if let Some(tally) = pack_of(&pin.id).and_then(|pack| self.packs.get_mut(pack)) {
                 (tally.total, tally.found) = (tally.total + 1, tally.found + found);
+                if let Some((category, slot)) = at {
+                    self.categories[category].groups[slot].diff.added += 1;
+                }
             }
             let on_top = pin.stands_for().is_none_or(|original| {
                 let on_top = !first.contains_key(original);
@@ -141,7 +180,16 @@ impl Layers {
             group.mine |= pack_of(&pin.id).is_none();
         }
         for (index, pin) in map.pins.iter().enumerate() {
-            if first.get(pin.id.as_str()).map_or(!self.hidden[index], |&grouped| !grouped) {
+            if self.hidden[index] == Hide::Packs {
+                self.categories[pin.group.0].groups[pin.group.1].diff.hidden += 1;
+                for pack in saved.hidden_by(&pin.id) {
+                    if let Some(count) = self.pack_hides.get_mut(pack.about.id.as_str()) {
+                        *count += 1;
+                    }
+                }
+            }
+            self.counted[index] = first.get(pin.id.as_str()).map_or(self.hidden[index] == Hide::No, |&grouped| !grouped);
+            if self.counted[index] {
                 let tally = &mut self.categories[pin.group.0].groups[pin.group.1].tally;
                 (tally.total, tally.found) = (tally.total + 1, tally.found + usize::from(saved.found(&pin.id)));
             }
@@ -169,7 +217,16 @@ impl Layers {
 
     /// Whether the map's pin `index` is hidden, by the user or a pack.
     pub fn hides(&self, index: usize) -> bool {
+        self.hidden[index] != Hide::No
+    }
+
+    pub fn hider(&self, index: usize) -> Hide {
         self.hidden[index]
+    }
+
+    /// Whether its group counts the map's pin `index`: shown, or hidden by a copy of no group standing in for it.
+    pub fn counts(&self, index: usize) -> bool {
+        self.counted[index]
     }
 
     /// A pin of the user's wears its own icon, else its group's.

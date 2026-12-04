@@ -6,7 +6,7 @@ use serde_json::json;
 use super::*;
 use crate::{
     map::state::{
-        self, About, Fit, Layers, Link, PinEdit, Saved, Tally, pack_of,
+        self, About, Diff, Fit, Layers, Link, PinEdit, Saved, Tally, pack_of,
         tests::{id, pin},
     },
     storage::Paths,
@@ -126,11 +126,18 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     assert!(layers.hides(1) && !friend.hidden("p2"), "the pack hides p2, the friend did not");
     assert_eq!(layers.group((0, 0)).tally.total, 1, "p1 counts once, through the friend's copy on top");
     assert_eq!(layers.packs[pack.as_str()], Tally { total: 2, found: 1 });
+    assert_eq!(layers.group((0, 0)).diff, Diff { added: 1, hidden: 1 }, "its copy of p1; p2 it hides, p1 the friend does");
+    assert_eq!(layers.pack_hides[pack.as_str()], 1);
+    let changes = friend.pack(&pack).unwrap().changes(&map);
+    assert_eq!(changes.categories, [("Camp".to_owned(), 1, 1)]);
+    let added: Vec<_> = changes.added.iter().map(|added| (added.pins, added.new)).collect();
+    assert_eq!((added, changes.hidden, changes.moved), (vec![(1, false)], vec![1], vec![0]), "p1 stood in for, p2 hidden");
 
     friend.edit_pin(&own_copy, PinEdit::Group(Some(Link::Own(key(&tents)))));
     assert!(friend.pin(&own_copy).unwrap().group == Some(Link::Map("g".to_owned())), "a pack's group is never My map's");
     friend.show_anyway("p2");
-    assert!(!Layers::new(&map, &friend).hides(1));
+    let shown = Layers::new(&map, &friend);
+    assert!(!shown.hides(1) && shown.pack_hides[pack.as_str()] == 0, "shown anyway: the pack hides nothing now");
     friend.toggle_hidden("p2");
     friend.toggle_hidden("p2");
     assert!(friend.hides("p2"), "hidden again, then shown: the pack hides it again");
@@ -147,6 +154,42 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     assert_eq!(back.fit(&offer, &id("m")), Fit::New, "taken in again as new");
     fs::remove_dir_all(mine).unwrap();
     fs::remove_dir_all(theirs).unwrap();
+}
+
+#[test]
+fn my_own_export_puts_my_map_back_as_it_was() {
+    let (dir, paths) = data("restore");
+    let (map, at) = (map(), Point { x: 0.5, y: 0.5 });
+    let mut saved = Saved::load(&paths, &id("m"), &map);
+    let camp = saved.add_category("Camp".to_owned(), 0xFF0000);
+    let kept = saved.add_pin(at, None, "Kept".to_owned(), None);
+    let edited = saved.add_pin(at, None, "Before".to_owned(), None);
+    let dropped = saved.add_pin(at, None, "Dropped".to_owned(), None);
+    saved.toggle_hidden("p1");
+    saved.toggle_found_mine(&dropped);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mine.impack");
+    write(&file, &saved.reserve(&id("m"), "Rivers", about("Mine"), true), &paths.map_media()).unwrap();
+    let stamp = saved.pin(&kept).unwrap().updated;
+
+    saved.edit_pin(&edited, PinEdit::Name("After".to_owned()));
+    saved.toggle_found_mine(&dropped);
+    saved.delete_pin(&dropped);
+    saved.delete_category(&camp);
+    let later = saved.add_pin(at, None, "Later".to_owned(), None);
+    saved.toggle_hidden("p1");
+    saved.toggle_hidden("p2");
+    let offer = read(&file).unwrap();
+    assert!(saved.fit(&offer, &id("m")).takes());
+    saved.restore(&map, &offer, true).unwrap();
+
+    let name = |id: &str| saved.pin(id).map(|pin| pin.name.clone());
+    assert_eq!((name(&edited).unwrap(), name(&dropped).unwrap(), name(&later)), ("Before".to_owned(), "Dropped".to_owned(), None));
+    assert_eq!(saved.pin(&kept).unwrap().updated, stamp, "unchanged since: its stamp stays");
+    assert!(saved.categories().any(|category| category.id == camp), "the category back");
+    assert!(saved.hidden("p1") && !saved.hidden("p2"), "hidden as then");
+    assert!(saved.pin(&dropped).is_some_and(|pin| saved.found_mine(pin)), "found only added");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

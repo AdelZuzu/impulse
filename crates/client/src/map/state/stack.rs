@@ -22,6 +22,14 @@ impl Link {
     pub fn pack(&self) -> Option<&str> {
         if let Link::Own(id) = self { pack_of(id) } else { None }
     }
+
+    /// The id of My map's group or category it names.
+    pub fn mine(&self) -> Option<&str> {
+        match self {
+            Link::Own(id) if pack_of(id).is_none() => Some(id),
+            _ => None,
+        }
+    }
 }
 
 impl Pack {
@@ -74,8 +82,8 @@ impl Saved {
         &self.packs
     }
 
-    pub fn pack(&self, id: &str) -> Option<&Pack> {
-        self.packs.iter().find(|pack| pack.about.id == id).map(|pack| &**pack)
+    pub fn pack(&self, id: &str) -> Option<&Rc<Pack>> {
+        self.packs.iter().find(|pack| pack.about.id == id)
     }
 
     /// The packs that are on, by id.
@@ -134,7 +142,12 @@ impl Saved {
 
     /// Whether the map's pin `id` is hidden: by the user, or by a pack on unless the user shows it anyway.
     pub fn hides(&self, id: &str) -> bool {
-        self.hidden(id) || (!self.progress.shown.get(id).is_some_and(|flag| flag.on) && self.hidden_by(id).next().is_some())
+        self.hidden(id) || self.pack_hides(id)
+    }
+
+    /// Whether a pack on hides the map's pin `id` and the user does not show it anyway.
+    pub fn pack_hides(&self, id: &str) -> bool {
+        !self.progress.shown.get(id).is_some_and(|flag| flag.on) && self.hidden_by(id).next().is_some()
     }
 
     /// SHOW ANYWAY: the map's pin `id` shows, whoever hides it; the user's own HIDE hides it again.

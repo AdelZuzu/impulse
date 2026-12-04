@@ -329,6 +329,27 @@ fn the_users_groups_sit_in_the_maps_categories_and_their_own_and_count_their_pin
 }
 
 #[test]
+fn a_deleted_category_takes_its_groups_and_leaves_their_pins_of_no_group() {
+    let (dir, paths) = data("delete-groups");
+    let map = map();
+    let mut saved = Saved::load(&paths, &id("m"), &map);
+    let camp = saved.add_category("Camp".to_owned(), 0x00FF00);
+    let tents = saved.add_group("Tents".to_owned(), Link::Own(camp.to_string()), None, None);
+    let caves = saved.add_group("Caves".to_owned(), Link::Map("c".to_owned()), None, None);
+    let pin = saved.add_pin(Point { x: 0.5, y: 0.5 }, None, String::new(), Some(Link::Own(tents.to_string())));
+    saved.edit_group(&caves, "Grottos".to_owned(), Link::Own(camp.to_string()), Some(1), None);
+    saved.edit_category(&camp, "Base".to_owned(), 2);
+    let layers = Layers::new(&map, &saved);
+    assert_eq!((layers.categories[1].name.as_str(), layers.group((1, 1)).name.as_str()), ("Base", "Grottos"));
+
+    saved.delete_category(&camp);
+    assert!(saved.categories().next().is_none() && saved.groups().next().is_none(), "its groups go with it");
+    assert_eq!(saved.pin(&pin).unwrap().group, None, "the pin stays");
+    saved.flush();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_pin_wears_its_own_icon_else_its_groups_and_an_icon_gone_none() {
     let mut map = map();
     map.categories[0].groups[0].icon = Some(Icon::Glyph(Glyph { path: String::new() }));

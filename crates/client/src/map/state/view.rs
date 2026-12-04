@@ -120,9 +120,9 @@ impl View {
         }
     }
 
-    /// Hides every group but `id`.
-    pub fn show_only(&mut self, id: &Link, layers: &Layers) {
-        layers.groups().for_each(|group| self.hide(&group.id, group.id != *id));
+    /// Hides every group but `ids`.
+    pub fn show_only(&mut self, ids: &[Link], layers: &Layers) {
+        layers.groups().for_each(|group| self.hide(&group.id, !ids.contains(&group.id)));
     }
 
     /// A title an older build saved hides the regions of that name; one no region has yet waits for another copy. So does

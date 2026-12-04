@@ -331,7 +331,13 @@ impl Render for GamePicker {
 }
 
 pub(super) fn prompt(cx: &mut App) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
-    cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t(cx, key::PICKER_PROMPT)) })
+    cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(t(cx, key::PICKER_PROMPT)),
+        filter: None,
+    })
 }
 
 /// The file picked, if it is an executable; a shortcut comes as its target.
