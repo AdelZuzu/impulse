@@ -6,10 +6,12 @@ mod head;
 mod hidden;
 mod list;
 mod marks;
+mod packs;
 mod tree;
 
 use std::{collections::HashSet, sync::Arc};
 
+use client::map::state::{Link, Tally};
 use gpui_kit::{
     App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, RenderImage, Role as Aria, SharedString,
     Stateful, Subscription, Window,
@@ -53,10 +55,13 @@ pub struct Sidebar {
     labeled: bool,
     // Kept inside the sidebar when a press takes away the control it was on.
     focus: FocusHandle,
-    folded: HashSet<usize>,
+    folded: HashSet<Result<usize, Link>>,
     regions_open: bool,
     marks_open: bool,
     hidden_open: bool,
+    // Packs folded open, and the one whose REMOVE PACK was pressed once, by id.
+    packs_open: HashSet<String>,
+    removing: Option<String>,
     views: Entity<ViewPicker>,
     // The list's places, made again when what shows changes, and how many of them are drawn.
     listed: Option<list::Listed>,
@@ -111,6 +116,8 @@ impl Sidebar {
             regions_open: false,
             marks_open: true,
             hidden_open: false,
+            packs_open: HashSet::new(),
+            removing: None,
             views,
             listed: None,
             shown: list::SHOWN,
@@ -205,6 +212,10 @@ fn listing(board: &Board) -> bool {
     board.scope().is_some() || board.searching()
 }
 
+fn tally(Tally { found, total }: Tally) -> String {
+    if found > 0 { format!("{found}/{total}") } else { total.to_string() }
+}
+
 /// A box over `shown` of `all`.
 fn tri(shown: usize, all: usize) -> Check {
     match shown {
@@ -214,10 +225,12 @@ fn tri(shown: usize, all: usize) -> Check {
     }
 }
 
-/// A foldable section's header: an optional box first, then the title, a note and the chevron.
+/// A foldable section's header: an optional box first, then an optional badge, the title, a note and the chevron.
+#[expect(clippy::too_many_arguments, reason = "a header's parts and its press")]
 pub(super) fn section(
     id: impl Into<ElementId>,
     open: bool,
+    badge: Option<Div>,
     title: impl Into<SharedString>,
     note: String,
     check: Option<Checkbox>,
@@ -234,6 +247,7 @@ pub(super) fn section(
         .min_w_0()
         .h_full()
         .gap(tk.u(2.))
+        .children(badge)
         .child(clipped((id.clone(), "title"), Text::Name, title.clone()).flex_1().min_w_0().text_color(tk.color.text_1))
         .child(text(Text::Meta, note, cx).text_color(tk.color.text_3))
         .child(icon(

@@ -1,7 +1,7 @@
 //! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories (the map's, then the user's),
 //! whose boxes show or hide all their groups and whose groups open their lists.
 
-use client::map::state::{Link, Tally, View};
+use client::map::state::{Link, View};
 use gpui_kit::{AnyElement, App, Context, Entity, IntoElement, Role as Aria, Toggled, Window, div, prelude::*, px, rgb};
 use model::Map;
 use rustc_hash::FxHashSet;
@@ -10,9 +10,9 @@ use tweak_ui::{
     widgets::{Check, Press, checkbox, clipped, control, icon, list_row, text},
 };
 
-use super::{ICON, Sidebar, section, tri};
+use super::{ICON, Sidebar, section, tally, tri};
 use crate::{
-    map::{board::Board, markers::legible, named_regions},
+    map::{board::Board, markers::legible, named_regions, packs::pack_badge},
     ui::{assets::Icon, key, text::t},
 };
 
@@ -20,6 +20,7 @@ impl Sidebar {
     pub(super) fn tree(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         rows.extend(self.marks_section(board, cx));
+        rows.extend(self.packs_section(board, cx));
         rows.extend(self.hidden_section(map, board, cx));
         rows.extend(self.regions(map, board, cx));
         for index in 0..board.layers.categories.len() {
@@ -52,6 +53,7 @@ impl Sidebar {
         let header = section(
             "map-regions",
             self.regions_open,
+            None,
             title,
             names.len().to_string(),
             Some(mark),
@@ -89,7 +91,8 @@ impl Sidebar {
         let ids: Vec<Link> = category.groups.iter().map(|group| group.id.clone()).collect();
         let shown = ids.iter().filter(|id| !board.saved.view().hides(id)).count();
         let check = tri(shown, ids.len());
-        let open = !self.folded.contains(&index);
+        let fold = fold(index, &category.id);
+        let open = !self.folded.contains(&fold);
         let mark =
             checkbox(("map-category-check", index), category.name.clone(), check, cx).on_press(cx.listener(move |sidebar, _, _, cx| {
                 let hide = |view: &mut View| ids.iter().for_each(|id| view.hide(id, check == Check::On));
@@ -98,12 +101,13 @@ impl Sidebar {
         let header = section(
             ("map-category", index),
             open,
+            None,
             category.name.clone(),
             tally(category.groups.iter().map(|group| &group.tally).sum()),
             Some(mark),
             cx.listener(move |sidebar, _, _, cx| {
-                if !sidebar.folded.remove(&index) {
-                    sidebar.folded.insert(index);
+                if !sidebar.folded.remove(&fold) {
+                    sidebar.folded.insert(fold.clone());
                 }
                 cx.notify();
             }),
@@ -145,6 +149,7 @@ impl Sidebar {
             .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Body, group.name.clone()).flex_1().min_w_0())
             .when(!shown, |row| row.child(icon(Icon::EyeOff.path(), 12., dim)))
             .when(group.mine, |row| row.child(div().size(px(5.)).flex_none().rounded_full().bg(tk.color.accent.ink)))
+            .when_some(group.id.pack().and_then(|pack| board.saved.pack(pack)), |row, pack| row.child(pack_badge(pack, cx)))
             .child(text(Text::Meta, tally(group.tally), cx).text_color(dim))
             .child(icon(Icon::ChevronRight.path(), 9., dim));
         control(row, Aria::Button, group.name.clone(), cx)
@@ -153,8 +158,9 @@ impl Sidebar {
     }
 }
 
-fn tally(Tally { found, total }: Tally) -> String {
-    if found > 0 { format!("{found}/{total}") } else { total.to_string() }
+/// A category's fold key: the map's by place, the others by id, which stays as packs come and go.
+fn fold(index: usize, id: &Link) -> Result<usize, Link> {
+    if matches!(id, Link::Map(_)) { Ok(index) } else { Err(id.clone()) }
 }
 
 /// A box's press: `ids` hide when all show, else they all show.

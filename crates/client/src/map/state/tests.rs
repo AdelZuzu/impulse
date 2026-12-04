@@ -12,7 +12,7 @@ fn data(name: &str) -> (PathBuf, Paths) {
     (dir.clone(), Paths::new(dir))
 }
 
-fn map() -> Map {
+pub(crate) fn map() -> Map {
     let tiles = Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None };
     let group = Group { id: "g".to_owned(), name: String::new(), icon: None };
     Map {
@@ -28,7 +28,22 @@ fn map() -> Map {
     }
 }
 
-fn id(text: &str) -> Ref {
+/// A plain pin of the map's one group, in the middle.
+pub(crate) fn pin(id: &str) -> Pin {
+    Pin {
+        id: id.to_owned(),
+        at: Point { x: 0.5, y: 0.5 },
+        name: String::new(),
+        description: String::new(),
+        group: (0, 0),
+        image: None,
+        video: None,
+        position: None,
+        level: None,
+    }
+}
+
+pub(crate) fn id(text: &str) -> Ref {
     Ref::parse(&format!("s:{text}")).unwrap()
 }
 
@@ -340,17 +355,6 @@ fn a_pin_wears_its_own_icon_else_its_groups_and_an_icon_gone_none() {
 
 #[test]
 fn an_import_adds_found_and_the_accounts_pins_once_and_never_unmarks() {
-    let pin = |id: &str| Pin {
-        id: id.to_owned(),
-        at: Point { x: 0.5, y: 0.5 },
-        name: String::new(),
-        description: String::new(),
-        group: (0, 0),
-        image: None,
-        video: None,
-        position: None,
-        level: None,
-    };
     let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0.5, y: 0.5 }, scale: (0.001, 0.001) };
     let map = Map { pins: vec![pin("a"), pin("b")], frame: Some(frame), ..map() };
     let account_pin = |id: &str, at: Option<Point>, position: Option<[f64; 3]>| model::AccountPin {

@@ -46,7 +46,7 @@ impl Saved {
                 }
                 None => {
                     imported.added += 1;
-                    let color = pin.color.unwrap_or_else(|| PALETTE[self.pins().count() % PALETTE.len()]);
+                    let color = pin.color.unwrap_or_else(|| PALETTE[self.my_pins().count() % PALETTE.len()]);
                     let (name, description, account) = (pin.name.clone(), pin.description.clone(), Some(pin.id.clone()));
                     self.push(UserPin { name, description, account, ..UserPin::new(at, pin.position, color) })
                 }

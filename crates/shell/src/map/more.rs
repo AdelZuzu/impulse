@@ -1,6 +1,6 @@
 //! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys where the trainer places the player (off until
-//! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, DATA's IMPORT FROM where the map's source
-//! keeps the user's record of it, REFRESH.
+//! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, DATA (EXPORT PACK…, IMPORT PACK…, and
+//! IMPORT FROM where the map's source keeps the user's record of it), REFRESH.
 
 use gpui_kit::{
     AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
@@ -22,6 +22,7 @@ use super::{
     Maps,
     board::{Board, BoardEvent},
     decimal,
+    packs::{PackExport, PackImport},
 };
 use crate::{
     Load,
@@ -183,14 +184,25 @@ impl Render for More {
             more.maps.update(cx, |maps, cx| maps.refresh(cx));
         }));
         let maps = self.maps.read(cx);
-        let data = maps.account_source(cx).map(|source| {
+        let up = matches!(board.map, Load::Ready(_));
+        let export = self.item("map-pack-export", t(cx, key::MAP_PACK_EXPORT), cx).when(!up, |item| item.unavailable()).on_press(
+            cx.listener(|more, _, window, cx| {
+                let maps = more.maps.read(cx);
+                let title = maps.offers().get(maps.chosen()).map(|offer| offer.name.clone()).unwrap_or_default();
+                PackExport::open(more.board.clone(), title, window, cx);
+            }),
+        );
+        let import = self
+            .item("map-pack-import", t(cx, key::MAP_PACK_IMPORT), cx)
+            .when(!up, |item| item.unavailable())
+            .on_press(cx.listener(|more, _, window, cx| PackImport::pick(more.board.clone(), window, cx)));
+        let account = maps.account_source(cx).map(|source| {
             let label = tf(cx, key::MAP_IMPORT_FROM, &[("source", Arg::Str(&said(cx, &source)))]);
-            let import = self
-                .item("map-import", label, cx)
+            self.item("map-import", label, cx)
                 .when(!maps.importable(cx), |import| import.unavailable())
-                .on_press(cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.import(cx))));
-            v_flex().child(title(key::MAP_DATA)).child(import).child(rule(cx))
+                .on_press(cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.import(cx))))
         });
+        let data = v_flex().child(title(key::MAP_DATA)).child(export).child(import).children(account).child(rule(cx));
         pop(cx)
             .w(px(WIDTH))
             .p(tk.u(1.))
@@ -201,7 +213,7 @@ impl Render for More {
             .child(title(key::MAP_KEYS_MAP))
             .children(keys)
             .child(rule(cx))
-            .children(data)
+            .child(data)
             .child(refresh)
     }
 }

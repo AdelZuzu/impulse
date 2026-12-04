@@ -64,24 +64,9 @@ pub struct OwnGroup {
 }
 
 impl Saved {
-    /// The user's categories, oldest first.
-    pub fn categories(&self) -> impl Iterator<Item = &OwnCategory> {
-        self.mine.categories.iter().filter(|category| !category.deleted)
-    }
-
-    /// The user's groups, oldest first.
-    pub fn groups(&self) -> impl Iterator<Item = &OwnGroup> {
-        self.mine.groups.iter().filter(|group| !group.deleted)
-    }
-
-    /// My icons, oldest first.
-    pub fn icons(&self) -> impl Iterator<Item = &OwnIcon> {
-        self.mine.icons.iter().filter(|icon| !icon.deleted)
-    }
-
     /// The kept `media` as one of My icons: the same file is one icon.
     pub fn add_icon(&mut self, media: &str) -> IconRef {
-        if let Some(icon) = self.icons().find(|icon| *icon.media == *media) {
+        if let Some(icon) = self.my_icons().find(|icon| *icon.media == *media) {
             return IconRef::Own(icon.id.clone());
         }
         let id: Rc<str> = storage::random_hex::<16>().into();

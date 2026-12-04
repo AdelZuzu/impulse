@@ -1,0 +1,174 @@
+//! What shows: My map, then each pack that is on, by id. A pack's records are named `<pack id>/<its id>` in memory
+//! (their links too), so they sit among My map's under keys of their own; only My map's are ever changed.
+
+use std::rc::Rc;
+
+use model::Map;
+
+use super::{Face, IconRef, Layers, Link, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, UserPin, flip};
+
+/// The pack whose record `id` is, by its id; `None`: My map's.
+pub fn pack_of(id: &str) -> Option<&str> {
+    id.split_once('/').map(|(pack, _)| pack)
+}
+
+/// Pack `pack`'s record `id` as kept in memory.
+pub(super) fn key(pack: &str, id: &str) -> String {
+    format!("{pack}/{id}")
+}
+
+impl Link {
+    /// The pack whose group or category it names.
+    pub fn pack(&self) -> Option<&str> {
+        if let Link::Own(id) = self { pack_of(id) } else { None }
+    }
+}
+
+impl Pack {
+    /// Its records under keys of their own (`pack_of` tells them), `hidden` as a set, its badge.
+    pub(super) fn scoped(mut self) -> Self {
+        let id = self.about.id.clone();
+        let key = |own: &str| key(&id, own);
+        let link = |link: &mut Link| {
+            if let Link::Own(own) = link {
+                *own = key(own);
+            }
+        };
+        let icon = |icon: &mut IconRef| {
+            if let IconRef::Own(own) = icon {
+                *own = key(own).into();
+            }
+        };
+        let layer = &mut self.layer;
+        layer.categories.iter_mut().for_each(|category| category.id = key(&category.id).into());
+        layer.icons.iter_mut().for_each(|each| each.id = key(&each.id).into());
+        for group in &mut layer.groups {
+            group.id = key(&group.id).into();
+            link(&mut group.category);
+            group.icon.as_mut().map(icon);
+        }
+        for pin in &mut layer.pins {
+            pin.id = key(&pin.id).into();
+            pin.group.as_mut().map(link);
+            pin.icon.as_mut().map(icon);
+        }
+        self.hides = self.hidden.iter().cloned().collect();
+        self.badge = initials(&self.about.name).into();
+        self
+    }
+
+    /// Its pins, as kept in memory.
+    pub fn pins(&self) -> &[UserPin] {
+        &self.layer.pins
+    }
+}
+
+/// Up to two letters: the first of the first two words.
+fn initials(name: &str) -> String {
+    name.split_whitespace().filter_map(|word| word.chars().next()).take(2).flat_map(char::to_uppercase).collect()
+}
+
+impl Saved {
+    /// Every pack taken in, on or off, by id.
+    pub fn packs(&self) -> &[Rc<Pack>] {
+        &self.packs
+    }
+
+    pub fn pack(&self, id: &str) -> Option<&Pack> {
+        self.packs.iter().find(|pack| pack.about.id == id).map(|pack| &**pack)
+    }
+
+    /// The packs that are on, by id.
+    pub fn packs_on(&self) -> impl DoubleEndedIterator<Item = &Pack> {
+        self.packs.iter().filter(|pack| self.pack_on(&pack.about.id)).map(|pack| &**pack)
+    }
+
+    /// On this device.
+    pub fn pack_on(&self, id: &str) -> bool {
+        !self.view.hidden_presets.contains(id)
+    }
+
+    pub fn toggle_pack(&mut self, id: &str) {
+        let off = &mut self.view.get_mut().hidden_presets;
+        if !off.remove(id) {
+            off.insert(id.to_owned());
+        }
+    }
+
+    /// The pins that show, bottom to top: the packs', by pack, then My map's; each oldest first.
+    pub fn pins(&self) -> impl DoubleEndedIterator<Item = &UserPin> {
+        self.packs_on().flat_map(|pack| &pack.layer.pins).chain(self.my_pins())
+    }
+
+    pub fn pin(&self, id: &str) -> Option<&UserPin> {
+        self.pins().find(|pin| *pin.id == *id)
+    }
+
+    /// My map's pins, oldest first.
+    pub fn my_pins(&self) -> impl DoubleEndedIterator<Item = &UserPin> {
+        self.mine.pins.iter().filter(|pin| !pin.deleted)
+    }
+
+    pub fn categories(&self) -> impl Iterator<Item = &OwnCategory> {
+        let mine = self.mine.categories.iter().filter(|category| !category.deleted);
+        mine.chain(self.packs_on().flat_map(|pack| &pack.layer.categories))
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = &OwnGroup> {
+        self.mine.groups.iter().filter(|group| !group.deleted).chain(self.packs_on().flat_map(|pack| &pack.layer.groups))
+    }
+
+    pub fn icons(&self) -> impl Iterator<Item = &OwnIcon> {
+        self.my_icons().chain(self.packs_on().flat_map(|pack| &pack.layer.icons))
+    }
+
+    /// My icons, oldest first.
+    pub fn my_icons(&self) -> impl Iterator<Item = &OwnIcon> {
+        self.mine.icons.iter().filter(|icon| !icon.deleted)
+    }
+
+    /// The packs on that hide the map's pin `id`.
+    pub fn hidden_by(&self, id: &str) -> impl Iterator<Item = &Pack> {
+        self.packs_on().filter(move |pack| pack.hides.contains(id))
+    }
+
+    /// Whether the map's pin `id` is hidden: by the user, or by a pack on unless the user shows it anyway.
+    pub fn hides(&self, id: &str) -> bool {
+        self.hidden(id) || (!self.progress.shown.get(id).is_some_and(|flag| flag.on) && self.hidden_by(id).next().is_some())
+    }
+
+    /// SHOW ANYWAY: the map's pin `id` shows, whoever hides it; the user's own HIDE hides it again.
+    pub fn show_anyway(&mut self, id: &str) {
+        if self.hidden(id) {
+            self.toggle_hidden(id);
+        }
+        if !self.progress.shown.get(id).is_some_and(|flag| flag.on) {
+            flip(&mut self.progress.get_mut().shown, id);
+        }
+    }
+
+    /// MAKE MY OWN COPY of a pack's pin `id`: one of My map's, in the map's group it is in (a pack's group stays the
+    /// pack's), looking as it does (a pack's icon becomes one of My icons); a copy of the map's pin stands in for it too,
+    /// and the user hides that one. Its id.
+    pub fn adopt(&mut self, map: &Map, layers: &Layers, id: &str) -> Option<Rc<str>> {
+        let pin = self.pin(id).filter(|_| pack_of(id).is_some())?.clone();
+        let icon = match layers.face_of(&pin) {
+            Some(Face::Mine(media)) => Some(self.add_icon(&media.clone())),
+            Some(&Face::Map(at)) => match &layers.group(at).id {
+                Link::Map(group) => Some(IconRef::Group(group.clone())),
+                Link::Own(_) => None,
+            },
+            None => None,
+        };
+        if let Some(original) = pin.stands_for().filter(|original| map.pins.iter().any(|pin| pin.id == *original))
+            && !self.hidden(original)
+        {
+            self.toggle_hidden(original);
+        }
+        let group = pin.group.clone().filter(|group| matches!(group, Link::Map(_)));
+        let at = model::Point { x: pin.at.0, y: pin.at.1 };
+        let fresh = UserPin::new(at, pin.position, layers.color_of(&pin));
+        let (name, description, media, origin) = (pin.name, pin.description, pin.media, pin.origin);
+        Some(self.push(UserPin { name, description, group, icon, media, origin, ..fresh }))
+    }
+}

@@ -11,6 +11,7 @@ mod live;
 mod maps;
 mod markers;
 mod more;
+mod packs;
 mod panel;
 mod picture;
 mod sidebar;

@@ -1,7 +1,7 @@
-//! The sidebar's list of the user's own pins of no group, with a switch for them.
+//! The sidebar's list of My map's pins of no group, with a switch for them.
 
 use client::map::state::{UserPin, View};
-use gpui_kit::{AnyElement, App, Context, IntoElement, SharedString, component::v_flex, div, prelude::*, px, rgb};
+use gpui_kit::{AnyElement, App, Context, ElementId, IntoElement, SharedString, component::v_flex, div, prelude::*, px, rgb};
 use i18n::Arg;
 use tweak_ui::{
     Text, tokens,
@@ -21,14 +21,15 @@ impl Sidebar {
     pub(super) fn marks_section(&self, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
         // Those in a group are listed with it.
-        let loose = || board.saved.pins().filter(|pin| board.layers.group_of(pin).is_none());
-        let (count, shown) = (loose().count(), board.saved.view().pins_shown());
+        let loose: Vec<&UserPin> = board.saved.my_pins().filter(|pin| board.layers.group_of(pin).is_none()).collect();
+        let (count, shown) = (loose.len(), board.saved.view().pins_shown());
         let toggle = checkbox("marks-check", t(cx, key::MAP_MY_PINS), shown, cx).on_press(cx.listener(|sidebar, _, _, cx| {
             sidebar.board.update(cx, |board, cx| board.filter(View::toggle_pins, cx));
         }));
         let header = section(
             "map-marks",
             self.marks_open,
+            None,
             t(cx, key::MAP_MY_PINS),
             count.to_string(),
             Some(toggle),
@@ -47,8 +48,24 @@ impl Sidebar {
             rows.push(empty.into_any_element());
             return rows;
         }
-        let current = board.mark.as_ref().and_then(|open| loose().position(|mark| mark.id == *open));
-        let items: Vec<_> = loose()
+        rows.push(self.pins_list("map-marks-list", t(cx, key::MAP_MY_PINS), &loose, shown, board, cx));
+        rows
+    }
+
+    /// `pins`, a row each, which opens its card; dimmed unless `shown`.
+    pub(super) fn pins_list(
+        &self,
+        id: impl Into<ElementId>,
+        label: SharedString,
+        pins: &[&UserPin],
+        shown: bool,
+        board: &Board,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let tk = tokens(cx);
+        let current = board.mark.as_ref().and_then(|open| pins.iter().position(|mark| mark.id == *open));
+        let items: Vec<_> = pins
+            .iter()
             .enumerate()
             .map(|(index, mark)| {
                 let (id, label) = (mark.id.clone(), title(index, mark, cx));
@@ -68,9 +85,7 @@ impl Sidebar {
                     )
             })
             .collect();
-        let list = ListBox::new(v_flex().id("map-marks-list"), t(cx, key::MAP_MY_PINS), current).rows(items);
-        rows.push(list.into_any_element());
-        rows
+        ListBox::new(v_flex().id(id), label, current).rows(items).into_any_element()
     }
 }
 

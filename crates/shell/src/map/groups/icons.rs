@@ -193,7 +193,7 @@ impl Render for IconPicker {
                 built_in.push(self.tile(slot, group.name.clone().into(), image, pick, current.as_ref(), cx));
             }
         }
-        let mine: Vec<_> = (board.saved.icons().enumerate())
+        let mine: Vec<_> = (board.saved.my_icons().enumerate())
             .map(|(slot, icon)| {
                 let face = Face::Mine(icon.media.clone());
                 let image = self.images.glyph(board.icon(Some(&face), cx), tk.color.text_2, GLYPH, window, cx);

@@ -148,10 +148,14 @@ impl Render for GroupPicker {
         // Rows to pick, and headings between them.
         let mut entries: Vec<Result<Stateful<Div>, AnyElement>> = vec![Ok(self.option(0, None, current.is_none(), cx))];
         let (mut slot, mut picked, mut mine) = (1, current.is_none().then_some(0), false);
-        for (index, category) in layers.categories.iter().enumerate() {
+        // A pack's groups stay the pack's.
+        for (index, category) in layers.categories.iter().enumerate().filter(|(_, category)| category.id.pack().is_none()) {
             let named = category.name.to_lowercase().contains(&query);
-            let found: Vec<usize> =
-                (0..category.groups.len()).filter(|&at| named || category.groups[at].name.to_lowercase().contains(&query)).collect();
+            let offered = |at: &usize| category.groups[*at].id.pack().is_none();
+            let found: Vec<usize> = (0..category.groups.len())
+                .filter(offered)
+                .filter(|&at| named || category.groups[at].name.to_lowercase().contains(&query))
+                .collect();
             if found.is_empty() {
                 continue;
             }

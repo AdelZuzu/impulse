@@ -1,12 +1,13 @@
-//! The map's categories and groups with the user's own among them, counted: what the tree, the lists and the stage
-//! show. The map's keep their indexes, the user's come after them; made again on every change of the state.
+//! The map's categories and groups with the user's own and the packs' among them, counted: what the tree, the lists and
+//! the stage show. The map's keep their indexes, My map's come after them, then the packs'; made again on every change
+//! of the state.
 
 use std::rc::Rc;
 
 use model::Map;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use rustc_hash::FxHashMap as HashMap;
 
-use super::{IconRef, Link, Saved, Tally, UserPin};
+use super::{IconRef, Link, Saved, Tally, UserPin, pack_of};
 
 #[derive(Default)]
 pub struct Layers {
@@ -15,6 +16,10 @@ pub struct Layers {
     at: HashMap<Link, (usize, usize)>,
     /// The user's pins that wear an icon of their own, by id.
     faces: HashMap<Rc<str>, Face>,
+    /// Each pack's pins as counted, by pack id.
+    pub packs: HashMap<Rc<str>, Tally>,
+    /// The map's pins hidden, by the user or a pack (`Saved::hides`), by index.
+    hidden: Vec<bool>,
 }
 
 /// What a group or a pin wears: a built-in group's icon by the group's place, or one of My icons by its file's name.
@@ -37,16 +42,17 @@ pub struct Group {
     pub name: String,
     pub color: u32,
     pub tally: Tally,
-    /// Holds a pin of the user's.
+    /// Holds a pin of My map's.
     pub mine: bool,
     /// `None`: the default mark.
     pub face: Option<Face>,
 }
 
 impl Category {
-    /// The user's, or the map's with an id: one without has nothing a group of the user's could keep pointing at.
+    /// My map's, or the map's with an id: one without has nothing a group of the user's could keep pointing at; a
+    /// pack's is the pack's.
     pub fn takes_groups(&self) -> bool {
-        self.id != Link::Map(String::new())
+        self.id.pack().is_none() && self.id != Link::Map(String::new())
     }
 }
 
@@ -81,9 +87,11 @@ impl Layers {
             .enumerate()
             .flat_map(|(index, category)| category.groups.iter().enumerate().map(move |(slot, group)| (group.id.clone(), (index, slot))))
             .collect();
-        let mut layers = Self { categories, at, faces: HashMap::default() };
+        let hidden = map.pins.iter().map(|pin| saved.hides(&pin.id)).collect();
+        let mut layers = Self { categories, at, faces: HashMap::default(), packs: HashMap::default(), hidden };
+        // A pack's group keys only its own pack's categories.
         let homes: HashMap<Link, usize> = (layers.categories.iter().enumerate())
-            .filter(|(_, category)| category.takes_groups())
+            .filter(|(_, category)| category.id != Link::Map(String::new()))
             .map(|(index, category)| (category.id.clone(), index))
             .collect();
         // One whose category is gone waits, its pins among the ungrouped, for a copy of the map that has it again.
@@ -109,26 +117,33 @@ impl Layers {
     }
 
     /// A place counts once: a copy in a group there, in place of its original, shown again or not; a copy of no group
-    /// (or of one gone) through its original, hidden too; any other hidden pin of the map not at all.
+    /// (or of one gone) through its original, hidden too; any other hidden pin of the map not at all. Of copies of one
+    /// pin, the one drawn on top counts.
     fn count(&mut self, map: &Map, saved: &Saved) {
-        let (mut grouped, mut loose) = (HashSet::default(), HashSet::default());
-        for pin in saved.pins() {
-            if let Some(original) = pin.stands_for() {
-                if self.group_of(pin).is_some() { &mut grouped } else { &mut loose }.insert(original);
+        self.packs = saved.packs_on().map(|pack| (pack.about.id.as_str().into(), Tally::default())).collect();
+        // Each original's copy on top: whether it is in a group.
+        let mut first: HashMap<&str, bool> = HashMap::default();
+        for pin in saved.pins().rev() {
+            let (at, found) = (self.group_of(pin), usize::from(saved.found_mine(pin)));
+            if let Some(tally) = pack_of(&pin.id).and_then(|pack| self.packs.get_mut(pack)) {
+                (tally.total, tally.found) = (tally.total + 1, tally.found + found);
             }
+            let on_top = pin.stands_for().is_none_or(|original| {
+                let on_top = !first.contains_key(original);
+                if on_top {
+                    first.insert(original, at.is_some());
+                }
+                on_top
+            });
+            let Some((category, slot)) = at.filter(|_| on_top) else { continue };
+            let group = &mut self.categories[category].groups[slot];
+            (group.tally.total, group.tally.found) = (group.tally.total + 1, group.tally.found + found);
+            group.mine |= pack_of(&pin.id).is_none();
         }
-        let counted = |id: &str| !grouped.contains(id) && (!saved.hidden(id) || loose.contains(id));
-        for pin in map.pins.iter().filter(|pin| counted(&pin.id)) {
-            let tally = &mut self.categories[pin.group.0].groups[pin.group.1].tally;
-            tally.total += 1;
-            tally.found += usize::from(saved.found(&pin.id));
-        }
-        for pin in saved.pins() {
-            if let Some((category, slot)) = self.group_of(pin) {
-                let group = &mut self.categories[category].groups[slot];
-                group.tally.total += 1;
-                group.tally.found += usize::from(saved.found_mine(pin));
-                group.mine = true;
+        for (index, pin) in map.pins.iter().enumerate() {
+            if first.get(pin.id.as_str()).map_or(!self.hidden[index], |&grouped| !grouped) {
+                let tally = &mut self.categories[pin.group.0].groups[pin.group.1].tally;
+                (tally.total, tally.found) = (tally.total + 1, tally.found + usize::from(saved.found(&pin.id)));
             }
         }
     }
@@ -150,6 +165,11 @@ impl Layers {
     /// The group a pin of the user's is in; `None`: of no group, or of one gone.
     pub fn group_of(&self, pin: &UserPin) -> Option<(usize, usize)> {
         self.at(pin.group.as_ref()?)
+    }
+
+    /// Whether the map's pin `index` is hidden, by the user or a pack.
+    pub fn hides(&self, index: usize) -> bool {
+        self.hidden[index]
     }
 
     /// A pin of the user's wears its own icon, else its group's.

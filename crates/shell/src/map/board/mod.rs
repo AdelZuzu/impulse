@@ -6,6 +6,7 @@ mod icons;
 mod listing;
 mod marks;
 mod media;
+mod packs;
 mod teleport;
 
 use std::{mem, path::PathBuf, rc::Rc, time::Duration};
@@ -108,6 +109,8 @@ pub struct Board {
     every: Duration,
     // Off for the minimap's board: the user's state of a map is written by the board they change it on.
     saves: bool,
+    // A pack is on its way in.
+    packing: bool,
     _fixes: Option<(Lease, Subscription)>,
 }
 
@@ -156,6 +159,7 @@ impl Board {
             open: false,
             every,
             saves,
+            packing: false,
             _fixes: None,
         }
     }

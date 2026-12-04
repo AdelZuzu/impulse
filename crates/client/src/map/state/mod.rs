@@ -6,6 +6,8 @@ mod import;
 mod layers;
 mod legacy;
 mod own;
+mod packs;
+mod stack;
 mod view;
 mod views;
 
@@ -25,6 +27,8 @@ pub use self::{
     import::Imported,
     layers::{Category, Face, Group, Layers},
     own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
+    packs::{About, Counts, Export, Fit, Found, Offer, Pack},
+    stack::pack_of,
     view::{Builtin, Filters, Look, View},
     views::{Current, SavedView},
 };
@@ -42,6 +46,8 @@ pub struct Saved {
     views: Stored<Views>,
     progress: Stored<Progress>,
     mine: Stored<Preset>,
+    /// By id; changed only by a whole pack.
+    packs: Vec<Rc<Pack>>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -54,6 +60,9 @@ struct Progress {
     /// The user's pins made by hand, by id: a record apart from the pin, so an edit made elsewhere does not undo it.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     mine: HashMap<String, Flag>,
+    /// The map's pins the user shows though a pack hides them (SHOW ANYWAY), by id.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    shown: HashMap<String, Flag>,
 }
 
 /// A yes or no that merges: the later `updated` wins.
@@ -74,6 +83,9 @@ struct Preset {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     icons: Vec<OwnIcon>,
     pins: Vec<UserPin>,
+    /// My map as last exported as a pack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack: Option<About>,
 }
 
 /// A change of a user's pin; its id, stamps and tombstone stay `Saved`'s.
@@ -196,7 +208,7 @@ impl Saved {
             *view.get_mut() = View::first(map);
         }
         let (views, progress, mine) = (Stored::load(files.views()), Stored::load(files.progress()), Stored::load(files.preset(MINE)));
-        Self { view, views, progress, mine }
+        Self { view, views, progress, mine, packs: packs::load(&files, id) }
     }
 
     fn memory(Parts { view, progress, mine }: Parts) -> Self {
@@ -242,28 +254,25 @@ impl Saved {
         changes
     }
 
-    /// Whether the map's pin `id` is hidden.
+    /// Whether the user hid the map's pin `id`; whether it shows: `hides`.
     pub fn hidden(&self, id: &str) -> bool {
         self.progress.hidden.get(id).is_some_and(|flag| flag.on)
     }
 
+    /// HIDE, or UNHIDE; a pin the user hides no longer shows despite a pack.
     pub fn toggle_hidden(&mut self, id: &str) {
-        flip(&mut self.progress.get_mut().hidden, id);
-    }
-
-    /// The user's pins, oldest first.
-    pub fn pins(&self) -> impl DoubleEndedIterator<Item = &UserPin> {
-        self.mine.pins.iter().filter(|pin| !pin.deleted)
-    }
-
-    pub fn pin(&self, id: &str) -> Option<&UserPin> {
-        self.pins().find(|pin| *pin.id == *id)
+        let progress = self.progress.get_mut();
+        flip(&mut progress.hidden, id);
+        if progress.hidden[id].on && progress.shown.get(id).is_some_and(|flag| flag.on) {
+            flip(&mut progress.shown, id);
+        }
     }
 
     /// A pin of the user's at `at`, of the player's game `position` if given, shown with the rest; its id.
     /// In `group`, or of none (MY PINS).
     pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>, name: String, group: Option<Link>) -> Rc<str> {
-        let color = PALETTE[self.pins().count() % PALETTE.len()];
+        let color = PALETTE[self.my_pins().count() % PALETTE.len()];
+        let group = group.filter(|group| group.pack().is_none());
         self.push(UserPin { name, group, ..UserPin::new(at, position, color) })
     }
 
@@ -303,6 +312,7 @@ impl Saved {
         });
     }
 
+    /// A pack's group or icon is never one of My map's: a pack may go.
     pub fn edit_pin(&mut self, id: &str, edit: PinEdit) {
         self.touch(id, |pin| match edit {
             PinEdit::Name(name) => pin.name = name,
@@ -311,6 +321,8 @@ impl Saved {
             PinEdit::AddMedia(name) if !pin.media.contains(&name) => pin.media.push(name),
             PinEdit::AddMedia(_) => {}
             PinEdit::RemoveMedia(name) => pin.media.retain(|kept| *kept != name),
+            PinEdit::Group(Some(group)) if group.pack().is_some() => {}
+            PinEdit::Icon(Some(IconRef::Own(icon))) if pack_of(&icon).is_some() => {}
             PinEdit::Group(group) => pin.group = group,
             PinEdit::Icon(icon) => pin.icon = icon,
         });
@@ -340,4 +352,4 @@ fn stamp(previous: u64) -> u64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

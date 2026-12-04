@@ -1,5 +1,6 @@
 use std::{rc::Rc, time::Duration};
 
+use client::map::state::pack_of;
 use gpui_kit::{
     App, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollEvent, Stateful, Task, Window, prelude::*, px,
 };
@@ -81,7 +82,7 @@ impl Stage {
         let pixel = self.pixel(event.position);
         // Even right after a click on it: Alt on a user's pin moves it.
         let moving = self.camera.filter(|_| event.modifiers.alt).and_then(|camera| {
-            let (id, tip) = self.hit_mark_at(&camera, pixel, cx)?;
+            let (id, tip) = self.hit_mark_at(&camera, pixel, cx).filter(|(id, _)| pack_of(id).is_none())?;
             Some(Moving { id, cursor: event.position, grab: (tip.0 - pixel.0, tip.1 - pixel.1) })
         });
         if event.click_count == 2 && moving.is_none() {

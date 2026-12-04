@@ -24,6 +24,8 @@ rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true
 sha2.workspace = true
+# A pack's file.
+zip.workspace = true
 
 [dev-dependencies]
 ts-rs.workspace = true

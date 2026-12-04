@@ -78,7 +78,7 @@ impl Paths {
     }
 }
 
-/// A map's folder: `view.json`, `views.json`, `progress.json`, `presets/<id>.json`.
+/// A map's folder: `view.json`, `views.json`, `progress.json`, `presets/<id>.json`, `packs/<id>.json`.
 pub struct MapFiles(PathBuf);
 
 impl MapFiles {
@@ -105,6 +105,15 @@ impl MapFiles {
 
     pub fn preset(&self, id: &str) -> PathBuf {
         self.0.join("presets").join(format!("{}.json", name(id)))
+    }
+
+    /// The packs taken in, `<id>.json` each.
+    pub fn packs(&self) -> PathBuf {
+        self.0.join("packs")
+    }
+
+    pub fn pack(&self, id: &str) -> PathBuf {
+        self.packs().join(format!("{}.json", name(id)))
     }
 }
 

@@ -16,13 +16,14 @@ use crate::{
 impl Sidebar {
     pub(super) fn hidden_section(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
-        let hidden: Vec<usize> = (0..map.pins.len()).filter(|&index| board.saved.hidden(&map.pins[index].id)).collect();
+        let hidden: Vec<usize> = (0..map.pins.len()).filter(|&index| board.layers.hides(index)).collect();
         if hidden.is_empty() {
             return Vec::new();
         }
         let header = section(
             "map-hidden",
             self.hidden_open,
+            None,
             t(cx, key::MAP_HIDDEN_PINS),
             hidden.len().to_string(),
             None,

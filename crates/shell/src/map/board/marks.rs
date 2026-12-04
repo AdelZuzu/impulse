@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use client::map::state::{Imported, PinEdit, UserPin};
+use client::map::state::{Imported, PinEdit, UserPin, pack_of};
 use gpui_kit::Context;
 use i18n::Arg;
 use model::{AccountMap, Frame, Point, Ref};
@@ -76,7 +76,7 @@ impl Board {
     /// MY PIN N, after the user's pins there are, in the group a new pin goes to, which shows; its card opens only on
     /// screen.
     pub fn add_mark(&mut self, at: Point, position: Option<[f64; 3]>, bring: bool, cx: &mut Context<Self>) -> Rc<str> {
-        let name = tf(cx, key::MAP_PIN_NAME_NEW, &[("number", Arg::Num((self.saved.pins().count() + 1) as f64))]);
+        let name = tf(cx, key::MAP_PIN_NAME_NEW, &[("number", Arg::Num((self.saved.my_pins().count() + 1) as f64))]);
         let group = self.new_pin_group();
         let saved = self.saved_mut();
         if let Some(group) = &group {
@@ -114,9 +114,28 @@ impl Board {
         let id = map.pins[pin].id.clone();
         self.saved_mut().toggle_hidden(&id);
         self.recount();
-        if self.saved.hidden(&id) && self.selected == Some(pin) {
+        if self.layers.hides(pin) && self.selected == Some(pin) {
             self.deselect(cx);
         }
+        self.filtered(cx);
+    }
+
+    /// SHOW ANYWAY: the map's pin `pin` shows, whoever hides it.
+    pub fn show_anyway(&mut self, pin: usize, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        let id = map.pins[pin].id.clone();
+        self.saved_mut().show_anyway(&id);
+        self.recount();
+        self.filtered(cx);
+    }
+
+    /// MAKE MY OWN COPY of a pack's pin `id`, opened.
+    pub fn adopt_mark(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        let (map, layers) = (map.clone(), self.layers.clone());
+        let Some(copy) = self.saved_mut().adopt(&map, &layers, id) else { return };
+        self.recount();
+        self.select_mark(copy, false, cx);
         self.filtered(cx);
     }
 
@@ -155,7 +174,8 @@ impl Board {
 
     /// Moves the user's pin `id` to `at`; a game position keeps its height.
     pub fn move_mark(&mut self, id: &str, at: Point, cx: &mut Context<Self>) {
-        let Load::Ready(map) = &self.map else { return };
+        // A pack's stays where its pack has it.
+        let (Load::Ready(map), None) = (&self.map, pack_of(id)) else { return };
         let map = map.clone();
         self.saved_mut().move_pin(id, at, map.frame.as_ref());
         self.save();

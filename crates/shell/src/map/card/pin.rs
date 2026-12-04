@@ -1,7 +1,9 @@
 //! The selected pin's card: its picture or clip, what it is, where, and the pins near it.
 
 use client::map::state::Face;
-use gpui_kit::{AnyElement, ClipboardItem, Context, Div, Role as Aria, Stateful, Window, component::v_flex, div, img, prelude::*, px, rgb};
+use gpui_kit::{
+    AnyElement, ClipboardItem, Context, Div, Role as Aria, SharedString, Stateful, Window, component::v_flex, div, img, prelude::*, px, rgb,
+};
 use i18n::Arg;
 use model::{Map, PIN_LINK};
 use tweak_ui::{
@@ -38,7 +40,7 @@ pub(super) fn nearest(board: &Board) -> Vec<usize> {
     let (Load::Ready(map), Some(index)) = (&board.map, board.selected) else { return Vec::new() };
     let at = map.pins[index].at;
     let mut near: Vec<(f64, usize)> = Vec::with_capacity(NEARBY + 1);
-    for (other, pin) in map.pins.iter().enumerate().filter(|&(other, pin)| other != index && !board.saved.hidden(&pin.id)) {
+    for (other, pin) in map.pins.iter().enumerate().filter(|&(other, pin)| other != index && !board.saved.hides(&pin.id)) {
         let distance = (pin.at.x - at.x).powi(2) + (pin.at.y - at.y).powi(2);
         if near.len() < NEARBY || distance < near[NEARBY - 1].0 {
             near.insert(near.partition_point(|&(closer, _)| closer <= distance), (distance, other));
@@ -132,16 +134,24 @@ impl Card {
         Some(self.frame("pin-card", parts.into_iter().flatten(), foot(Some(found), teleport, board.running(), cx), cx))
     }
 
-    /// HIDE THIS PIN (or SHOW it again), HIDE ALL of its group, MAKE MY OWN COPY.
+    /// HIDE THIS PIN (or SHOW it again; SHOW ANYWAY while a pack hides it, saying who does), HIDE ALL of its group, MAKE
+    /// MY OWN COPY.
     fn this_pin(&mut self, map: &Map, board: &Board, index: usize, cx: &Context<Self>) -> AnyElement {
         let pin = &map.pins[index];
-        let hidden = board.saved.hidden(&pin.id);
-        let (glyph, name, hint) = match hidden {
-            true => (Icon::Eye, key::MAP_PIN_UNHIDE, key::MAP_PIN_UNHIDE_HINT),
-            false => (Icon::EyeOff, key::MAP_PIN_HIDE, key::MAP_PIN_HIDE_HINT),
+        let hidden = board.layers.hides(index);
+        let packs = if hidden { board.saved.hidden_by(&pin.id).count() } else { 0 };
+        let (glyph, name, hint) = match (hidden, packs > 0) {
+            (false, _) => (Icon::EyeOff, key::MAP_PIN_HIDE, key::MAP_PIN_HIDE_HINT),
+            (true, false) => (Icon::Eye, key::MAP_PIN_UNHIDE, key::MAP_PIN_UNHIDE_HINT),
+            (true, true) => (Icon::Eye, key::MAP_PIN_SHOW_ANYWAY, key::MAP_PIN_SHOW_ANYWAY_HINT),
         };
-        let hide = action("pin-hide", glyph, t(cx, name), hint, Role::Neutral, cx)
-            .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_hidden(index, cx))));
+        let hide = action("pin-hide", glyph, t(cx, name), hint, Role::Neutral, cx).on_press(cx.listener(move |card, _, _, cx| {
+            card.board.update(cx, |board, cx| if packs > 0 { board.show_anyway(index, cx) } else { board.toggle_hidden(index, cx) })
+        }));
+        let by = hidden.then(|| {
+            let words = self.hidden_by(board, (index, &pin.id), packs, cx);
+            text(Text::Hint, words, cx).px(tokens(cx).u(1.5)).text_color(tokens(cx).color.text_3)
+        });
         let group_name = match &self.hide {
             Some((at, text)) if *at == index => text.clone(),
             _ => {
@@ -160,7 +170,22 @@ impl Card {
             action("pin-copy", Icon::Copy, t(cx, key::MAP_PIN_COPY), key::MAP_PIN_COPY_HINT, Role::Neutral, cx)
                 .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.clone_pin(index, cx))))
         });
-        section(cx).child(named(key::MAP_THIS_PIN, cx)).child(hide).child(hide_group).children(copy).into_any_element()
+        section(cx).child(named(key::MAP_THIS_PIN, cx)).children(by).child(hide).child(hide_group).children(copy).into_any_element()
+    }
+
+    /// HIDDEN BY the user and the packs that hide the map's pin `index`.
+    fn hidden_by(&mut self, board: &Board, (index, id): (usize, &str), packs: usize, cx: &Context<Self>) -> SharedString {
+        let at = (index, board.saved.hidden(id), packs);
+        if let Some((cached, words)) = &self.hidden_by
+            && *cached == at
+        {
+            return words.clone();
+        }
+        let you = at.1.then(|| t(cx, key::MAP_HIDDEN_BY_YOU));
+        let who: Vec<&str> = you.as_deref().into_iter().chain(board.saved.hidden_by(id).map(|pack| pack.about.name.as_str())).collect();
+        let words = tf(cx, key::MAP_PIN_HIDDEN_BY, &[("who", Arg::Str(&who.join(", ")))]);
+        self.hidden_by = Some((at, words.clone()));
+        words
     }
 
     /// The pins closest to this one, folded until opened.

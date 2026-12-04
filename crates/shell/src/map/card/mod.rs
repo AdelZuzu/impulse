@@ -85,6 +85,8 @@ pub struct Card {
     near: Vec<usize>,
     // The selected pin's "hide group" line, made once per pin and language: the card redraws with each frame of its clip.
     hide: Option<(usize, SharedString)>,
+    // Who hides the open pin (its index, whether the user does, how many packs), worded once.
+    hidden_by: Option<((usize, bool, usize), SharedString)>,
     images: Images,
     // Images to drop from the atlas when the card is next drawn.
     stale: Vec<Arc<RenderImage>>,
@@ -135,6 +137,8 @@ impl Card {
                 });
             }
             BoardEvent::MarkMoved => card.refill_mark(window, cx),
+            // What hides may have changed: a pack switched, taken in or removed.
+            BoardEvent::Filtered => (card.near, card.hidden_by) = (pin::nearest(board.read(cx)), None),
             _ => {}
         })
         .detach();
@@ -158,6 +162,7 @@ impl Card {
             clip: None,
             near: Vec::new(),
             hide: None,
+            hidden_by: None,
             images: Images::default(),
             stale: Vec::new(),
             bounds: Bounds::default(),

@@ -138,13 +138,15 @@ impl Card {
         })))
     }
 
-    /// A thumb per picture or clip, to show it or drop it, and ADD MEDIA.
-    pub(super) fn mark_strip(&self, mark: &UserPin, cx: &Context<Self>) -> impl IntoElement {
+    /// A thumb per picture or clip, to show it, and when `editable` to drop it, and ADD MEDIA.
+    pub(super) fn mark_strip(&self, mark: &UserPin, editable: bool, cx: &Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
-        let add = button("mark-add-media", t(cx, key::MAP_ADD_MEDIA), Variant::Outline, Role::Neutral, Size::Sm, cx)
-            .on_press(cx.listener(|card, _, _, cx| card.pick(cx)));
-        let thumbs = self.kept.items.iter().enumerate().map(|(index, item)| self.thumb(mark, index, item, cx));
-        h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).child(add)
+        let add = editable.then(|| {
+            button("mark-add-media", t(cx, key::MAP_ADD_MEDIA), Variant::Outline, Role::Neutral, Size::Sm, cx)
+                .on_press(cx.listener(|card, _, _, cx| card.pick(cx)))
+        });
+        let thumbs = self.kept.items.iter().enumerate().map(|(index, item)| self.thumb(mark, index, item, editable, cx));
+        h_flex().flex_wrap().gap(tk.u(1.5)).children(thumbs).children(add)
     }
 
     /// The open mark's shown picture full size, or its clip, over the whole map.
@@ -168,7 +170,7 @@ impl Card {
         }
     }
 
-    fn thumb(&self, mark: &UserPin, index: usize, item: &Item, cx: &Context<Self>) -> impl IntoElement {
+    fn thumb(&self, mark: &UserPin, index: usize, item: &Item, editable: bool, cx: &Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
         let (id, name, picked) = (mark.id.clone(), item.name.clone(), self.shown_item().is_some_and(|shown| shown.name == item.name));
         let content = match (&item.small, item.clip) {
@@ -176,16 +178,18 @@ impl Card {
             (Some(small), _) => fill(img(small.clone()), ("mark-thumb-media", index)),
             (None, _) => div().into_any_element(),
         };
-        let remove = icon_button(("mark-media-drop", index), t(cx, key::CLOSE), icon(Icon::Close.path(), 8., tk.color.text_3), 16., cx)
-            .absolute()
-            .top_0()
-            .right_0()
-            .bg(tk.color.scrim);
         let dropped = name.clone();
-        let remove = remove.on_press(cx.listener(move |card, _, _, cx| {
-            cx.stop_propagation();
-            card.board.update(cx, |board, cx| board.detach(&id, &dropped, cx));
-        }));
+        let remove = editable.then(|| {
+            icon_button(("mark-media-drop", index), t(cx, key::CLOSE), icon(Icon::Close.path(), 8., tk.color.text_3), 16., cx)
+                .absolute()
+                .top_0()
+                .right_0()
+                .bg(tk.color.scrim)
+                .on_press(cx.listener(move |card, _, _, cx| {
+                    cx.stop_propagation();
+                    card.board.update(cx, |board, cx| board.detach(&id, &dropped, cx));
+                }))
+        });
         let thumb = div()
             .id(("mark-thumb", index))
             .relative()
@@ -198,7 +202,7 @@ impl Card {
             .border_1()
             .border_color(if picked { tk.color.accent.base } else { tk.color.stroke_2 })
             .child(content)
-            .child(remove);
+            .children(remove);
         control(thumb, Aria::Button, name.to_string(), cx).on_press(cx.listener(move |card, _, _, cx| {
             card.mark_shown = Some(name.clone());
             cx.notify();

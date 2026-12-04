@@ -15,7 +15,7 @@ pub enum Home {
 impl Board {
     /// Puts the pin in `group` (`None`: MY PINS); a new pin goes there next.
     pub fn regroup(&mut self, target: &Target, group: Option<Link>, cx: &mut Context<Self>) {
-        if !self.holds(target) {
+        if !self.holds(target) || group.as_ref().is_some_and(|group| group.pack().is_some()) {
             return;
         }
         let saved = self.saved_mut();
@@ -52,7 +52,7 @@ impl Board {
 
     /// The open group's, else the one a pin last went to while it is there.
     pub(super) fn new_pin_group(&self) -> Option<Link> {
-        let open = self.scope().map(|at| self.layers.group(at).id.clone());
+        let open = self.scope().map(|at| self.layers.group(at).id.clone()).filter(|group| group.pack().is_none());
         open.or_else(|| self.saved.view().last_group.clone().filter(|group| self.layers.at(group).is_some()))
     }
 }

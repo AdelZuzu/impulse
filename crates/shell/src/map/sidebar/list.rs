@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use client::map::state::Face;
+use client::map::state::{Face, pack_of};
 use gpui_kit::{
-    AnyElement, Context, IntoElement, SharedString, Window,
+    AnyElement, App, Context, Div, IntoElement, SharedString, Window,
     component::{h_flex, v_flex},
     prelude::*,
     px,
@@ -22,6 +22,7 @@ use crate::{
     map::{
         board::{Board, Place},
         markers::legible,
+        packs::pack_badge,
         plain,
     },
     ui::{
@@ -47,6 +48,8 @@ struct Row {
     face: Option<Face>,
     color: u32,
     selected: bool,
+    // The pack's initials, on a pack's pin.
+    badge: Option<Div>,
 }
 
 impl Sidebar {
@@ -104,7 +107,7 @@ impl Sidebar {
             .zip(&about)
             .enumerate()
             .filter_map(|(index, (place, about))| {
-                let Row { name, found, face, color, selected } = row(map, board, place)?;
+                let Row { name, found, face, color, selected, badge } = row(map, board, place, cx)?;
                 let glyph = self.images.glyph(board.icon(face.as_ref(), cx), legible(color, cx), ICON, window, cx);
                 let toggled = place.clone();
                 let mark = checkbox(("map-place-found", index), t(cx, key::MAP_MARK_FOUND), found, cx).mt(px(2.)).on_press(cx.listener(
@@ -138,6 +141,7 @@ impl Sidebar {
                     .child(mark)
                     .child(glyph)
                     .child(words)
+                    .children(badge)
                     .on_activate(cx.listener(move |sidebar, _, _, cx| {
                         sidebar.board.update(cx, |board, cx| match &opened {
                             Place::Map(pin) => board.select(*pin, true, cx),
@@ -176,20 +180,21 @@ fn found(map: &Map, board: &Board, place: &Place) -> bool {
 }
 
 /// `None`: a pin of the user's deleted or out of its group since the list was made.
-fn row(map: &Map, board: &Board, place: &Place) -> Option<Row> {
+fn row(map: &Map, board: &Board, place: &Place, cx: &App) -> Option<Row> {
     Some(match place {
         Place::Map(index) => {
             let pin = &map.pins[*index];
             let (found, color) = (board.saved.found(&pin.id), map.categories[pin.group.0].color);
             let selected = board.selected == Some(*index);
-            Row { name: pin.name.clone().into(), found, face: Some(Face::Map(pin.group)), color, selected }
+            Row { name: pin.name.clone().into(), found, face: Some(Face::Map(pin.group)), color, selected, badge: None }
         }
         Place::Mine(id) => {
             let pin = board.saved.pin(id)?;
             let (found, group) = (board.saved.found_mine(pin), board.layers.group_of(pin)?);
             let selected = board.mark.as_deref() == Some(&**id);
             let face = board.layers.face_of(pin).cloned();
-            Row { name: pin.name.clone().into(), found, face, color: board.layers.group(group).color, selected }
+            let badge = pack_of(id).and_then(|pack| board.saved.pack(pack)).map(|pack| pack_badge(pack, cx));
+            Row { name: pin.name.clone().into(), found, face, color: board.layers.group(group).color, selected, badge }
         }
     })
 }

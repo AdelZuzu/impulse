@@ -60,10 +60,11 @@ impl Board {
         self.holds(&target).then_some(target)
     }
 
-    /// `target`'s pin while the board holds its map, shown or not (PIN HERE adds to a closed one).
+    /// `target`'s pin of My map's while the board holds its map, shown or not (PIN HERE adds to a closed one): the one
+    /// a change may reach.
     pub fn target_pin(&self, target: &Target) -> Option<&UserPin> {
         let holds = matches!(self.map, Load::Ready(_)) && self.id.as_ref() == Some(&target.map);
-        self.saved.pin(&target.id).filter(|_| holds)
+        self.saved.my_pins().find(|pin| *pin.id == *target.id).filter(|_| holds)
     }
 
     pub(super) fn holds(&self, target: &Target) -> bool {
