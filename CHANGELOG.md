@@ -3,7 +3,7 @@
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
 The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version. What is not released yet waits in `Unreleased` on top.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-05
 
 ### Maps
 
@@ -45,7 +45,7 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 - HELP (the `?` in the title bar, or F1) finds tours and answers to common questions. A new install starts with a short tour of Impulse.
 - Drag the game list's edge to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
 - Phone panel: when Windows Firewall keeps phones out, the REMOTE PANEL dialog says so. ALLOW IN FIREWALL lets Impulse in on private networks (Windows asks for administrator rights); on a Public network, NETWORK SETTINGS opens the page where you make it Private.
-- Korean, Hindi and Indonesian.
+- Korean, Hindi and Indonesian. Every language covers every text of 0.9.0.
 - A language's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
 - An update downloads as a zip, about a third of the size.
 
