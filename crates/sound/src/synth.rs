@@ -15,7 +15,6 @@ const RELEASE_MS: f32 = 25.;
 const OVERTONE: f32 = 0.07;
 /// The lower note of a pair, -4 dB.
 const UNDER_LEVEL: f32 = 0.63;
-/// A fourth down.
 const FOURTH: f32 = 0.75;
 /// The click is high-passed noise that dies within a few milliseconds.
 const CLICK_LEVEL: f32 = 0.1;

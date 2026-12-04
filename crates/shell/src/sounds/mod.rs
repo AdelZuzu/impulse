@@ -79,7 +79,7 @@ impl Cues {
     /// Asks for a WAV to play in place of `cue`'s tone and plays it once taken.
     pub fn choose(&mut self, cue: Cue, cx: &mut Context<Self>) {
         let prompt = Some(t(cx, key::SOUNDS_PROMPT));
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt });
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt, filter: None });
         self.choice = cx.spawn(async move |cues, cx| {
             let Ok(Ok(Some(mut paths))) = picked.await else { return };
             let Some(file) = paths.pop() else { return };

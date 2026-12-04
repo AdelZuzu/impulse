@@ -7,6 +7,7 @@ use tweak_ui::{
     widgets::{Size, Variant, pressable},
 };
 
+pub mod anchor;
 pub mod art;
 pub mod assets;
 pub mod dialog;
@@ -14,6 +15,7 @@ pub mod flash;
 pub mod fonts;
 pub mod input;
 pub mod key;
+pub mod menu;
 pub mod select;
 pub mod text;
 

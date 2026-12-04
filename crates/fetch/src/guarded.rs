@@ -20,8 +20,7 @@ use url::Url;
 
 use crate::{Response, USER_AGENT};
 
-/// Marker for a URL, redirect hop or host outside what the caller allowed. A caller detects it with
-/// `error.downcast_ref::<fetch::Refused>().is_some()` (or `error.chain().any(|e| e.is::<fetch::Refused>())`).
+/// A URL, hop or host outside what the caller allowed; found by `error.chain().any(|e| e.is::<fetch::Refused>())`.
 #[derive(Debug)]
 pub struct Refused;
 

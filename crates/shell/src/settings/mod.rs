@@ -110,6 +110,9 @@ pub struct Prefs {
     #[serde(skip_serializing_if = "String::is_empty")]
     accent: String,
     pub lead: Lead,
+    /// The game list's width as the user dragged it: 0 hides it, the rail's shows thumbnails only; `None` the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<f32>,
     pub panels: Panels,
     /// Off, the default: the game's art shows behind its title.
     pub no_banner: bool,
@@ -124,6 +127,8 @@ pub struct Prefs {
     pub remote: bool,
     /// The first-launch notice about the account data was accepted.
     pub disclaimer_seen: bool,
+    /// The map's tour ran once by itself.
+    pub map_tour_seen: bool,
     /// The overlay no longer asks about an exclusive fullscreen game.
     pub skip_exclusive_warning: bool,
     /// LAUNCH no longer asks about a build newer than the trainer's.
@@ -333,7 +338,15 @@ impl Settings {
         let language = self.prefs.language();
         cx.set_global(Texts::new(language, self.overrides.as_deref().as_slice(), &self.registry.texts()));
         gpui_kit::component::set_locale(language.tag);
-        let words = Words { off: t(cx, key::OFF), on: t(cx, key::ON), decrease: t(cx, key::DECREASE), increase: t(cx, key::INCREASE) };
+        let words = Words {
+            off: t(cx, key::OFF),
+            on: t(cx, key::ON),
+            decrease: t(cx, key::DECREASE),
+            increase: t(cx, key::INCREASE),
+            reveal: t(cx, key::REVEAL),
+            previous: t(cx, key::PREVIOUS),
+            next: t(cx, key::NEXT),
+        };
         set_words(cx, words);
         tweak_ui::look::set_defaults(cx, fonts(language));
         cx.set_global(Drawn);
@@ -360,7 +373,7 @@ fn load_language(dir: &Path, language: Language) -> Option<String> {
 fn fonts(language: Language) -> Patch {
     let mut patch = Patch::new();
     patch.insert("fallbacks".into(), language.fallbacks.to_vec().into());
-    if let Some(font) = language.fonts.first().filter(|_| language.is_cyrillic() || language.is_cjk()) {
+    if let Some(font) = language.fonts.first().filter(|_| language.needs_font()) {
         patch.insert("font".into(), (*font).into());
     }
     patch

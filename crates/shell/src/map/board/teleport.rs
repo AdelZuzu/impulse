@@ -1,13 +1,51 @@
-//! Moving the player through the live trainer: to a pin, a plane point or a spot the player stood on.
+//! What the trainer can do on the map, and moving the player through the live one: to a pin, a plane point or a spot
+//! the player stood on.
 
 use client::map::state::UserPin;
 use gpui_kit::Context;
 use model::{Map, Point};
 
-use super::{Board, plane};
+use super::{Board, BoardEvent, plane};
 use crate::Load;
 
+/// What the open game's trainer can do, known before it runs.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Abilities {
+    /// It tells where the player is.
+    pub location: bool,
+    pub teleport: bool,
+}
+
 impl Board {
+    /// TELEPORTABLE ONLY filters by it: a change filters again.
+    pub fn set_abilities(&mut self, abilities: Abilities, cx: &mut Context<Self>) {
+        if self.abilities != abilities {
+            self.abilities = abilities;
+            cx.emit(BoardEvent::Filtered);
+            cx.notify();
+        }
+    }
+
+    /// Whether the trainer places the player on `map`, running or not: what needs it shows, off until a run.
+    pub fn tracks(&self, map: &Map) -> bool {
+        self.abilities().location && map.frame.is_some()
+    }
+
+    /// Whether the trainer teleports on `map`, running or not.
+    pub fn teleports(&self, map: &Map) -> bool {
+        self.abilities().teleport && map.teleport
+    }
+
+    /// A run's own, the minimap's board knowing no other.
+    fn abilities(&self) -> Abilities {
+        self.run.as_ref().map_or(self.abilities, |run| Abilities { location: run.tracker.is_some(), teleport: run.teleport })
+    }
+
+    /// Whether the open game runs: what tracking or a teleport needs works only then.
+    pub fn running(&self) -> bool {
+        self.run.is_some()
+    }
+
     pub fn lift(&self) -> f64 {
         self.lift
     }
@@ -20,7 +58,12 @@ impl Board {
     }
 
     pub fn can_teleport(&self, map: &Map) -> bool {
-        map.teleport && self.run.as_ref().is_some_and(|run| run.teleport)
+        self.running() && self.teleports(map)
+    }
+
+    /// Where a map pin's TELEPORT goes, while it can.
+    pub fn pin_teleport(&self, map: &Map, pin: usize) -> Option<[f64; 3]> {
+        map.pins[pin].position.filter(|_| self.can_teleport(map))
     }
 
     /// Whether the player can be moved to a plane point: the height comes from where the player is.
@@ -50,6 +93,18 @@ impl Board {
         }
     }
 
+    /// T: to the open card's pin or mark, as its TELEPORT would.
+    pub fn teleport_to_selected(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        if let Some(id) = self.mark.clone() {
+            if self.saved.pin(&id).is_some_and(|mark| self.can_teleport_to_mark(map, mark)) {
+                self.teleport_to_mark(&id, cx);
+            }
+        } else if let Some(to) = self.selected.and_then(|pin| self.pin_teleport(map, pin)) {
+            self.teleport(to, cx);
+        }
+    }
+
     /// Moves the player to a height the map gives, raised by the lift.
     pub fn teleport(&mut self, to: [f64; 3], cx: &mut Context<Self>) {
         // A map teleports only with a frame.
@@ -70,6 +125,9 @@ impl Board {
             }
             board
                 .update(cx, |board, cx| {
+                    if moved.is_ok() {
+                        cx.emit(BoardEvent::Teleported { to });
+                    }
                     board.note = moved.err();
                     cx.notify();
                 })

@@ -11,7 +11,7 @@ use std::{
 use client::{
     Load, Registry,
     library::{Game, GameId, Stamp, Support},
-    profile::{Collection, GameProfile, Profiles, TrainerProfile, Values},
+    profile::{Collection, GameProfile, OverlayMode, Profiles, TrainerProfile, Values},
     run,
     storage::Paths,
     trainer::{Sheet, Shelf},
@@ -278,9 +278,9 @@ impl Trainers {
         lift
     }
 
-    /// The game's own overlay mode, IN-GAME or not; `None`: the OVERLAY tab's.
-    pub fn set_overlay_in_game(&mut self, game: &GameId, in_game: Option<bool>, cx: &mut Context<Self>) {
-        self.profiles.edit_game(game, |profile| profile.overlay_in_game = in_game);
+    /// The game's own overlay mode; `None`: the OVERLAY tab's.
+    pub fn set_overlay(&mut self, game: &GameId, mode: Option<OverlayMode>, cx: &mut Context<Self>) {
+        self.profiles.edit_game(game, |profile| profile.set_overlay(mode));
         cx.emit(TrainerEvent::Changed(game.clone()));
         cx.notify();
     }

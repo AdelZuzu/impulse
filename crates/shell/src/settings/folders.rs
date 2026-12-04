@@ -3,8 +3,10 @@
 use std::{path::PathBuf, sync::Arc};
 
 use client::Registry;
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{Context, Entity, EventEmitter, Task};
 use model::Folder;
+
+use crate::setup::{Setup, SetupEvent};
 
 struct Row {
     // The source's last answer; its path is not the field's text once the user edits.
@@ -29,7 +31,9 @@ pub struct Folders {
 impl EventEmitter<Shown> for Folders {}
 
 impl Folders {
-    pub fn new(registry: Arc<Registry>, cx: &mut Context<Self>) -> Self {
+    pub fn new(registry: Arc<Registry>, setup: &Entity<Setup>, cx: &mut Context<Self>) -> Self {
+        // A part the user got may be the folder in use.
+        cx.subscribe(setup, |folders, _, _: &SetupEvent, cx| folders.scan(cx)).detach();
         let mut folders = Self { registry, rows: Vec::new() };
         folders.scan(cx);
         folders

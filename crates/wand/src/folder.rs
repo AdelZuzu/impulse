@@ -1,4 +1,5 @@
-//! Which Wand install the trainer binaries come from: the user's choice in `wand.json`, else the newest.
+//! Which Wand install the trainer binaries come from: the user's choice in `wand.json`, else the newest real install,
+//! else our own copy of its files (`files`), which is never a choice.
 
 use std::{
     fs,
@@ -13,6 +14,7 @@ use model::{Failure, FailureKind, Folder, Ref, Text};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    files,
     install::{self, Install},
     texts::{FOLDER, FOLDER_EMPTY, FOLDER_HINT, text},
 };
@@ -28,6 +30,7 @@ struct Saved {
 }
 
 pub struct Setting {
+    data_dir: PathBuf,
     file: PathBuf,
     // Held while saving, so writes happen in the order they are applied.
     chosen: Mutex<Choice>,
@@ -40,23 +43,30 @@ impl Setting {
         let file = data_dir.join(FILE);
         let saved: Saved = disk::read(&file).unwrap_or_default();
         let choice = Choice { dir: saved.wand_dir, written: true };
-        Self { file, chosen: Mutex::new(choice), calls: AtomicU64::new(0) }
+        Self { data_dir: data_dir.to_owned(), file, chosen: Mutex::new(choice), calls: AtomicU64::new(0) }
     }
 
-    /// The install runs read from (blocking). A saved choice Squirrel removed falls back to the newest.
+    /// The install runs read from (blocking). A saved choice Squirrel removed falls back to the newest real install,
+    /// and a PC with none to our copy: a real Wand always wins.
     pub fn install(&self) -> Option<Install> {
-        let chosen = self.chosen().dir.clone();
-        chosen.as_deref().and_then(install::resolve).or_else(|| install::installs().into_iter().next())
+        self.pick(|| install::installs().into_iter().next()).map(|(_, install)| install)
     }
 
-    /// What Settings shows (blocking); a choice that no longer resolves is shown as the newest, not erased.
+    /// The saved choice with its folder, else the newest real install, else our newest copy.
+    fn pick(&self, newest: impl FnOnce() -> Option<Install>) -> Option<(PathBuf, Install)> {
+        let chosen = self.chosen().dir.clone();
+        let own = |install: Install| (install.root().to_owned(), install);
+        chosen
+            .and_then(|dir| install::resolve(&dir).map(|found| (dir, found)))
+            .or_else(|| newest().map(own))
+            .or_else(|| files::newest(&self.data_dir).map(own))
+    }
+
+    /// What Settings shows (blocking); a choice that no longer resolves is shown as the newest, not erased. Our copy is
+    /// shown when it is what runs, and is never among the choices.
     pub fn folder(&self) -> Folder {
         let installs = install::installs();
-        let chosen = self.chosen().dir.clone();
-        let selected = chosen
-            .and_then(|dir| install::resolve(&dir).map(|found| (dir, found)))
-            .or_else(|| installs.first().map(|first| (first.root().to_owned(), first.clone())));
-        let (path, found) = selected.unzip();
+        let (path, found) = self.pick(|| installs.first().cloned()).unzip();
         describe(path, found, installs)
     }
 
@@ -67,13 +77,13 @@ impl Setting {
 
     /// Checks `path` and applies it (blocking), unless a newer call was made meanwhile; a failed write
     /// only costs the next start. The newest install is the default: choosing it, or a folder in it,
-    /// clears the choice to keep following updates.
+    /// clears the choice to keep following updates. Our copy is no choice either: a pick of it saves nothing.
     pub fn set(&self, call: u64, path: PathBuf) -> Folder {
         let installs = install::installs();
         let found = install::resolve(&path);
         if let Some(found) = &found {
             let is_newest = installs.first().is_some_and(|first| same_dir(found.root(), first.root()));
-            let wanted = (!is_newest).then(|| path.clone());
+            let wanted = (!is_newest && !files::is_ours(&self.data_dir, found)).then(|| path.clone());
             let mut chosen = self.chosen();
             if call == self.calls.load(Ordering::SeqCst) && (chosen.dir != wanted || !chosen.written) {
                 let written = disk::write_json(&self.file, &Saved { wand_dir: wanted.clone() });
@@ -144,6 +154,28 @@ mod tests {
         let latest = setting.call();
         setting.set(latest, chosen.clone());
         assert_eq!(Setting::load(&dir).chosen().dir, Some(chosen));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_real_install_beats_our_copy_which_is_never_a_choice() {
+        let dir = env::temp_dir().join(format!("impulse-wand-folder-ours-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let setting = Setting::load(&dir);
+        assert!(setting.pick(|| None).is_none());
+
+        let ours = install::resolve(&install::test_install(&dir.join("wand-files"), "app-12.76.0", true)).unwrap();
+        let real = install::resolve(&install::test_install(&dir.join("Wand"), "app-12.1.0", true)).unwrap();
+        let (path, found) = setting.pick(|| None).unwrap();
+        assert_eq!((found.root(), path.as_path()), (ours.root(), ours.root()), "without a real install, ours runs");
+        let (_, found) = setting.pick(|| Some(real.clone())).unwrap();
+        assert_eq!(found, real, "an older real install still wins");
+
+        let call = setting.call();
+        let folder = setting.set(call, ours.root().to_owned());
+        assert_eq!(folder.selected.as_deref(), Some(ours.root()));
+        assert!(setting.chosen().dir.is_none() && Setting::load(&dir).chosen().dir.is_none(), "never saved");
+        assert!(describe(Some(ours.root().to_owned()), Some(ours.clone()), Vec::new()).choices.is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 

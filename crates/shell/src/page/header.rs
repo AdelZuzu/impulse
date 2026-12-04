@@ -1,31 +1,35 @@
 //! The custom title bar: gaps drag the window, controls occlude the drag area.
 
+use super::signed_out::SignedOut;
 use crate::{
     account::Account,
+    help::Help,
     library::{GamePicker, Library},
     remote::RemoteView,
     settings::SettingsView,
     ui::{
+        anchor,
         assets::Icon,
         key,
         text::{digits, t, tf},
     },
 };
 use client::Load;
-use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, SharedString, Stateful, Window, WindowControlArea, component::h_flex, div, prelude::*, px,
-};
+use gpui_kit::{App, Div, Entity, IntoElement, SharedString, Stateful, Window, WindowControlArea, component::h_flex, div, prelude::*, px};
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Edge, Press, Size, Variant, WithTip, bar, icon, icon_button, keycap, pressable, text, tip},
+    widgets::{Edge, Press, Size, Variant, WithTip, anchor, bar, clipped, icon, icon_button, keycap, pressable, text, tip},
 };
 
+#[expect(clippy::too_many_arguments, reason = "the slices the title bar draws")]
 pub fn header(
     search: impl IntoElement,
     account: &Account,
+    signed_out: &Entity<SignedOut>,
     settings: &Entity<SettingsView>,
     remote: Option<&Entity<RemoteView>>,
+    help: &Entity<Help>,
     elevated: bool,
     window: &Window,
     cx: &App,
@@ -36,14 +40,11 @@ pub fn header(
         true => (Icon::WinRestore, t(cx, key::PAGE_RESTORE)),
         false => (Icon::WinMax, t(cx, key::PAGE_MAXIMIZE)),
     };
-    // A kept name is no session.
-    let signed_out = account.signed_out();
-    let name = match (signed_out, account.user()) {
-        (true, _) => t(cx, key::PAGE_SIGNED_OUT),
-        (false, Some(user)) => user.name.clone().into(),
-        (false, None) => SharedString::default(),
-    };
-    let settings = settings.clone();
+    // A kept name is no session: NOT SIGNED IN wins, and opens the sign-in again.
+    let sign_in = account.signed_out().then(|| sign_in_button(signed_out, cx));
+    let name = account.user().filter(|_| sign_in.is_none()).map(|user| SharedString::from(user.name.clone()));
+    let (settings, help) = (settings.clone(), help.clone());
+    let help_label = t(cx, key::HELP);
     bar(Edge::Bottom, cx)
         .flex()
         .items_center()
@@ -66,20 +67,23 @@ pub fn header(
                 .h_full()
                 .gap(tk.u(3.5))
                 .when(elevated, |row| row.child(elevated_mark(cx)))
-                .children(remote.map(|remote| remote_button(remote, cx)))
-                .child(
+                .children(remote.map(|remote| anchor(anchor::REMOTE, remote_button(remote, cx))))
+                .child(anchor(
+                    anchor::HELP,
+                    header_control("help", help_label.clone(), Icon::Help, cx)
+                        .on_press(move |_, window, cx| help.update(cx, |help, cx| help.open(window, cx)))
+                        .tip(tip(help_label)),
+                ))
+                .children(sign_in)
+                .child(anchor(
+                    anchor::SETTINGS,
                     header_control("settings", t(cx, key::SETTINGS), Icon::Settings, cx)
                         .gap(tk.u(2.5))
                         .on_press(move |_, window, cx| settings.update(cx, |view, cx| view.open(window, cx)))
-                        .when(!name.is_empty(), |button| {
-                            // The sign-in notice is a caption; a name stays as typed.
-                            let label = match signed_out {
-                                true => text(Text::Name, name, cx),
-                                false => text(Text::Body, name, cx).font_weight(FontWeight::SEMIBOLD).text_size(tk.text(13.)),
-                            };
-                            button.child(label.text_color(tk.color.text_1))
+                        .when_some(name.filter(|name| !name.is_empty()), |button, name| {
+                            button.child(clipped("account-name", Text::Name, name).max_w(px(160.)).text_color(tk.color.text_1))
                         }),
-                )
+                ))
                 .child(
                     h_flex()
                         .h_full()
@@ -104,7 +108,7 @@ pub fn search_box(library: &Library, picker: &Entity<GamePicker>, cx: &App) -> i
     let picker = picker.clone();
     // The kit's text field rule: the keycap is as far from the right edge as from the top and bottom.
     let inset = tk.u(1.25);
-    pressable("search", search.clone(), Variant::Outline, Role::Neutral, Size::Md, cx)
+    let button = pressable("search", search.clone(), Variant::Outline, Role::Neutral, Size::Md, cx)
         .occlude()
         .flex_initial()
         .justify_start()
@@ -117,7 +121,8 @@ pub fn search_box(library: &Library, picker: &Entity<GamePicker>, cx: &App) -> i
         .on_press(move |_, window, cx| picker.update(cx, |picker, cx| picker.find(window, cx)))
         .child(text(Text::Field, ">", cx).text_color(tk.color.accent.ink))
         .child(text(Text::Field, search, cx).flex_1().min_w_0().truncate())
-        .child(div().h_full().py(inset).child(keycap("search-key", t(cx, key::PAGE_SEARCH_KEY), cx).h_full()))
+        .child(div().h_full().py(inset).child(keycap("search-key", t(cx, key::PAGE_SEARCH_KEY), cx).h_full()));
+    anchor(anchor::SEARCH, button)
 }
 
 /// A shield while Impulse runs as administrator.
@@ -126,6 +131,18 @@ fn elevated_mark(cx: &App) -> impl IntoElement {
     let label = t(cx, key::PAGE_ADMIN);
     let h = tk.character.controls[Size::Md as usize].height;
     h_flex().id("elevated").occlude().h(px(h)).px(tk.u(2.25)).child(icon(Icon::Shield.path(), 16., tk.color.warning.ink)).tip(tip(label))
+}
+
+/// NOT SIGNED IN, a press away from the sign-in a closed notice left.
+fn sign_in_button(signed_out: &Entity<SignedOut>, cx: &App) -> impl IntoElement {
+    let tk = tokens(cx);
+    let (signed_out, label) = (signed_out.clone(), t(cx, key::SIGNED_OUT_SIGN_IN));
+    pressable("sign-in", label.clone(), Variant::Ghost, Role::Accent, Size::Md, cx)
+        .occlude()
+        .px(tk.u(2.25))
+        .child(text(Text::Name, t(cx, key::PAGE_SIGNED_OUT), cx).text_color(tk.color.accent.ink))
+        .on_press(move |_, window, cx| signed_out.update(cx, |notice, cx| notice.open(window, cx)))
+        .tip(tip(label))
 }
 
 /// The phone opens the REMOTE PANEL dialog; the mark shows the server is on.

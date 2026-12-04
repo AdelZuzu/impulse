@@ -3,17 +3,17 @@
 use std::sync::Arc;
 
 use client::Registry;
-use gpui_kit::{App, Context, Entity, IntoElement, Render, Window};
-use i18n::Arg;
+use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Window};
+use i18n::{Arg, Key};
 use tweak_ui::{
     Role,
-    widgets::{DialogHandle, Press, Size, Variant, button, dialog},
+    widgets::{DialogHandle, Press, Size, Variant, button, dialog, markdown},
 };
 
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{card, message, show},
+        dialog::{Kept, card, message, show},
         key,
         text::{t, text, tf},
     },
@@ -23,13 +23,15 @@ pub struct Disclaimer {
     settings: Entity<Settings>,
     registry: Arc<Registry>,
     dialog: Option<DialogHandle>,
+    /// Made as the dialog opens: the catalog holds plain sentences, the list is made here.
+    body: SharedString,
 }
 
 impl Disclaimer {
     pub fn new(settings: Entity<Settings>, registry: Arc<Registry>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Accepted: the dialog goes.
         cx.observe_in(&settings, window, |view, _, window, cx| view.sync(window, cx)).detach();
-        let mut disclaimer = Self { settings, registry, dialog: None };
+        let mut disclaimer = Self { settings, registry, dialog: None, body: SharedString::default() };
         disclaimer.sync(window, cx);
         disclaimer
     }
@@ -41,9 +43,13 @@ impl Disclaimer {
 
     /// The dialog is up while the notice is due.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let has = self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx));
+        if !self.is_open(cx) {
+            self.registry.consent();
+        }
+        let has = self.dialog.is_open(cx);
         match (self.is_open(cx), has) {
             (true, false) => {
+                self.body = body(&self.registry, cx).into();
                 let view = cx.entity();
                 // Nothing runs before the notice is accepted: only its buttons end it.
                 let notice =
@@ -52,9 +58,7 @@ impl Disclaimer {
                 self.dialog = show(notice, window, cx);
             }
             (false, true) => {
-                if let Some(handle) = &self.dialog {
-                    handle.close(window, cx);
-                }
+                self.dialog.close(window, cx);
             }
             _ => {}
         }
@@ -67,9 +71,23 @@ pub(super) fn account_sources(registry: &Registry, cx: &App) -> String {
     registry.account_names().iter().map(|name| text(cx, name).to_string()).collect::<Vec<_>>().join(", ")
 }
 
+fn body(registry: &Registry, cx: &App) -> String {
+    let names = account_sources(registry, cx);
+    let line = |key| tf(cx, key, &[("sources", Arg::Str(&names))]);
+    let list = |keys: &[Key]| keys.iter().map(|&key| format!("- {}\n", line(key))).collect::<String>();
+    format!(
+        "{}\n\n**{}**\n{}\n**{}**\n{}\n{}",
+        line(key::DISCLAIMER_LEAD),
+        line(key::DISCLAIMER_DOES),
+        list(&key::DISCLAIMER_DOES_LIST),
+        line(key::DISCLAIMER_NOT),
+        list(&key::DISCLAIMER_NOT_LIST),
+        line(key::DISCLAIMER_RISK),
+    )
+}
+
 impl Render for Disclaimer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let names = account_sources(&self.registry, cx);
         let buttons = [
             // Nothing runs before the notice is accepted, and the tray icon goes with the app.
             button("disclaimer-exit", t(cx, key::DISCLAIMER_EXIT), Variant::Outline, Role::Neutral, Size::Md, cx)
@@ -80,6 +98,6 @@ impl Render for Disclaimer {
                 },
             )),
         ];
-        message(tf(cx, key::DISCLAIMER_BODY, &[("sources", Arg::Str(&names))]), buttons, cx)
+        message(markdown("disclaimer", self.body.clone(), cx), buttons, cx)
     }
 }

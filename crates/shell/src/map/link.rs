@@ -23,7 +23,7 @@ use super::{
 use crate::{
     library::Library,
     ui::{
-        dialog::{show, titled},
+        dialog::{Kept, show, titled},
         input::filter_input,
         key,
         text::{t, text},
@@ -60,7 +60,7 @@ impl TitlePicker {
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
-        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+        self.dialog.is_open(cx)
     }
 
     /// Opens for `game`; the sources are asked for their titles again.
@@ -94,9 +94,7 @@ impl TitlePicker {
     fn choose(&mut self, title: &Ref, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.open.as_ref().filter(|_| self.is_open(cx)) else { return };
         self.library.update(cx, |library, cx| library.set_link(&open.game, title, cx));
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 
@@ -124,7 +122,7 @@ impl Render for TitlePicker {
                     .gap(tk.u(3.))
                     .justify_between()
                     .on_activate(cx.listener(move |view, _, window, cx| view.choose(&id, window, cx)))
-                    .child(clipped(("title-name", at), Text::Body, title.name.clone()).min_w_0().text_color(tk.color.text_2))
+                    .child(clipped(("title-name", at), Text::Name, title.name.clone()).min_w_0().text_color(tk.color.text_2))
                     .child(
                         h_flex()
                             .flex_none()

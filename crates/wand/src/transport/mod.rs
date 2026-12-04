@@ -3,7 +3,10 @@ mod webview;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
 };
 
@@ -14,6 +17,8 @@ use serde::Serialize;
 use tao::event_loop::EventLoopProxy;
 
 const BRIDGE: &str = include_str!("bridge.html");
+// Runs in every frame the bridge opens, and acts in one.
+const TURNSTILE_FRAME: &str = include_str!("turnstile.js");
 // The browser's profile; WebView2 holds it while it runs, so it is cleared before the next start.
 pub(super) const PROFILE: &str = "webview";
 const CLEAR: &str = "webview.clear";
@@ -44,7 +49,34 @@ pub struct Response {
 
 enum Cmd {
     Fetch(Request, oneshot::Sender<Result<Response>>),
+    /// By the ask's id.
+    Challenge(u64, oneshot::Sender<Result<String>>, Asked),
+    Answer(Answer),
+    /// The ask's waiter is gone: the challenge ends if it is still that one's, queued or shown.
+    Left(u64),
     Ready,
+}
+
+/// Told once Cloudflare asks for a click, as the window shows.
+type Asked = Box<dyn FnOnce() + Send>;
+
+/// What WeMod's Turnstile page said to the bridge.
+enum Answer {
+    /// Cloudflare wants a click: the window shows.
+    Click,
+    Token(String),
+    Failed(String),
+}
+
+impl Cmd {
+    /// A request that is not made after all.
+    fn fail(self, why: anyhow::Error) {
+        match self {
+            Self::Fetch(_, tx) => drop(tx.send(Err(why))),
+            Self::Challenge(_, tx, _) => drop(tx.send(Err(why))),
+            Self::Answer(_) | Self::Left(_) | Self::Ready => {}
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -77,6 +109,25 @@ impl Transport {
         self.proxy.send_event(Cmd::Fetch(request, tx)).map_err(|_| offline("transport is closed"))?;
         rx.await.map_err(|_| offline("transport dropped the request"))?
     }
+
+    /// A Cloudflare Turnstile token, which a sign-in needs from a browser: WeMod's own page runs the widget,
+    /// unseen unless it asks for a click; then a small window shows and `asked` is told. Dropping the future ends it.
+    pub async fn challenge(&self, asked: impl FnOnce() + Send + 'static) -> Result<String> {
+        static ASKS: AtomicU64 = AtomicU64::new(0);
+        let id = ASKS.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.proxy.send_event(Cmd::Challenge(id, tx, Box::new(asked))).map_err(|_| offline("transport is closed"))?;
+        let _leave = Leave(self.proxy.clone(), id);
+        rx.await.map_err(|_| offline("transport dropped the request"))?
+    }
+}
+
+struct Leave(EventLoopProxy<Cmd>, u64);
+
+impl Drop for Leave {
+    fn drop(&mut self) {
+        let _ = self.0.send_event(Cmd::Left(self.1));
+    }
 }
 
 /// A request the bridge could not make: the UI words it as no connection.
@@ -101,5 +152,14 @@ mod tests {
         let response = Transport::spawn(dir).unwrap().fetch(request).await.unwrap();
         assert_eq!(response.status, 400);
         assert!(response.body.contains("`code`"), "the 400 is not about the code");
+    }
+
+    #[tokio::test]
+    #[ignore = "reaches wemod.com and Cloudflare; a small window shows if Cloudflare asks for a click"]
+    async fn a_browser_yields_a_turnstile_token() {
+        let dir = std::env::temp_dir().join(format!("impulse-challenge-test-{}", std::process::id()));
+        let token = Transport::spawn(dir).unwrap().challenge(|| println!("Cloudflare asks for a click")).await.unwrap();
+        assert!(!token.is_empty());
+        println!("turnstile token: {} chars", token.len());
     }
 }

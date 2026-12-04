@@ -1,5 +1,5 @@
-//! The user's own pictures and clips of pins, one folder for every map: a file is named by what it holds, so it is
-//! kept once and travels by name.
+//! The user's own pictures and clips of pins and their icons, one folder for every map: a file is named by what it
+//! holds, so it is kept once and travels by name.
 
 use std::{
     fs::File,
@@ -7,7 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use disk::Staged;
 use image::{ExtendedColorType, codecs::jpeg::JpegEncoder};
 use sha2::{Digest, Sha256};
 
@@ -35,6 +36,9 @@ const STILL_OR_SOUND: [&[u8]; 16] = [
 ];
 const HEAD: usize = 12;
 const SHOT_QUALITY: u8 = 85;
+/// An icon is drawn small: a larger file is no icon.
+pub const ICON_BYTES: u64 = 1 << 20;
+const SVG: &str = "svg";
 
 /// Whether the kept `name` is a clip.
 pub fn is_clip(name: &str) -> bool {
@@ -44,7 +48,87 @@ pub fn is_clip(name: &str) -> bool {
 
 /// `bytes`, a picture or a clip, kept in `dir`: its name. Blocking.
 pub fn keep(dir: &Path, bytes: &[u8]) -> Result<String> {
-    let name = named(&Sha256::digest(bytes), bytes)?;
+    store(dir, named(&Sha256::digest(bytes), bytes)?, bytes)
+}
+
+/// The icon `file`'s bytes, a PNG or an SVG. Blocking.
+pub fn read_icon(file: &Path) -> Result<Vec<u8>> {
+    let length = std::fs::metadata(file).with_context(|| format!("open {}", file.display()))?.len();
+    if length > ICON_BYTES {
+        bail!("an icon of {length} bytes");
+    }
+    let bytes = std::fs::read(file).with_context(|| format!("read {}", file.display()))?;
+    icon_suffix(&bytes)?;
+    Ok(bytes)
+}
+
+/// An icon's `bytes`, a PNG or an SVG that draws (the caller decoded it), kept in `dir`: its name. Blocking.
+pub fn keep_icon(dir: &Path, bytes: &[u8]) -> Result<String> {
+    let name = format!("{}.{}", storage::hex(&Sha256::digest(bytes)), icon_suffix(bytes)?);
+    store(dir, name, bytes)
+}
+
+fn icon_suffix(bytes: &[u8]) -> Result<&'static str> {
+    // Markup that may be an SVG: whether it draws is its decoder's to tell.
+    let markup = std::str::from_utf8(bytes).is_ok_and(|text| text.trim_start_matches('\u{feff}').trim_start().starts_with('<'));
+    match () {
+        _ if bytes.starts_with(b"\x89PNG") => Ok("png"),
+        _ if markup => Ok(SVG),
+        _ => bail!("not a PNG or SVG"),
+    }
+}
+
+/// Whether `name` is one this folder gives: a sha256 and the suffix of a kept format; `icon`, of an icon's.
+pub fn canonical(name: &str, icon: bool) -> bool {
+    let Some((digest, suffix)) = name.split_once('.') else { return false };
+    let hex = digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    let kept = if icon { matches!(suffix, "png" | SVG) } else { FORMATS.iter().any(|format| format.suffix == suffix) };
+    hex && kept
+}
+
+/// The file a pack names `name`, read from `from`, kept in `dir` unless it is already; refused past `most` bytes or
+/// when its bytes are not that name's. Blocking.
+pub fn take(dir: &Path, name: &str, from: impl Read, most: u64) -> Result<()> {
+    let kept = dir.join(name);
+    if kept.is_file() {
+        return Ok(());
+    }
+    // Whether markup is an SVG takes all of it.
+    let svg = name.ends_with(SVG);
+    let (staged, digest, head) = copy(dir, from, if svg { usize::MAX } else { HEAD }, most)?;
+    let made = if svg { format!("{}.{}", storage::hex(&digest), icon_suffix(&head)?) } else { named(&digest, &head)? };
+    ensure!(made == name, "a file not of its name");
+    publish(staged, &kept)
+}
+
+/// `from` staged in `dir`, its digest and up to `head` of its first bytes; refused past `most` bytes.
+fn copy(dir: &Path, mut from: impl Read, head: usize, most: u64) -> Result<(Staged, Vec<u8>, Vec<u8>)> {
+    let (mut staged, mut hasher) = (disk::stage(dir)?, Sha256::new());
+    let (mut first, mut buffer, mut total) = (Vec::with_capacity(head.min(HEAD)), vec![0; 1 << 16], 0);
+    loop {
+        let read = from.read(&mut buffer).context("read")?;
+        if read == 0 {
+            break;
+        }
+        total += read as u64;
+        ensure!(total <= most, "a file past its size");
+        let bytes = &buffer[..read];
+        first.extend_from_slice(&bytes[..(head.saturating_sub(first.len())).min(read)]);
+        hasher.update(bytes);
+        staged.write_all(bytes)?;
+    }
+    Ok((staged, hasher.finalize().to_vec(), first))
+}
+
+/// Kept already, maybe open to play: left as it is.
+fn publish(staged: Staged, kept: &Path) -> Result<()> {
+    if kept.is_file() {
+        return Ok(());
+    }
+    staged.publish(kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) })
+}
+
+fn store(dir: &Path, name: String, bytes: &[u8]) -> Result<String> {
     let file = dir.join(&name);
     if !file.is_file() {
         disk::replace(&file, bytes)?;
@@ -54,25 +138,10 @@ pub fn keep(dir: &Path, bytes: &[u8]) -> Result<String> {
 
 /// The picture or clip `file` kept in `dir`: named by the bytes copied, read once (a clip may be large). Blocking.
 pub fn import(dir: &Path, file: &Path) -> Result<String> {
-    let mut from = File::open(file).with_context(|| format!("open {}", file.display()))?;
-    let (mut staged, mut hasher) = (disk::stage(dir)?, Sha256::new());
-    let (mut head, mut buffer) = (Vec::with_capacity(HEAD), vec![0; 1 << 16]);
-    loop {
-        let read = from.read(&mut buffer).with_context(|| format!("read {}", file.display()))?;
-        if read == 0 {
-            break;
-        }
-        let bytes = &buffer[..read];
-        head.extend_from_slice(&bytes[..(HEAD - head.len()).min(read)]);
-        hasher.update(bytes);
-        staged.write_all(bytes)?;
-    }
-    let name = named(&hasher.finalize(), &head)?;
-    // Kept already, maybe open to play: left as it is.
-    let kept = dir.join(&name);
-    if !kept.is_file() {
-        staged.publish(&kept).or_else(|e| if kept.is_file() { Ok(()) } else { Err(e) })?;
-    }
+    let from = File::open(file).with_context(|| format!("open {}", file.display()))?;
+    let (staged, digest, head) = copy(dir, from, HEAD, u64::MAX).with_context(|| format!("copy {}", file.display()))?;
+    let name = named(&digest, &head)?;
+    publish(staged, &dir.join(&name))?;
     Ok(name)
 }
 
@@ -138,6 +207,20 @@ mod tests {
         assert_eq!(path(&kept, "..\\..\\x.png"), kept.join("x.png"));
         let shot = super::jpeg(2, 1, &[0, 0, 255, 255, 255, 0, 0, 255]).unwrap();
         assert!(keep(&kept, &shot).unwrap().ends_with(".jpg"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_icon_is_a_png_or_an_svg_kept_once() {
+        let dir = std::env::temp_dir().join(format!("impulse-icons-kept-{}", std::process::id()));
+        let svg = "\u{feff}<?xml version=\"1.0\"?>\n<!-- drawn -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>".as_bytes();
+        let name = keep_icon(&dir, svg).unwrap();
+        assert!(name.ends_with(".svg") && keep_icon(&dir, svg).unwrap() == name);
+        assert!(keep_icon(&dir, b"\x89PNG\r\n").unwrap().ends_with(".png"));
+        assert!(keep_icon(&dir, b"\xFF\xD8\xFF jpeg").is_err());
+        let file = dir.join("big.svg");
+        fs::write(&file, vec![b' '; ICON_BYTES as usize + 1]).unwrap();
+        assert!(read_icon(&file).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 }

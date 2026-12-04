@@ -1,24 +1,46 @@
-//! What the user did on a map, a folder per map: `view.json` (filters, layers, the camera: this device's),
-//! `progress.json` (found pins) and `presets/<id>.json` (the user's own pins). Records carry ids and change stamps
-//! and a delete leaves a tombstone, so two copies can merge record by record.
+//! What the user did on a map, a folder per map: `view.json` (filters, layers, the camera) and `views.json` (kept
+//! filters), this device's; `progress.json` (found pins) and `presets/<id>.json` (the user's categories, groups, icons and
+//! pins), whose records carry ids and change stamps and a delete leaves a tombstone, so two copies can merge record by record.
 
+mod changes;
+mod import;
+mod layers;
 mod legacy;
+mod own;
+mod packs;
+mod records;
+mod restore;
+mod stack;
+mod view;
+mod views;
 
-use std::{
-    rc::Rc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::rc::Rc;
 
-use model::{Frame, Map, Pin, Point, Ref, Region, TileSet};
-// Looked up per drawn pin each frame.
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use model::{Frame, Map, Pin, Point, Ref};
 use serde::{Deserialize, Serialize};
 
 use self::legacy::Parts;
+use self::records::{Flags, delete, flip, is_on, stamp, touch};
+use self::views::Views;
+pub use self::{
+    changes::{Added, Changes},
+    import::Imported,
+    layers::{Category, Face, Group, GroupDiff, Hide, Layers},
+    own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
+    packs::{Export, Pack, PackCounts, PackFile, PackFit, PackFound, PackInfo, PackShare},
+    stack::pack_of,
+    view::{Builtin, Filters, Look, View},
+    views::{CurrentView, SavedView},
+};
 use crate::storage::{self, Paths, Stored};
 
 /// Colors of the user's own pins, new ones taking the next.
 pub const PALETTE: [u32; 6] = [0x10BDDB, 0xF5C542, 0xFF6B6B, 0x7BD88F, 0xB28DFF, 0xF2F5EE];
+
+/// The palette's color for the `nth` of something, round again past its end.
+pub fn palette(nth: usize) -> u32 {
+    PALETTE[nth % PALETTE.len()]
+}
 /// The preset new pins go to.
 const MINE: &str = "mine";
 
@@ -26,61 +48,44 @@ const MINE: &str = "mine";
 #[derive(Clone, Default)]
 pub struct Saved {
     view: Stored<View>,
+    views: Stored<Views>,
     progress: Stored<Progress>,
     mine: Stored<Preset>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct View {
-    /// Group ids.
-    #[serde(rename = "hidden")]
-    pub hidden_groups: HashSet<String>,
-    /// Region ids.
-    #[serde(rename = "hidden_region_ids")]
-    pub hidden_regions: HashSet<String>,
-    /// Region titles older builds saved under this key, until a copy of the map names them (`resolve`).
-    #[serde(rename = "hidden_regions")]
-    pub hidden_labels: HashSet<String>,
-    /// Presets of the user's pins not shown, by id.
-    pub hidden_presets: HashSet<String>,
-    pub unfound_only: bool,
-    pub teleport_only: bool,
-    pub labels: bool,
-    pub regions: bool,
-    pub clusters: bool,
-    /// The minimap groups close pins too, while `clusters`.
-    pub mini_clusters: bool,
-    /// How far above or below the player near pins are.
-    pub rises: bool,
-    /// Center and span.
-    #[serde(rename = "view")]
-    pub camera: Option<(f64, f64, f64)>,
-    /// The chosen tile set's id; `None` or one the map no longer has: its first.
-    pub tile_set: Option<String>,
+    /// By id; changed only by a whole pack.
+    packs: Vec<Rc<Pack>>,
+    /// ORIGINAL while comparing: no pack on; in memory only.
+    original: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Progress {
-    /// The map's pins by id.
-    found: HashMap<String, Flag>,
-    /// The map's pins the user hid (gone from the game, or moved to a copy), by id.
-    hidden: HashMap<String, Flag>,
+    /// The map's pins.
+    found: Flags,
+    /// The map's pins the user hid (gone from the game, or moved to a copy).
+    hidden: Flags,
+    /// The user's pins made by hand: a record apart from the pin, so an edit made elsewhere does not undo it.
+    #[serde(skip_serializing_if = "Flags::is_empty")]
+    mine: Flags,
+    /// The map's pins the user shows though a pack hides them (SHOW ANYWAY).
+    #[serde(skip_serializing_if = "Flags::is_empty")]
+    shown: Flags,
 }
 
-/// A yes or no that merges: the later `updated` wins.
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-struct Flag {
-    on: bool,
-    updated: u64,
-}
-
-/// A set of the user's own pins; its file's name is its id.
+/// A layer of the user's over the map: own categories, groups and pins; its file's name is its id.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Preset {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    categories: Vec<OwnCategory>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<OwnGroup>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    icons: Vec<OwnIcon>,
     pins: Vec<UserPin>,
+    /// My map as last exported as a pack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack: Option<PackInfo>,
 }
 
 /// A change of a user's pin; its id, stamps and tombstone stay `Saved`'s.
@@ -91,10 +96,14 @@ pub enum PinEdit {
     /// A kept `map::media` name, once.
     AddMedia(String),
     RemoveMedia(String),
+    /// `None`: MY PINS, the pins of no group.
+    Group(Option<Link>),
+    /// `None`: its group's.
+    Icon(Option<IconRef>),
 }
 
 /// A pin of the user's own. One with a game `position` is there and `at` shows it; one without is at `at`.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct UserPin {
     pub id: Rc<str>,
     /// A plane point.
@@ -105,12 +114,22 @@ pub struct UserPin {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Its color without a group; in one, the group's.
     pub color: u32,
+    /// `None`, or a group gone: MY PINS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Link>,
+    /// `None`: its group's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<IconRef>,
     /// Its pictures and clips, as `map::media` names them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Imported: its id in the user's account at the map's source. A field of its own, so older builds still read the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// `stamp`s: the order pins show in, and which copy of a pin wins.
     #[serde(default)]
     pub created: u64,
@@ -125,6 +144,13 @@ pub struct UserPin {
 pub struct Tally {
     pub found: usize,
     pub total: usize,
+}
+
+impl Tally {
+    fn add(&mut self, found: bool) {
+        self.total += 1;
+        self.found += usize::from(found);
+    }
 }
 
 impl<'a> std::iter::Sum<&'a Tally> for Tally {
@@ -143,11 +169,8 @@ pub enum Origin {
 
 impl UserPin {
     fn new(at: Point, position: Option<[f64; 3]>, color: u32) -> Self {
-        let now = stamp(0);
-        let id = storage::random_hex::<16>().into();
-        let (name, description) = (String::new(), String::new());
-        let (media, origin) = (Vec::new(), None);
-        Self { id, at: (at.x, at.y), position, name, description, color, media, origin, created: now, updated: now, deleted: false }
+        let (id, now) = (storage::random_hex::<16>().into(), stamp(0));
+        Self { id, at: (at.x, at.y), position, color, created: now, updated: now, ..Self::default() }
     }
 
     /// The map's pin this one stands in for.
@@ -155,71 +178,6 @@ impl UserPin {
         match &self.origin {
             Some(Origin::Clone(id)) => Some(id),
             None => None,
-        }
-    }
-}
-
-impl Default for View {
-    fn default() -> Self {
-        Self {
-            hidden_groups: HashSet::default(),
-            hidden_regions: HashSet::default(),
-            hidden_labels: HashSet::default(),
-            hidden_presets: HashSet::default(),
-            unfound_only: false,
-            teleport_only: false,
-            labels: true,
-            regions: true,
-            clusters: true,
-            mini_clusters: false,
-            rises: true,
-            camera: None,
-            tile_set: None,
-        }
-    }
-}
-
-impl View {
-    /// A map seen for the first time hides what its source hides by default.
-    fn first(map: &Map) -> Self {
-        let hidden = map.categories.iter().filter(|category| !category.shown);
-        Self {
-            hidden_groups: hidden.flat_map(|category| category.groups.iter().map(|group| group.id.clone())).collect(),
-            ..Self::default()
-        }
-    }
-
-    /// Uses the first tile set if there is no saved choice or it no longer exists.
-    pub fn tile_set_of<'a>(&self, map: &'a Map) -> (usize, &'a TileSet) {
-        map.tile_set(self.tile_set.as_deref())
-    }
-
-    /// A title an older build saved hides the regions of that name; one no region has yet waits for another copy. So does
-    /// a hidden id no region has but a title (0.7 named a region without an id by its title), which then leaves.
-    pub fn resolve(&mut self, regions: &[Region]) {
-        let hidden = &mut self.hidden_regions;
-        let named = |title: &str| regions.iter().filter(|region| region.name == title).map(|region| region.id.clone()).collect::<Vec<_>>();
-        let titles: Vec<String> =
-            hidden.iter().filter(|id| !regions.iter().any(|region| region.id == **id) && !named(id).is_empty()).cloned().collect();
-        for title in titles {
-            hidden.remove(&title);
-            hidden.extend(named(&title));
-        }
-        self.hidden_labels.retain(|label| {
-            let ids = named(label);
-            let found = !ids.is_empty();
-            hidden.extend(ids);
-            !found
-        });
-    }
-
-    pub fn pins_shown(&self) -> bool {
-        !self.hidden_presets.contains(MINE)
-    }
-
-    pub fn toggle_pins(&mut self) {
-        if !self.hidden_presets.remove(MINE) {
-            self.hidden_presets.insert(MINE.to_owned());
         }
     }
 }
@@ -252,7 +210,8 @@ impl Saved {
         if first {
             *view.get_mut() = View::first(map);
         }
-        Self { view, progress: Stored::load(files.progress()), mine: Stored::load(files.preset(MINE)) }
+        let (views, progress, mine) = (Stored::load(files.views()), Stored::load(files.progress()), Stored::load(files.preset(MINE)));
+        Self { view, views, progress, mine, packs: packs::load(&files, id), original: false }
     }
 
     fn memory(Parts { view, progress, mine }: Parts) -> Self {
@@ -265,6 +224,8 @@ impl Saved {
 
     /// Writes what changed (blocking, tiny).
     pub fn flush(&mut self) {
+        // A view before the file naming it as the one on.
+        self.views.flush();
         self.view.flush();
         self.progress.flush();
         self.mine.flush();
@@ -278,70 +239,68 @@ impl Saved {
         self.view.get_mut()
     }
 
-    /// Whether the map's pin `id` is found.
+    /// Of the map's pin `id`.
     pub fn found(&self, id: &str) -> bool {
-        self.progress.found.get(id).is_some_and(|flag| flag.on)
+        is_on(&self.progress.found, id)
     }
 
     pub fn toggle_found(&mut self, id: &str) {
         flip(&mut self.progress.get_mut().found, id);
     }
 
-    /// Whether the map's pin `id` is hidden.
-    pub fn hidden(&self, id: &str) -> bool {
-        self.progress.hidden.get(id).is_some_and(|flag| flag.on)
-    }
-
-    pub fn toggle_hidden(&mut self, id: &str) {
-        flip(&mut self.progress.get_mut().hidden, id);
-    }
-
-    /// A copy's FOUND, its original's; `None` for a pin made by hand.
-    pub fn found_of(&self, pin: &UserPin) -> Option<bool> {
-        pin.stands_for().map(|id| self.found(id))
-    }
-
-    /// `map`'s tallies by category and group. A hidden pin counts only while a copy stands in for it: its place is
-    /// gone otherwise.
-    pub fn tally(&self, map: &Map) -> Vec<Vec<Tally>> {
-        let copied: HashSet<&str> = self.pins().filter_map(UserPin::stands_for).collect();
-        let mut tally: Vec<Vec<Tally>> = map.categories.iter().map(|category| vec![Tally::default(); category.groups.len()]).collect();
-        for pin in map.pins.iter().filter(|pin| !self.hidden(&pin.id) || copied.contains(pin.id.as_str())) {
-            let group = &mut tally[pin.group.0][pin.group.1];
-            group.total += 1;
-            group.found += usize::from(self.found(&pin.id));
+    /// Marks the map's pin `id` found or not; a pin already so keeps its stamp. Whether it changed.
+    pub fn set_found(&mut self, id: &str, on: bool) -> bool {
+        let changes = self.found(id) != on;
+        if changes {
+            self.toggle_found(id);
         }
-        tally
+        changes
     }
 
-    /// The user's pins, oldest first.
-    pub fn pins(&self) -> impl DoubleEndedIterator<Item = &UserPin> {
-        self.mine.pins.iter().filter(|pin| !pin.deleted)
+    /// Whether the user hid the map's pin `id`; whether it shows: `hides`.
+    pub fn hidden(&self, id: &str) -> bool {
+        is_on(&self.progress.hidden, id)
     }
 
-    pub fn pin(&self, id: &str) -> Option<&UserPin> {
-        self.pins().find(|pin| *pin.id == *id)
+    /// HIDE, or UNHIDE; a pin the user hides no longer shows despite a pack.
+    pub fn toggle_hidden(&mut self, id: &str) {
+        let progress = self.progress.get_mut();
+        flip(&mut progress.hidden, id);
+        if progress.hidden[id].on && is_on(&progress.shown, id) {
+            flip(&mut progress.shown, id);
+        }
+    }
+
+    /// `toggle_hidden` unless it is so already, keeping its stamp.
+    fn set_hidden(&mut self, id: &str, on: bool) {
+        if self.hidden(id) != on {
+            self.toggle_hidden(id);
+        }
     }
 
     /// A pin of the user's at `at`, of the player's game `position` if given, shown with the rest; its id.
-    pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>) -> Rc<str> {
-        let color = PALETTE[self.pins().count() % PALETTE.len()];
-        self.push(UserPin::new(at, position, color))
+    /// In `group`, or of none (MY PINS).
+    pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>, name: String, group: Option<Link>) -> Rc<str> {
+        let color = palette(self.my_pins().count());
+        let group = group.filter(|group| group.pack().is_none());
+        self.push(UserPin { name, group, ..UserPin::new(at, position, color) })
     }
 
-    /// The map's `pin` as one of the user's, standing in for it: the original hides. Its id.
-    pub fn clone_pin(&mut self, pin: &Pin, color: u32) -> Rc<str> {
+    /// `map`'s `pin` as one of the user's in its group, standing in for it: the original hides. Its id.
+    pub fn clone_pin(&mut self, map: &Map, pin: &Pin) -> Rc<str> {
         let (name, description, origin) = (pin.name.clone(), pin.description.clone(), Some(Origin::Clone(pin.id.clone())));
-        if !self.hidden(&pin.id) {
-            self.toggle_hidden(&pin.id);
-        }
-        self.push(UserPin { name, description, origin, ..UserPin::new(pin.at, pin.position, color) })
+        let category = &map.categories[pin.group.0];
+        let group = Some(Link::Map(category.groups[pin.group.1].id.clone()));
+        self.set_hidden(&pin.id, true);
+        self.push(UserPin { name, description, group, origin, ..UserPin::new(pin.at, pin.position, category.color) })
     }
 
     fn push(&mut self, pin: UserPin) -> Rc<str> {
         let id = pin.id.clone();
+        let loose = pin.group.is_none();
         self.mine.get_mut().pins.push(pin);
-        if !self.view.pins_shown() {
+        // MY PINS shows the new one; a pin in a group shows with it.
+        if loose && !self.view.pins_shown() {
             self.view.get_mut().toggle_pins();
         }
         id
@@ -350,50 +309,41 @@ impl Saved {
     /// Puts pin `id` at the game `position`: the one way its height changes.
     pub fn place_pin(&mut self, id: &str, position: [f64; 3], frame: &Frame) {
         let at = frame.to_map(position);
-        self.touch(id, |pin| (pin.at, pin.position) = ((at.x, at.y), Some(position)));
+        self.touch_pin(id, |pin| (pin.at, pin.position) = ((at.x, at.y), Some(position)));
     }
 
     /// Moves pin `id` to `at` on the plane: its game position keeps its height, and needs `frame` for the rest.
     pub fn move_pin(&mut self, id: &str, at: Point, frame: Option<&Frame>) {
-        self.touch(id, |pin| {
+        self.touch_pin(id, |pin| {
             pin.at = (at.x, at.y);
             pin.position = pin.position.zip(frame).map(|(position, frame)| frame.to_game(at, frame.height(position)));
         });
     }
 
+    /// A pack's group or icon is never one of My map's: a pack may go.
     pub fn edit_pin(&mut self, id: &str, edit: PinEdit) {
-        self.touch(id, |pin| match edit {
+        self.touch_pin(id, |pin| match edit {
             PinEdit::Name(name) => pin.name = name,
             PinEdit::Description(text) => pin.description = text,
             PinEdit::Color(color) => pin.color = color,
             PinEdit::AddMedia(name) if !pin.media.contains(&name) => pin.media.push(name),
             PinEdit::AddMedia(_) => {}
             PinEdit::RemoveMedia(name) => pin.media.retain(|kept| *kept != name),
+            PinEdit::Group(Some(group)) if group.pack().is_some() => {}
+            PinEdit::Icon(Some(IconRef::Own(icon))) if pack_of(&icon).is_some() => {}
+            PinEdit::Group(group) => pin.group = group,
+            PinEdit::Icon(icon) => pin.icon = icon,
         });
     }
 
     pub fn delete_pin(&mut self, id: &str) {
-        self.touch(id, |pin| pin.deleted = true);
+        delete(&mut self.mine.get_mut().pins, id);
     }
 
-    fn touch(&mut self, id: &str, change: impl FnOnce(&mut UserPin)) {
-        if let Some(pin) = self.mine.get_mut().pins.iter_mut().find(|pin| *pin.id == *id && !pin.deleted) {
-            change(pin);
-            pin.updated = stamp(pin.updated);
-        }
+    fn touch_pin(&mut self, id: &str, change: impl FnOnce(&mut UserPin)) {
+        touch(&mut self.mine.get_mut().pins, id, change);
     }
-}
-
-fn flip(flags: &mut HashMap<String, Flag>, id: &str) {
-    let flag = flags.entry(id.to_owned()).or_default();
-    (flag.on, flag.updated) = (!flag.on, stamp(flag.updated));
-}
-
-/// Now in milliseconds, and past `previous`: an edit wins over what it changed even when the clock went back.
-fn stamp(previous: u64) -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
-    now.max(previous + 1)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -61,6 +61,11 @@ impl<T: Serialize + DeserializeOwned + Default> Stored<T> {
         changed
     }
 
+    /// Whether changes reach the file: not for the default, nor a file this build cannot read.
+    pub fn saves(&self) -> bool {
+        self.saves
+    }
+
     /// The value to change now and save at the next `flush`.
     pub fn get_mut(&mut self) -> &mut T {
         self.dirty = true;

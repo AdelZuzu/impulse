@@ -1,5 +1,6 @@
 //! The window's content: the kit's stage under the page, replayed as drawn while the open map over it moves, and the
-//! window's dialogs, toasts and tooltips. Over a game the page is the overlay's HUD, with no stage behind it.
+//! window's dialogs, toasts and tooltips, and a tour over them all. Over a game the page is the overlay's HUD, with no
+//! stage behind it.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -11,6 +12,7 @@ use tweak_ui::{
 };
 
 use crate::{
+    help::Help,
     map::{MapEvent, MapView},
     overlay::Layer,
     page::Page,
@@ -28,6 +30,7 @@ pub struct Root {
     map: Entity<MapView>,
     layer: Entity<Layer>,
     stage: Entity<Stage>,
+    help: Entity<Help>,
     dialogs: Dialogs,
     toasts: Toasts,
     tips: TipLayer,
@@ -56,7 +59,7 @@ impl Root {
         let (toasts, tips) = (Toasts::new(window, cx), TipLayer::new(window, cx));
         let stage = cx.new(|cx| Stage::new(window, cx));
         placement::show(&stage, window, cx);
-        let (map, layer) = (page.read(cx).map().clone(), page.read(cx).layer().clone());
+        let (map, layer, help) = (page.read(cx).map().clone(), page.read(cx).layer().clone(), page.read(cx).help().clone());
         cx.observe(&map, |_, _, cx| cx.notify()).detach();
         cx.observe(&layer, |_, _, cx| cx.notify()).detach();
         let focus = cx.focus_handle();
@@ -65,7 +68,7 @@ impl Root {
             focus.focus(window, cx);
         }
         cx.on_focus_lost(window, |root, window, cx| root.focus.focus(window, cx)).detach();
-        Self { page, map, layer, stage, dialogs, toasts, tips, focus, _placement: placement }
+        Self { page, map, layer, stage, help, dialogs, toasts, tips, focus, _placement: placement }
     }
 
     /// The map over the dimmed page; a click beside it closes it.
@@ -104,5 +107,6 @@ impl Render for Root {
             .when(modal, |root| root.child(deferred(self.modal(cx)).with_priority(MAP_LAYER)))
             .child(self.toasts.clone())
             .child(self.tips.clone())
+            .child(Help::layer(&self.help, cx))
     }
 }

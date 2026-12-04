@@ -46,7 +46,6 @@ pub struct Sheet {
 /// What a hotkey does to a cheat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Step {
-    /// The new value.
     Set(f64),
     /// A button's press: sent, kept nowhere.
     Press(f64),

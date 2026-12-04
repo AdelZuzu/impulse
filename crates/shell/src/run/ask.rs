@@ -14,7 +14,7 @@ use super::{RunEvent, Runs, State};
 use crate::{
     settings::Settings,
     ui::{
-        dialog::{message, show, titled},
+        dialog::{Kept, message, show, titled},
         key,
         text::t,
     },
@@ -64,7 +64,7 @@ impl Ask {
     }
 
     pub fn is_open(&self, cx: &Context<Self>) -> bool {
-        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+        self.dialog.is_open(cx)
     }
 
     /// LAUNCH: the run starts, after the question when the game's build is newer than the trainer's.

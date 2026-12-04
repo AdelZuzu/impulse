@@ -18,14 +18,17 @@ pub use chord::{Chord, Held, mouse};
 pub use failure::{Failure, FailureKind};
 pub use game::{Game, Installation, Locator, Offer, Standalone};
 pub use ids::{Ref, SourceId};
-pub use map::{Category, Frame, Glyph, Group, Icon, Label, Level, Map, MapOffer, PIN_LINK, Picture, Pin, Point, Region, TileSet, Tiles};
+pub use map::{
+    AccountMap, AccountPin, Category, Frame, Glyph, Group, Icon, Label, Level, Map, MapOffer, PIN_LINK, Picture, Pin, Point, Region,
+    TileSet, Tiles,
+};
 pub use overlay::{Canvas, CanvasEvent, Cursor, Layers, Overlays, Rect, Texture};
 pub use plugin::{Approval, Installed, Setting, SettingKind, Value};
 pub use process::{Pick, Process, Rival, Rule, Target, normalize_folder};
 pub use run::{Attach, Event, Live, Runner, Session};
 pub use source::{
-    Account, Accounts, Caches, Clear, Downloads, Files, Folder, Folders, Games, Maps, SignIn, Snapshot, Source, Store, Title, Titles,
-    Trainers,
+    Account, AccountMaps, Accounts, Caches, Clear, Downloads, Elsewhere, Files, Folder, Folders, Form, Games, Maps, Part, Setup, SignIn,
+    Snapshot, Source, Step, Store, Title, Titles, Trainers,
 };
 pub use store::{Origin, StoreId};
 pub use text::{Arg, Locale, Text};

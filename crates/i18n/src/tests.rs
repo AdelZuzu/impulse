@@ -105,10 +105,8 @@ fn every_shipped_language_has_its_file_and_english_comes_first() {
         assert!(bundled(language.tag).is_some(), "locales/{}.ftl", language.tag);
         assert!(!language.fonts.is_empty(), "{}: a font", language.tag);
     }
-    let cyrillic: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cyrillic()).map(|language| language.tag).collect();
-    assert_eq!(cyrillic, ["ru", "uk"]);
-    let cjk: Vec<_> = LANGUAGES.iter().filter(|language| language.is_cjk()).map(|language| language.tag).collect();
-    assert_eq!(cjk, ["zh-CN", "zh-TW", "ja"]);
+    let own: Vec<_> = LANGUAGES.iter().filter(|language| language.needs_font()).map(|language| language.tag).collect();
+    assert_eq!(own, ["zh-CN", "zh-TW", "ja", "ko", "ru", "uk", "hi"]);
 }
 
 #[test]

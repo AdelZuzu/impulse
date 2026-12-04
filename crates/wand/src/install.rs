@@ -5,7 +5,7 @@ use std::{
     cmp::Reverse,
     env, fs,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::OnceLock,
     time::SystemTime,
 };
 
@@ -15,9 +15,11 @@ use model::{Rival, Text};
 /// WeMod signs as WeMod LLC; older trainers carry its earlier name.
 pub const PUBLISHERS: &[&str] = &["WeMod LLC", "Daring Development Inc."];
 
-const TRAINERLIB: &str = r"resources\app.asar.unpacked\static\unpacked\trainerlib";
-const GAME_LAUNCHER: &str = r"resources\app.asar.unpacked\static\unpacked\auxiliary\GameLauncher.exe";
-const OVERLAY: &str = r"resources\app.asar.unpacked\static\unpacked\overlay";
+// Wand's files under an install's root, as its package names them: `files` takes these alone.
+pub(crate) const UNPACKED: &str = "resources/app.asar.unpacked/static/unpacked";
+pub(crate) const TRAINERLIB: &str = "trainerlib";
+pub(crate) const GAME_LAUNCHER: &str = "auxiliary/GameLauncher.exe";
+pub(crate) const OVERLAYS: [&str; 2] = ["overlay/overlay_game.dll", "overlay/overlay_game_x64.dll"];
 // Wand was WeMod: older installs live under the old name.
 const BRANDS: [&str; 2] = ["Wand", "WeMod"];
 // A folder picked inside an install (down to `trainerlib`) still means that install.
@@ -27,7 +29,6 @@ const DEPTH: usize = 6;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
     root: PathBuf,
-    /// Empty for a folder that is not named `app-<version>`.
     version: Vec<u32>,
 }
 
@@ -37,17 +38,22 @@ impl Install {
     }
 
     pub fn trainerlib(&self) -> PathBuf {
-        self.root.join(TRAINERLIB)
+        unpacked(&self.root, TRAINERLIB)
     }
 
     /// The stand-in for an anti-cheat's launcher (`proxy`).
     pub fn game_launcher(&self) -> PathBuf {
-        self.root.join(GAME_LAUNCHER)
+        unpacked(&self.root, GAME_LAUNCHER)
     }
 
     /// The DLL that draws Wand's overlay inside a game of that architecture.
     pub fn overlay(&self, x64: bool) -> PathBuf {
-        self.root.join(OVERLAY).join(if x64 { "overlay_game_x64.dll" } else { "overlay_game.dll" })
+        unpacked(&self.root, OVERLAYS[usize::from(x64)])
+    }
+
+    /// The number of `app-<version>`; empty for a folder named otherwise.
+    pub fn version(&self) -> &[u32] {
+        &self.version
     }
 
     pub fn label(&self) -> String {
@@ -58,10 +64,16 @@ impl Install {
     }
 }
 
+static AGENT: OnceLock<String> = OnceLock::new();
+
+/// Names our requests after `install`, the one in use at start (set once; a later call keeps the first).
+pub fn name_agent(install: Option<&Install>) -> &'static str {
+    AGENT.get_or_init(|| install.map_or_else(|| "Wand".to_owned(), |install| format!("Wand/{}", install.label())))
+}
+
+/// `Wand/<version>` as `name_agent` set it.
 pub fn user_agent() -> &'static str {
-    static AGENT: LazyLock<String> =
-        LazyLock::new(|| installs().first().map_or_else(|| "Wand".to_owned(), |install| format!("Wand/{}", install.label())));
-    &AGENT
+    AGENT.get().map_or("Wand", String::as_str)
 }
 
 /// Every installed version of every brand, newest first.
@@ -112,6 +124,13 @@ fn installs_in(local: &Path) -> Vec<Install> {
     all
 }
 
+/// The newest install among the `app-*` folders of `root`.
+pub fn newest_in(root: &Path) -> Option<Install> {
+    let mut all = versions(root);
+    newest_first(&mut all);
+    all.into_iter().next()
+}
+
 /// What a typed or picked folder means: an install, a folder inside one, or the Squirrel root
 /// holding installs (its newest).
 pub fn resolve(path: &Path) -> Option<Install> {
@@ -119,11 +138,7 @@ pub fn resolve(path: &Path) -> Option<Install> {
     if !path.is_absolute() {
         return None;
     }
-    path.ancestors().take(DEPTH).find_map(|dir| complete(dir, version_of(dir))).or_else(|| {
-        let mut candidates = versions(path);
-        newest_first(&mut candidates);
-        candidates.into_iter().next()
-    })
+    path.ancestors().take(DEPTH).find_map(|dir| complete(dir, version_of(dir))).or_else(|| newest_in(path))
 }
 
 fn versions(squirrel_root: &Path) -> Vec<Install> {
@@ -137,6 +152,11 @@ fn versions(squirrel_root: &Path) -> Vec<Install> {
             complete(&entry.path(), version).filter(|install| !install.version.is_empty())
         })
         .collect()
+}
+
+/// `file` of `UNPACKED` under an install's `root`, with the platform's separators.
+fn unpacked(root: &Path, file: &str) -> PathBuf {
+    UNPACKED.split('/').chain(file.split('/')).fold(root.to_owned(), |path, part| path.join(part))
 }
 
 fn complete(dir: &Path, version: Vec<u32>) -> Option<Install> {
@@ -165,7 +185,7 @@ fn version_of(dir: &Path) -> Vec<u32> {
 #[cfg(test)]
 pub(crate) fn test_install(root: &Path, folder: &str, complete: bool) -> PathBuf {
     let app = root.join(folder);
-    let libs = app.join(TRAINERLIB);
+    let libs = unpacked(&app, TRAINERLIB);
     fs::create_dir_all(&libs).unwrap();
     let [service, plugin] = binaries(&libs, true);
     fs::write(service, b"").unwrap();
@@ -226,7 +246,7 @@ mod tests {
         test_install(&squirrel, "app-12.72.0", true);
         let newest = test_install(&squirrel, "app-12.100.0-beta", true);
 
-        for picked in [&newest, &squirrel, &newest.join(TRAINERLIB), &newest.join("resources")] {
+        for picked in [&newest, &squirrel, &unpacked(&newest, TRAINERLIB), &newest.join("resources")] {
             let found = resolve(picked).unwrap_or_else(|| panic!("{} resolves", picked.display()));
             assert_eq!(found.root, newest, "{}", picked.display());
         }

@@ -11,6 +11,7 @@ workspace = true
 capture.workspace = true
 client.workspace = true
 disk.workspace = true
+firewall.workspace = true
 i18n.workspace = true
 journal.workspace = true
 keyhook.workspace = true
@@ -32,6 +33,7 @@ image = { workspace = true, features = ["webp", "png", "jpeg", "bmp"] }
 log.workspace = true
 qrcodegen.workspace = true
 raw-window-handle.workspace = true
+resvg.workspace = true
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/tweak-for-me/impulse#roadmap) first: the idea may be planned already.
+        Check the [open requests](https://github.com/tweak-for-me/impulse/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement) and the plans on [Discord](https://discord.gg/kVZX6EBWwx) first: the idea may be planned already.
 
   - type: textarea
     id: problem

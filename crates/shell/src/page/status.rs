@@ -4,7 +4,7 @@ use gpui_kit::{App, Div, Entity, Hsla, IntoElement, SharedString, component::h_f
 use i18n::{Arg, Key};
 use tweak_ui::{
     Text, tokens,
-    widgets::{Edge, Press, WithTip, bar, icon, icon_button, separator, text, tip},
+    widgets::{Edge, Press, WithTip, anchor, bar, icon, icon_button, separator, text, tip},
 };
 
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
     run::Runs,
     trainer::Trainers,
     ui::{
+        anchor,
         assets::Icon,
         key, status_button,
         text::{t, tf},
@@ -60,7 +61,7 @@ pub fn status_bar(
         .px(tk.u(5.))
         .gap(tk.u(5.5))
         .text_color(tk.color.text_3)
-        .child(links(cx))
+        .child(anchor(anchor::LINKS, links(cx)))
         .map(|bar| match running {
             Some(game) => {
                 let (active, total) = trainers.sheet(&game.id).map_or((0, 0), |sheet| (sheet.active(), sheet.cheats.len()));
@@ -81,8 +82,8 @@ pub fn status_bar(
         })
         .child(div().flex_1())
         .children(chip(updates, cx))
-        .child(log_button)
-        .child(hotkeys_status(hotkeys, cx))
+        .child(anchor(anchor::LOG, log_button))
+        .child(anchor(anchor::HOTKEYS, hotkeys_status(hotkeys, cx)))
         .child(version(updates, cx))
 }
 

@@ -33,7 +33,10 @@ icons! {
     StarFill = "star-fill",
     ChevronDown = "chevron-down",
     ChevronRight = "chevron-right",
+    ChevronLeft = "chevron-left",
+    EyeOff = "eye-off",
     Info = "info",
+    Help = "help",
     Expand = "expand",
     Play = "play",
     Check = "check",
@@ -73,6 +76,10 @@ icons! {
     Github = "github",
     Discord = "discord",
     Download = "download",
+    Place = "place",
+    Camera = "camera",
+    Eye = "eye",
+    Trash = "trash",
 }
 
 /// Impulse's icons, then the kit's icons for stock components.

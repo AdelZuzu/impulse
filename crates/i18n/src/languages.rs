@@ -67,14 +67,9 @@ impl Language {
         sys_locale::get_locales().find_map(|tag| closest(&tag)).unwrap_or_else(Self::english)
     }
 
-    /// Written in Cyrillic: the Latin UI font has no letters for it.
-    pub fn is_cyrillic(&self) -> bool {
-        self.script == "cyrillic"
-    }
-
-    /// Written in han: the Latin UI font has none of the characters.
-    pub fn is_cjk(&self) -> bool {
-        self.script == "cjk"
+    /// Written in a script the Latin UI font lacks (it has Thai): drawn in the language's own font.
+    pub fn needs_font(&self) -> bool {
+        self.script != "latin"
     }
 }
 

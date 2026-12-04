@@ -153,6 +153,9 @@ fn tile_size() -> u32 {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Category {
+    /// Stable across revisions and languages; without one, no group of the user's goes in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub name: String,
     /// RGB.
     pub color: u32,

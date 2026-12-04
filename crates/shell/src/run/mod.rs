@@ -24,7 +24,7 @@ use client::{
     run::{self, Stage},
     trainer::Step,
 };
-pub use elevation::Elevation;
+pub use elevation::{Elevation, Hosted, Pending};
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use model::{Event, Failure, FailureKind, Installation, Live, Plan, Process, Rival, Session};
@@ -114,6 +114,8 @@ pub struct Runs {
     restart: fn(&GameId) -> anyhow::Result<bool>,
     /// A restart as administrator waits on UAC's prompt: nothing starts or restarts meanwhile.
     handing_over: bool,
+    /// The game Steam handed to Impulse (`Pending::Exe`), once listed: under Wine only it starts in this prefix.
+    hosted: Option<GameId>,
 }
 
 impl EventEmitter<RunEvent> for Runs {}
@@ -122,7 +124,7 @@ impl Runs {
     pub fn new(
         library: Entity<Library>,
         trainers: Entity<Trainers>,
-        resume: Option<GameId>,
+        resume: Option<Pending>,
         restart: fn(&GameId) -> anyhow::Result<bool>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -139,9 +141,10 @@ impl Runs {
         })
         .detach();
         cx.on_release(|runs, cx| runs.close(cx)).detach();
-        let resume = resume.map(|game| Resume::new(game, &library, &trainers, cx));
-        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume, restart, handing_over: false };
-        runs.resume_open(cx);
+        let mut runs = Self { library, trainers, play: Play::Idle, starts: 0, resume: None, restart, handing_over: false, hosted: None };
+        if let Some(game) = resume {
+            runs.resume(game, cx);
+        }
         runs
     }
 
@@ -192,9 +195,12 @@ impl Runs {
         self.is_active() && self.game() == Some(game)
     }
 
-    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time.
+    /// Nothing runs before the cheat list is there or for a game not installed, and one run at a time; under Wine only the hosted game.
     pub fn can_start(&self, game: &Game, cx: &App) -> bool {
-        !self.is_active() && game.installed() && self.trainers.read(cx).sheet(&game.id).is_some()
+        !self.is_active()
+            && game.installed()
+            && (!client::wine() || self.hosted.as_ref() == Some(&game.id))
+            && self.trainers.read(cx).sheet(&game.id).is_some()
     }
 
     pub fn state(&self, game: &GameId) -> State<'_> {

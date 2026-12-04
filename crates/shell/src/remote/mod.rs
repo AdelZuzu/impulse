@@ -1,6 +1,7 @@
 //! The remote panel's bridge: the server's life, the paired devices and the pairing code, the views it publishes from
 //! the owners' state and the commands it applies through them.
 
+mod access;
 mod command;
 mod view;
 mod views;
@@ -25,6 +26,7 @@ use crate::{
     trainer::{TrainerEvent, Trainers},
     ui::text::Texts,
 };
+use access::Access;
 pub use view::RemoteView;
 use views::{Dirty, Shown};
 
@@ -57,6 +59,8 @@ enum State {
 struct On {
     /// `http://<address>`: shown as it is, and with the pairing code in the QR code.
     link: SharedString,
+    port: u16,
+    access: Access,
     views: Views,
     pairing: Pairing,
     /// The pairing URL, renewed with its code.
@@ -170,6 +174,8 @@ impl Remote {
                 log::info!("remote: serving on {address}");
                 self.state = State::On(Box::new(On {
                     link: format!("http://{address}").into(),
+                    port: address.port(),
+                    access: Access::default(),
                     views,
                     pairing: Pairing::default(),
                     qr: None,
@@ -181,6 +187,7 @@ impl Remote {
                 }));
                 self.renew(cx);
                 self.touch(Dirty::ALL, cx);
+                self.check_firewall(cx);
             }
             Err(e) => {
                 log::warn!("remote: no server: {e}");

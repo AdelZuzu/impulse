@@ -31,8 +31,6 @@ pub enum Link {
     Bug,
     Support,
     Email,
-    /// Microsoft's page of the runtime the account's requests go through.
-    WebView2,
 }
 
 impl Link {
@@ -43,12 +41,11 @@ impl Link {
     fn url(self) -> String {
         match self {
             Link::Repo => REPO.into(),
-            Link::Discord => "https://discord.gg/GgX29D7Tt".into(),
+            Link::Discord => "https://discord.gg/kVZX6EBWwx".into(),
             // The issue form's `version` field arrives filled in: the first thing a fix needs.
             Link::Bug => format!("{REPO}/issues/new?template=bug_report.yml&version={VERSION}"),
             Link::Support => "https://buymeacoffee.com/kitbyte".into(),
             Link::Email => format!("mailto:{EMAIL}?subject=Impulse%20{VERSION}"),
-            Link::WebView2 => "https://developer.microsoft.com/microsoft-edge/webview2/".into(),
         }
     }
 }
@@ -64,7 +61,7 @@ mod tests {
 
     #[test]
     fn a_link_is_a_web_page_or_a_mail_address() {
-        for link in [Link::Repo, Link::Discord, Link::Bug, Link::Support, Link::Email, Link::WebView2] {
+        for link in [Link::Repo, Link::Discord, Link::Bug, Link::Support, Link::Email] {
             let url = link.url();
             assert!(url.starts_with("https://") || url.starts_with(&format!("mailto:{EMAIL}")), "{url}");
             assert!(!url.contains(' '), "{url}");

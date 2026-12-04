@@ -69,12 +69,14 @@ fn city(context: &Context) -> Map {
         background: 0x101010,
         categories: vec![
             Category {
+                id: Some("places".into()),
                 name: "Places".into(),
                 color: 0xC0A040,
                 shown: true,
                 groups: vec![Group { id: "shrine".into(), name: "Shrine".into(), icon: Some(Icon::Glyph { path: "M0 0H1V1Z".into() }) }],
             },
             Category {
+                id: None,
                 name: "Loot".into(),
                 color: 0x40A0C0,
                 shown: true,

@@ -7,15 +7,16 @@ use blocking::unblock;
 use client::{
     Registry,
     library::{GameId, titles::matched},
+    map::state::Imported,
     media::{self, Media},
     storage::Paths,
 };
 use futures::StreamExt;
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Task};
-use model::{Locale, MapOffer, Ref, Snapshot, SourceId};
+use model::{Failure, Locale, MapOffer, Ref, Snapshot, SourceId};
 
 use super::{
-    board::{Board, show},
+    board::{Abilities, Board, show},
     live::{LiveMap, LiveRun},
     titles::{Titles, TitlesEvent},
 };
@@ -24,11 +25,14 @@ use crate::{
     library::{Library, LibraryEvent},
     run::{RunEvent, Runs},
     sources::{Sources, SourcesChanged},
-    trainer::Trainers,
+    trainer::{TrainerEvent, Trainers},
     ui::text::{Texts, content_locale},
 };
 
+mod import;
 mod pin_here;
+
+pub use pin_here::NewPin;
 
 // A closed map keeps its pins this long, so opening it again soon is instant; later they are read from disk again.
 // While a trainer is live in its game, it keeps them until the run ends.
@@ -40,6 +44,10 @@ type Camera = Box<dyn Fn(&App) -> Option<(f64, f64, f64)>>;
 pub enum MapsEvent {
     /// The tiles remembered absent may be there now: the stage asks for them again.
     Retile,
+    /// PIN HERE WITH A SHOT in the map: whoever takes the shot answers with `pin_here`.
+    PinWithShot,
+    /// IMPORT FROM's answer, for the map still shown.
+    Imported(Result<Imported, Failure>),
 }
 
 pub struct Maps {
@@ -69,6 +77,7 @@ pub struct Maps {
     // The minimap's dock is shown.
     minimap: bool,
     camera: Option<Camera>,
+    importing: Option<Task<()>>,
     _load: Task<()>,
     _forget: Task<()>,
     _offers: Task<()>,
@@ -89,6 +98,15 @@ impl Maps {
         cx.subscribe(&runs, |maps, _, event: &RunEvent, cx| {
             if !matches!(event, RunEvent::Pressed(_)) {
                 maps.follow(cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&trainers, |maps, _, event: &TrainerEvent, cx| {
+            // A copy shows (`Installed`), or goes with no other yet (`Changed`, as a switch's load).
+            if let TrainerEvent::Installed(game) | TrainerEvent::Changed(game) = event
+                && maps.game.as_ref() == Some(game)
+            {
+                maps.follow_trainer(Some(game), cx);
             }
         })
         .detach();
@@ -127,6 +145,7 @@ impl Maps {
             held: None,
             minimap: false,
             camera: None,
+            importing: None,
             _load: Task::ready(()),
             _forget: Task::ready(()),
             _offers: Task::ready(()),
@@ -186,6 +205,7 @@ impl Maps {
     }
 
     pub(super) fn close(&mut self, cx: &mut Context<Self>) {
+        self.importing = None;
         self.keep_view(cx);
         self.board.update(cx, |board, cx| {
             board.save();
@@ -201,6 +221,9 @@ impl Maps {
         self.chosen = index;
         cx.notify();
         let Some(offer) = self.offers.get(index).cloned() else { return };
+        if self.held.as_ref().is_none_or(|(held, _)| *held != offer.id) {
+            self.importing = None;
+        }
         self.held = Some((offer.id.clone(), offer.revision.clone()));
         let locale = content_locale(cx);
         let shared = self.live_map.read(cx).board.read(cx).loaded(&offer.id, &locale);
@@ -221,11 +244,18 @@ impl Maps {
         });
     }
 
+    pub(super) fn ask_shot_pin(&mut self, cx: &mut Context<Self>) {
+        cx.emit(MapsEvent::PinWithShot);
+    }
+
     /// Marks the chosen map stale at its source, forgets its tiles remembered absent and loads it again.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(offer) = self.offers.get(self.chosen).cloned() else { return };
-        let Load::Ready(map) = &self.board.read(cx).map else { return };
-        let templates: Vec<String> = map.tile_sets.iter().map(|set| set.tiles.template.clone()).collect();
+        // A map that failed or still loads is asked again too; it has no tiles to forget yet.
+        let templates: Vec<String> = match &self.board.read(cx).map {
+            Load::Ready(map) => map.tile_sets.iter().map(|set| set.tiles.template.clone()).collect(),
+            _ => Vec::new(),
+        };
         self.registry.refresh(&offer.id);
         let (tiles, board) = (self.tiles.clone(), self.board.downgrade());
         // As `_load`: choosing another map or language drops it.
@@ -250,6 +280,7 @@ impl Maps {
         if moved {
             let lift = id.as_ref().and_then(|id| self.trainers.read(cx).game_profile(id).teleport_lift).unwrap_or(0.);
             self.board.update(cx, |board, cx| board.set_lift(lift, cx));
+            self.follow_trainer(id.as_ref(), cx);
             (self.game, self.asked, self._offers) = (id, None, Task::ready(()));
             self.discovered.clear();
         }
@@ -398,6 +429,13 @@ impl Maps {
         if self.live_map.read(cx).ready(cx) {
             self.live_map.update(cx, |live, cx| live.zoom_by(levels, cx));
         }
+    }
+
+    /// The board shows what the open game's trainer can do, from its copy on show.
+    fn follow_trainer(&self, game: Option<&GameId>, cx: &mut Context<Self>) {
+        let sheet = game.and_then(|game| self.trainers.read(cx).sheet(game));
+        let abilities = sheet.map_or_else(Abilities::default, |sheet| Abilities { location: sheet.location, teleport: sheet.teleport });
+        self.board.update(cx, |board, cx| board.set_abilities(abilities, cx));
     }
 
     /// The open map follows the live run of its game; the minimap the live run, wherever.

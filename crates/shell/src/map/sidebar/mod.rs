@@ -1,18 +1,21 @@
-//! Left of the map: the search, progress, quick filters, the user's pins, the hidden ones, regions, the categories and
-//! their groups;
-//! while something is typed, the places it finds. A view of its own: what moves on the map does not rebuild it.
+//! Left of the map: the search, the view, the places tabs and the found progress over either the tree (the user's pins,
+//! the hidden ones, regions, the categories and their groups) or a list: an open group's places, or what the search
+//! finds. A view of its own: what moves on the map does not rebuild it.
 
 mod head;
 mod hidden;
+mod list;
 mod marks;
-mod teleport;
+mod menu;
+mod packs;
+mod tree;
 
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 
-use client::map::state::{Tally, View};
+use client::map::state::{GroupDiff, Hide, Pack, Tally};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Focusable, IntoElement, MouseButton, Render, RenderImage, Role as Aria,
-    SharedString, Stateful, Subscription, Toggled, Window,
+    App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, RenderImage, Role as Aria, SharedString,
+    Stateful, Subscription, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -20,51 +23,55 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, rgb,
+    px,
 };
-use i18n::Arg;
 use model::Map;
-use rustc_hash::FxHashSet;
 use tweak_ui::{
-    Radius, Text, tokens,
-    widgets::{Edge, ListBox, Press, bar, clipped, control, icon, list_option, list_row, text},
+    Text, tokens,
+    widgets::{Check, Checkbox, Edge, Press, anchor, bar, clipped, control, icon, list_row, text},
 };
 
 use super::{
     Maps,
     board::{Board, BoardEvent},
-    kind,
-    markers::{Images, MarkerPalette, ink, legible},
+    markers::Images,
+    views::ViewPicker,
 };
 use crate::{
     Load,
     ui::{
-        Look,
+        Look, anchor,
         assets::Icon,
-        input::{filter, input},
         key,
-        text::{t, tf},
+        text::{Texts, t},
     },
 };
 
 pub const WIDTH: f32 = 320.;
-// Search results listed at once.
-const LISTED: usize = 100;
 const ICON: f32 = 16.;
 
 pub struct Sidebar {
-    maps: Entity<Maps>,
     board: Entity<Board>,
     search: Entity<InputState>,
-    lift: Entity<InputState>,
-    // The search's placeholder follows the language.
+    // The search's placeholder, in the user's language and for a group while one is open (`labeled`).
     _relabel: Subscription,
-    folded: HashSet<usize>,
+    labeled: bool,
+    // Kept inside the sidebar when a press takes away the control it was on.
+    focus: FocusHandle,
+    folded: HashSet<tree::FoldKey>,
     regions_open: bool,
     marks_open: bool,
     hidden_open: bool,
-    // What the search finds, names first; dropped when what shows changes.
-    matches: Option<Rc<[usize]>>,
+    // Packs folded open, and the one whose REMOVE PACK was pressed once, by id.
+    packs_open: HashSet<String>,
+    removing: Option<String>,
+    // The right-click menu: open, and the row it is for.
+    menu_open: bool,
+    menu_for: Option<menu::MenuTarget>,
+    views: Entity<ViewPicker>,
+    // The list's places, made again when what shows changes, and how many of them are drawn.
+    listed: Option<list::Listed>,
+    shown: usize,
     images: Images,
     // Images to drop from the atlas when the sidebar is next drawn.
     stale: Vec<Arc<RenderImage>>,
@@ -73,7 +80,7 @@ pub struct Sidebar {
 impl Sidebar {
     pub fn new(maps: Entity<Maps>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let board = maps.read(cx).board().clone();
-        let (search, relabel) = input(key::MAP_SEARCH, window, cx);
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t(cx, key::MAP_SEARCH)));
         cx.subscribe(&search, |sidebar, search, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let query = search.read(cx).value().trim().to_lowercase();
@@ -81,36 +88,51 @@ impl Sidebar {
             }
         })
         .detach();
-        cx.observe_in(&board, window, |sidebar, _, window, cx| {
-            sidebar.follow_lift(window, cx);
+        let relabel = cx.observe_global_in::<Texts>(window, |sidebar, window, cx| sidebar.relabel(window, cx));
+        cx.observe_in(&board, window, |sidebar, board, window, cx| {
+            if board.read(cx).scope().is_some() != sidebar.labeled {
+                sidebar.relabel(window, cx);
+            }
             cx.notify();
         })
         .detach();
         cx.observe_global::<Look>(|sidebar, _| sidebar.stale.extend(sidebar.images.clear())).detach();
-        cx.subscribe(&board, |sidebar, _, event: &BoardEvent, _| match event {
+        cx.subscribe_in(&board, window, |sidebar, _, event: &BoardEvent, window, cx| match event {
             BoardEvent::Installed { first, .. } => {
                 sidebar.stale.extend(sidebar.images.clear());
-                sidebar.matches = None;
+                // A menu's row holds the old copy's indexes.
+                if sidebar.menu_open {
+                    window.focus(&sidebar.focus, cx);
+                }
+                (sidebar.listed, sidebar.menu_for, sidebar.menu_open) = (None, None, false);
                 if *first {
                     sidebar.folded.clear();
                 }
             }
-            BoardEvent::Filtered => sidebar.matches = None,
+            // A pin given a position may now pass TELEPORTABLE ONLY.
+            BoardEvent::Filtered | BoardEvent::MarkDeleted | BoardEvent::MarkMoved | BoardEvent::Relisted => sidebar.listed = None,
             _ => {}
         })
         .detach();
-        let lift = teleport::lift_field(board.read(cx).lift(), window, cx);
+        let focus = cx.focus_handle();
+        let views = cx.new(|_| ViewPicker::new(board.clone(), focus.clone()));
         Self {
-            maps,
             board,
             search,
-            lift,
             _relabel: relabel,
+            labeled: false,
+            focus,
             folded: HashSet::new(),
             regions_open: false,
             marks_open: true,
             hidden_open: false,
-            matches: None,
+            packs_open: HashSet::new(),
+            removing: None,
+            menu_open: false,
+            menu_for: None,
+            views,
+            listed: None,
+            shown: list::SHOWN,
             images: Images::default(),
             stale: Vec::new(),
         }
@@ -121,214 +143,52 @@ impl Sidebar {
     }
 
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
-        [&self.search, &self.lift].iter().any(|field| field.focus_handle(cx).is_focused(window))
+        self.focus.contains_focused(window, cx)
     }
 
-    pub fn hide(&mut self, window: &mut Window) {
-        self.matches = None;
+    pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.views.update(cx, |views, cx| views.close(window, cx));
+        self.listed = None;
         self.stale.extend(self.images.clear());
         for image in self.stale.drain(..) {
             let _ = window.drop_image(image);
         }
     }
 
-    fn filters(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
-        let tk = tokens(cx);
-        let mut rows = vec![head::progress(board, cx).into_any_element()];
-        if map.unfinished {
-            let notice = h_flex().gap(tk.u(2.)).mx(tk.u(3.5)).mb(tk.u(2.)).child(icon(Icon::Warn.path(), 12., tk.color.warning.ink));
-            let note = text(Text::Hint, t(cx, key::MAP_UNFINISHED), cx).flex_1().min_w_0().text_color(tk.color.text_3);
-            rows.push(notice.child(note).into_any_element());
+    /// Escape's step here: out of a group's list, else out of a search; false when neither is open.
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.board.read(cx).scope().is_some() {
+            self.open_group(None, window, cx);
+        } else if !self.search.read(cx).value().is_empty() {
+            self.clear_search(window, cx);
+        } else {
+            return false;
         }
-        rows.push(head::quick_filters(map, board, cx).into_any_element());
-        if teleport::lift_shown(board) {
-            rows.push(self.lift_row(cx).into_any_element());
-        }
-        rows.extend(self.marks_section(board, cx));
-        rows.extend(self.hidden_section(map, board, cx));
-        rows.extend(self.regions(map, board, cx));
-        for index in 0..map.categories.len() {
-            rows.extend(self.category(map, board, index, window, cx));
-        }
-        rows
+        true
     }
 
-    fn regions(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
-        let tk = tokens(cx);
-        // Regions of one name are a region in parts: one row.
-        let mut seen = HashSet::new();
-        let names: Vec<(&str, u32)> = map
-            .regions
-            .iter()
-            .filter(|region| !region.name.is_empty() && seen.insert(region.name.as_str()))
-            .map(|region| (region.name.as_str(), region.color))
-            .collect();
-        if names.is_empty() {
-            return Vec::new();
+    /// Group `at`'s list, `None` the tree; the search starts over.
+    fn open_group(&mut self, at: Option<(usize, usize)>, window: &mut Window, cx: &mut Context<Self>) {
+        // The pressed cell, chip or back button is gone with the old list: the map's keys must still reach the map.
+        if self.has_focus(window, cx) && !self.search.focus_handle(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
         }
-        let open = self.regions_open;
-        let header = section(
-            "map-regions",
-            open,
-            t(cx, key::MAP_REGIONS),
-            names.len().to_string(),
-            None,
-            cx.listener(|sidebar, _, _, cx| {
-                sidebar.regions_open ^= true;
-                cx.notify();
-            }),
-            cx,
-        );
-        let mut rows = vec![header.into_any_element()];
-        if open {
-            for (index, (name, color)) in names.into_iter().enumerate() {
-                let parts: Vec<String> = map.regions.iter().filter(|region| region.name == name).map(|region| region.id.clone()).collect();
-                let shown = parts.iter().any(|part| !board.saved.view().hidden_regions.contains(part));
-                let row = item(("map-region", index), check(color, shown, cx), name, shown, cx).pl(tk.u(8.));
-                let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_regions, &parts, shown, cx));
-                rows.push(row.on_press(toggle).into_any_element());
-            }
-        }
-        rows
+        self.search.update(cx, |search, cx| search.set_value("", window, cx));
+        self.board.update(cx, |board, cx| board.set_scope(at, cx));
     }
 
-    fn category(&mut self, map: &Map, board: &Board, index: usize, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
-        let tk = tokens(cx);
-        let category = &map.categories[index];
-        let ids: Vec<String> = category.groups.iter().map(|group| group.id.clone()).collect();
-        let shown = ids.iter().any(|id| !board.saved.view().hidden_groups.contains(id));
-        let counted: Tally = board.tally[index].iter().sum();
-        let open = !self.folded.contains(&index);
-        let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_groups, &ids, shown, cx));
-        let mark = section_check(("map-category-check", index), category.name.clone(), category.color, shown, cx).on_press(toggle);
-        let header = section(
-            ("map-category", index),
-            open,
-            category.name.clone(),
-            tally(counted),
-            Some(mark),
-            cx.listener(move |sidebar, _, _, cx| {
-                if !sidebar.folded.remove(&index) {
-                    sidebar.folded.insert(index);
-                }
-                cx.notify();
-            }),
-            cx,
-        );
-        let mut rows = vec![header.into_any_element()];
-        if open {
-            let cells: Vec<_> = (0..category.groups.len()).map(|group| self.group_cell(map, board, (index, group), window, cx)).collect();
-            rows.push(
-                div()
-                    .id(("map-groups", index))
-                    .grid()
-                    .grid_cols(2)
-                    .gap_x(tk.u(1.))
-                    .px(tk.u(2.5))
-                    .pb(tk.u(1.5))
-                    .children(cells)
-                    .into_any_element(),
-            );
-        }
-        rows
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |search, cx| {
+            search.set_value("", window, cx);
+            search.focus(window, cx);
+        });
+        self.board.update(cx, |board, cx| board.set_query(String::new(), cx));
     }
 
-    fn group_cell(&mut self, map: &Map, board: &Board, at: (usize, usize), window: &Window, cx: &Context<Self>) -> AnyElement {
-        let tk = tokens(cx);
-        let category = &map.categories[at.0];
-        let group = &category.groups[at.1];
-        let shown = !board.saved.view().hidden_groups.contains(&group.id);
-        let color = if shown { legible(category.color, cx) } else { tk.color.text_4 };
-        let glyph = self.images.glyph(board.icon(at, cx), at, color, ICON, window, cx);
-        let (toggle_id, only_id) = (group.id.clone(), group.id.clone());
-        let counted = tally(board.tally[at.0][at.1]);
-        let row = list_row(("map-group", at.1), false, cx)
-            .h(px(32.))
-            .px(tk.u(1.5))
-            .gap(tk.u(2.))
-            .text_color(if shown { tk.color.text_2 } else { tk.color.text_4 })
-            .child(glyph)
-            .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Body, group.name.clone()).flex_1().min_w_0())
-            .child(text(Text::Meta, counted, cx).text_color(if shown { tk.color.text_3 } else { tk.color.text_4 }));
-        control(row, Aria::CheckBox, group.name.clone(), cx)
-            .aria_toggled(if shown { Toggled::True } else { Toggled::False })
-            .on_press(cx.listener(move |sidebar, _, _, cx| {
-                sidebar.board.update(cx, |board, cx| {
-                    board.filter(
-                        |view| {
-                            if !view.hidden_groups.remove(&toggle_id) {
-                                view.hidden_groups.insert(toggle_id.clone());
-                            }
-                        },
-                        cx,
-                    )
-                })
-            }))
-            // A right click shows this group alone.
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |sidebar, _, _, cx| {
-                    sidebar.board.update(cx, |board, cx| {
-                        let Load::Ready(map) = &board.map else { return };
-                        let others = map.categories.iter().flat_map(|category| &category.groups).filter(|group| group.id != only_id);
-                        let hidden = others.map(|group| group.id.clone()).collect();
-                        board.filter(|view| view.hidden_groups = hidden, cx);
-                    })
-                }),
-            )
-            .into_any_element()
-    }
-
-    fn results(&mut self, map: &Map, board: &Board, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
-        let tk = tokens(cx);
-        let palette = MarkerPalette::of(cx);
-        let matching = self.matches(map, board);
-        let places = matching.len().to_string();
-        let places = tf(cx, key::MAP_PLACES, &[("places", Arg::Str(&places)), ("count", Arg::Num(matching.len() as f64))]);
-        let header = text(Text::Meta, places.clone(), cx).text_color(tk.color.text_3).px(tk.u(3.5)).pt(tk.u(3.)).pb(tk.u(1.5));
-        if matching.is_empty() {
-            let empty = text(Text::Hint, t(cx, key::MAP_NO_MATCHES), cx).px(tk.u(3.5)).text_color(tk.color.text_4);
-            return vec![header.into_any_element(), empty.into_any_element()];
-        }
-        let rows: Vec<_> = matching
-            .iter()
-            .take(LISTED)
-            .map(|&index| {
-                let pin = &map.pins[index];
-                let category = &map.categories[pin.group.0];
-                let badge = h_flex().size(px(28.)).flex_none().justify_center().rounded(tk.radius(Radius::Sm)).bg(rgb(category.color));
-                let glyph = self.images.glyph(board.icon(pin.group, cx), pin.group, rgb(ink(category.color, palette)), ICON, window, cx);
-                list_option(("map-found", index), pin.name.clone(), board.selected == Some(index), cx)
-                    .px(tk.u(3.5))
-                    .py(tk.u(1.5))
-                    .gap(tk.u(2.5))
-                    .child(badge.child(glyph))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(clipped(("map-found-name", index), Text::Name, pin.name.clone()).text_color(tk.color.text_2))
-                            .child(clipped(("map-found-kind", index), Text::Meta, kind(map, pin)).text_color(tk.color.text_4)),
-                    )
-                    .when(board.saved.found(&pin.id), |row| row.child(icon(Icon::Check.path(), 12., tk.color.accent.ink)))
-                    .on_activate(cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.select(index, true, cx))))
-            })
-            .collect();
-        let current = matching.iter().take(LISTED).position(|&index| board.selected == Some(index));
-        let list = ListBox::new(v_flex().id("map-found-list"), places, current).rows(rows);
-        vec![header.into_any_element(), list.into_any_element()]
-    }
-
-    /// The pins the search finds, names first; worked out once per query and filter.
-    fn matches(&mut self, map: &Map, board: &Board) -> Rc<[usize]> {
-        if let Some(matches) = &self.matches {
-            return matches.clone();
-        }
-        let mut matching: Vec<usize> = (0..map.pins.len()).filter(|&index| board.shows(map, index)).collect();
-        matching.sort_by_cached_key(|&index| !board.named(index));
-        let matches: Rc<[usize]> = matching.into();
-        self.matches = Some(matches.clone());
-        matches
+    fn relabel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.labeled = self.board.read(cx).scope().is_some();
+        let placeholder = t(cx, if self.labeled { key::MAP_SEARCH_IN } else { key::MAP_SEARCH });
+        self.search.update(cx, |search, cx| search.set_placeholder(placeholder, window, cx));
     }
 }
 
@@ -340,103 +200,116 @@ impl Render for Sidebar {
         let tk = tokens(cx);
         let board = self.board.clone();
         let board = board.read(cx);
-        let body = match &board.map {
-            Load::Ready(map) if !board.searching() => self.filters(map, board, window, cx),
-            Load::Ready(map) => self.results(map, board, window, cx),
-            _ => Vec::new(),
+        let (head, body) = match &board.map {
+            Load::Ready(map) if listing(board) => (self.head(map, board, cx), self.list(map, board, window, cx)),
+            Load::Ready(map) => (self.head(map, board, cx), self.tree(map, board, window, cx)),
+            _ => (Vec::new(), Vec::new()),
+        };
+        // The rows keep their heights in one column that never shrinks: the scroll takes what is left.
+        let scroll =
+            v_flex().id("map-sidebar").flex_1().min_h_0().overflow_y_scroll().child(v_flex().flex_none().pb(tk.u(2.5)).children(body));
+        let scroll = match &board.map {
+            Load::Ready(map) => anchor(anchor::MAP_TREE, self.with_menu(scroll, map, board, cx)).into_any_element(),
+            _ => scroll.into_any_element(),
         };
         bar(Edge::Right, cx)
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
-            .child(filter(&self.search, cx).h(px(40.)).flex_none().px(tk.u(3.5)).border_b_1().border_color(tk.color.stroke_1))
-            .child(v_flex().id("map-sidebar").flex_1().min_h_0().pb(tk.u(2.5)).overflow_y_scroll().children(body))
+            .child(self.search_row(board, cx))
+            .children(head)
+            .child(scroll)
     }
+}
+
+/// The sidebar lists places (an open group's, a search's) in place of its tree.
+fn listing(board: &Board) -> bool {
+    board.scope().is_some() || board.searching()
 }
 
 fn tally(Tally { found, total }: Tally) -> String {
     if found > 0 { format!("{found}/{total}") } else { total.to_string() }
 }
 
-/// A box in `color`, filled while what it stands for shows.
-fn check(color: u32, on: bool, cx: &App) -> Div {
-    let tk = tokens(cx);
-    let color = legible(color, cx);
-    div()
-        .size(px(12.))
-        .flex_none()
-        .rounded(tk.radius(Radius::Sm))
-        .border_1()
-        .border_color(if on { color } else { tk.color.stroke_3 })
-        .when(on, |box_| box_.bg(color))
+/// A header's or a row's count.
+fn note(words: String, cx: &App) -> Div {
+    text(Text::Meta, words, cx).text_color(tokens(cx).color.text_3)
 }
 
-/// A foldable section's header: chevron, title, a note, and an optional control on the right.
+/// What the packs on change, as chips: their pins added, the map's they hide.
+fn changed(GroupDiff { added, hidden }: GroupDiff, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let chip = |words: String, color| text(Text::Meta, words, cx).text_color(color);
+    h_flex()
+        .flex_none()
+        .gap(tk.u(1.))
+        .when(added > 0, |chips| chips.child(chip(format!("+{added}"), tk.color.accent.ink)))
+        .when(hidden > 0, |chips| chips.child(chip(format!("\u{2212}{hidden}"), tk.color.text_3)))
+}
+
+/// The pack on that hides the map's pin `index`, when one does.
+fn hiding_pack<'a>(board: &'a Board, map: &Map, index: usize) -> Option<&'a Pack> {
+    (board.layers.hider(index) == Hide::Packs).then(|| board.saved.hidden_by(&map.pins[index].id).next()).flatten()
+}
+
+/// The dot of what holds or is My map's pins.
+fn mine_dot(cx: &App) -> Div {
+    div().size(px(5.)).flex_none().rounded_full().bg(tokens(cx).color.accent.ink)
+}
+
+/// A box over `shown` of `all`.
+fn tri(shown: usize, all: usize) -> Check {
+    match shown {
+        0 => Check::Off,
+        shown if shown == all => Check::On,
+        _ => Check::Mixed,
+    }
+}
+
+/// A foldable section's header: an optional box first, then an optional badge, the title, a note and the chevron.
+#[expect(clippy::too_many_arguments, reason = "a header's parts and its press")]
 pub(super) fn section(
     id: impl Into<ElementId>,
     open: bool,
+    badge: Option<Div>,
     title: impl Into<SharedString>,
-    note: String,
-    toggle: Option<Stateful<Div>>,
+    note: Div,
+    check: Option<Checkbox>,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> Div {
+) -> Stateful<Div> {
     let tk = tokens(cx);
     let (id, title): (ElementId, _) = (id.into(), title.into());
-    let fold = list_row(id.clone(), false, cx)
-        .h(px(34.))
+    let fold = div()
+        .id(id.clone())
+        .flex()
+        .items_center()
         .flex_1()
         .min_w_0()
-        .pl(tk.u(3.5))
-        .pr(if toggle.is_some() { tk.u(1.5) } else { tk.u(3.5) })
+        .h_full()
         .gap(tk.u(2.))
+        .children(badge)
+        .child(clipped((id.clone(), "title"), Text::Name, title.clone()).flex_1().min_w_0().text_color(tk.color.text_1))
+        .child(note)
         .child(icon(
             if open { Icon::ChevronDown } else { Icon::ChevronRight }.path(),
             11.,
             if open { tk.color.accent.ink } else { tk.color.text_3 },
-        ))
-        .child(clipped((id, "title"), Text::Name, title.clone()).flex_1().min_w_0().text_color(tk.color.text_1))
-        .child(text(Text::Meta, note, cx).text_color(tk.color.text_3));
+        ));
     let fold = control(fold, Aria::Button, title, cx).aria_expanded(open).on_press(on_toggle);
-    h_flex().when(toggle.is_some(), |row| row.pr(tk.u(2.5))).gap(tk.u(1.)).child(fold).children(toggle)
+    // The row lights as a whole; its box and its fold stay two controls side by side.
+    list_row((id, "row"), false, cx).h(px(40.)).px(tk.u(3.5)).gap(tk.u(2.5)).children(check).child(fold)
 }
 
-pub(super) fn section_check(id: impl Into<ElementId>, name: impl Into<SharedString>, color: u32, shown: bool, cx: &App) -> Stateful<Div> {
-    let tk = tokens(cx);
-    let mark = div()
-        .id(id)
-        .p(tk.u(1.))
-        .rounded(tk.radius(Radius::Sm))
-        .cursor_pointer()
-        .hover(move |style| style.bg(tk.color.hover))
-        .child(check(color, shown, cx));
-    control(mark, Aria::CheckBox, name, cx).aria_toggled(if shown { Toggled::True } else { Toggled::False })
-}
+#[cfg(test)]
+mod tests {
+    use tweak_ui::widgets::Check;
 
-fn item(id: impl Into<ElementId>, mark: Div, name: &str, shown: bool, cx: &App) -> Stateful<Div> {
-    let tk = tokens(cx);
-    let (id, name): (ElementId, _) = (id.into(), name.to_owned());
-    let row = list_row(id.clone(), false, cx)
-        .h(px(28.))
-        .pr(tk.u(3.5))
-        .gap(tk.u(2.5))
-        .text_color(if shown { tk.color.text_2 } else { tk.color.text_4 })
-        .child(mark)
-        .child(clipped((id, "name"), Text::Body, name.clone()).flex_1().min_w_0());
-    control(row, Aria::CheckBox, name, cx).aria_toggled(if shown { Toggled::True } else { Toggled::False })
-}
-
-/// A check's click: `ids` hide while any shows, else they all show.
-fn flip(board: &Entity<Board>, set: fn(&mut View) -> &mut FxHashSet<String>, ids: &[String], shown: bool, cx: &mut App) {
-    let apply = |view: &mut View| {
-        let set = set(view);
-        if shown {
-            set.extend(ids.iter().cloned());
-        } else {
-            ids.iter().for_each(|id| {
-                set.remove(id);
-            });
-        }
-    };
-    board.update(cx, |board, cx| board.filter(apply, cx));
+    #[test]
+    fn a_box_over_some_of_its_items_is_mixed() {
+        assert_eq!(super::tri(0, 3), Check::Off);
+        assert_eq!(super::tri(2, 3), Check::Mixed);
+        assert_eq!(super::tri(3, 3), Check::On);
+    }
 }

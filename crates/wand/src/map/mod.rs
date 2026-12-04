@@ -13,11 +13,13 @@ use serde_json::value::RawValue;
 
 use crate::{session::Session, transport::Transport};
 
+mod account;
 mod archives;
 mod icons;
 mod parse;
 mod pmtiles;
 
+pub use account::account;
 pub use archives::Archives;
 
 const DIR: &str = "maps";
@@ -45,7 +47,7 @@ pub struct Cached {
     pub map: model::Map,
     /// The catalog's `updatedAt` the copy was fetched for.
     pub stamp: Option<String>,
-    /// The fetch locale after mapping the app's requested tag to a supported one.
+    /// The served locale it was fetched in.
     pub locale: String,
     /// Set while some group icon is not on disk yet.
     pub icons: Option<Icons>,

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use agent::Image;
+use agent::{Image, LoadOptions};
 use anyhow::Result;
 use model::Process;
 use serde::Serialize;
@@ -25,7 +25,7 @@ pub fn tophat(target: &Process, service: &Image, startup: &Startup) -> Result<()
     let mut json = serde_json::to_vec(startup)?;
     // The service reads a C string.
     json.push(0);
-    agent::load(target, service, START_EXPORT, &json)
+    agent::load_with(target, service, START_EXPORT, &json, LoadOptions { cert_sha256: true })
 }
 
 #[cfg(test)]

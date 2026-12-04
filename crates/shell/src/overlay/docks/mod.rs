@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use client::storage::{Paths, Stored};
 use frame::HEADER;
-pub(super) use frame::{bar_slot, below_header, frame, input, toggles};
+pub(super) use frame::{bar_button, bar_slot, below_header, frame, input, toggles};
 
 use crate::ui::assets::Icon;
 use i18n::Key;
@@ -54,7 +54,6 @@ pub(super) struct Docks {
 }
 
 impl Docks {
-    /// A missing or damaged file means the first layout.
     pub fn load(paths: &Paths, specs: &'static [&'static Spec]) -> Self {
         Self { placed: Stored::load(paths.docks()), specs, grab: None }
     }

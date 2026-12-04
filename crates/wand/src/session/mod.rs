@@ -15,9 +15,11 @@ use blocking::unblock;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::transport::Transport;
-use handoff::WandToken;
 
 const CLIENT_ID: &str = "overlay";
+// The client Wand's own sign-in names.
+const WAND_CLIENT_ID: &str = "infinity";
+const VAULT: &str = "session.bin";
 // Refresh with under a day left, so a running app does not hit expiry mid-use.
 const REFRESH_MARGIN: u64 = 86_400;
 
@@ -53,6 +55,11 @@ struct Code {
 }
 
 #[derive(Deserialize)]
+struct Login {
+    access_token: String,
+}
+
+#[derive(Deserialize)]
 struct Token {
     access_token: String,
     refresh_token: String,
@@ -79,9 +86,8 @@ impl TryFrom<Token> for Session {
 
 /// Stored session, refreshed when close to expiry or `refresh`; a new one from Wand only when there is none or it was revoked.
 pub async fn connect(t: &Transport, data_dir: PathBuf, refresh: bool) -> Result<(Session, Source)> {
-    let vault = data_dir.join("session.bin");
     let stored = {
-        let vault = vault.clone();
+        let vault = data_dir.join(VAULT);
         unblock(move || vault::load(&vault)).await
     };
     let (session, source) = match stored {
@@ -94,30 +100,52 @@ pub async fn connect(t: &Transport, data_dir: PathBuf, refresh: bool) -> Result<
         },
         None => (from_wand(t).await?, Source::Wand),
     };
-    // A failed save keeps the session usable for this run; the next start falls back to Wand.
+    Ok((keep(data_dir, session, source).await, source))
+}
+
+/// A failed save keeps the session usable for this run; the next start falls back to Wand.
+async fn keep(data_dir: PathBuf, session: Session, source: Source) -> Session {
     let (session, saved) = unblock(move || {
         // The kept name may be another account's.
         if matches!(source, Source::Wand) {
             account::forget(&data_dir);
         }
-        let saved = vault::save(&vault, &session);
+        let saved = vault::save(&data_dir.join(VAULT), &session);
         (session, saved)
     })
     .await;
     if let Err(e) = saved {
         log::warn!("session not saved: {e:#}");
     }
-    Ok((session, source))
+    session
 }
 
 async fn from_wand(t: &Transport) -> Result<Session> {
     let wand = unblock(handoff::read).await?;
-    sign_in(t, wand).await
+    sign_in(t, wand.expose()).await
 }
 
-/// Wand's access token only mints the overlay code; the resulting session is Impulse's own.
-async fn sign_in(t: &Transport, wand: WandToken) -> Result<Session> {
-    let Code { code } = api::call(t, "POST", "/v3/auth/overlay_code", Some(wand.expose()), None, 201).await?;
+/// The account's own sign-in, kept as a new session; `turnstile` is a token from `Transport::challenge`.
+pub async fn log_in(t: &Transport, data_dir: PathBuf, username: &str, password: &str, turnstile: &str) -> Result<Session> {
+    let form = [
+        ("grant_type", "app_password"),
+        ("client_id", WAND_CLIENT_ID),
+        ("username", username),
+        ("password", password),
+        ("turnstile_token", turnstile),
+    ];
+    let Login { access_token } = api::call(t, "POST", "/auth/token", None, Some(&form), 200).await.map_err(api::refused)?;
+    let session = sign_in(t, &access_token).await;
+    // Only the exchange needed it.
+    if let Err(e) = api::revoke(t, &access_token).await {
+        log::warn!("sign-in token not revoked: {e:#}");
+    }
+    Ok(keep(data_dir, session?, Source::Wand).await)
+}
+
+/// A token of Wand's client only mints the overlay code; the resulting session is Impulse's own.
+async fn sign_in(t: &Transport, access_token: &str) -> Result<Session> {
+    let Code { code } = api::call(t, "POST", "/v3/auth/overlay_code", Some(access_token), None, 201).await?;
     let form = [("grant_type", "tiny_code"), ("code", code.as_str()), ("client_id", CLIENT_ID)];
     let token: Token = api::call(t, "POST", "/auth/token", None, Some(&form), 200).await.context("exchange Wand sign-in code")?;
     token.try_into()
@@ -158,6 +186,17 @@ mod tests {
 
     fn lasting(expires_in: u64) -> Result<Session> {
         Session::try_from(Token { access_token: "a".into(), refresh_token: "r".into(), expires_in })
+    }
+
+    #[tokio::test]
+    #[ignore = "signs in for real through the bridge; needs IMPULSE_E2E_LOGIN and IMPULSE_E2E_PASSWORD (a Cloudflare click may be asked)"]
+    async fn the_form_signs_in_through_the_bridge() {
+        let var = |name| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
+        let dir = std::env::temp_dir().join(format!("impulse-login-test-{}", std::process::id()));
+        let transport = Transport::spawn(dir.clone()).unwrap();
+        let turnstile = transport.challenge(|| println!("Cloudflare asks for a click")).await.unwrap();
+        let session = log_in(&transport, dir, &var("IMPULSE_E2E_LOGIN"), &var("IMPULSE_E2E_PASSWORD"), &turnstile).await.unwrap();
+        println!("signed in, the session lasts {} s", session.expires_in().as_secs());
     }
 
     #[test]

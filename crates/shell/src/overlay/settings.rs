@@ -1,61 +1,35 @@
-//! The Settings `OVERLAY` tab and the overlay's and the extra hotkeys' rebinding.
+//! The Settings `OVERLAY` tab: the mode, the overlay's and the minimap's hotkeys, the exclusive question.
 
-use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Window, div, prelude::*, px};
+use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*};
 use i18n::Key as Message;
-use keyhook::{Key, Outcome};
-use model::Chord;
 use tweak_ui::{
     tokens,
-    widgets::{Press, keycap_button, segmented, switch},
+    widgets::{segmented, switch},
 };
 
-use super::{Layer, Slot, keys};
+use super::{
+    Layer, Slot,
+    caps::{KeyCap, spec},
+};
 use crate::{
-    hotkeys::{Hotkeys, Target},
+    hotkeys::Hotkeys,
     settings::{Settings, row},
     trainer::Trainers,
     ui::{key, text::t},
 };
 
-const OVERLAY: Target = Target::Key { name: "overlay", required: true };
-
-/// Each extra hotkey's capture target, cap id, title and hint.
-const EXTRA_ROWS: [(Slot, Target, &str, Message, Message); Slot::ALL.len()] = [
-    (
-        Slot::Minimap,
-        Target::Key { name: "minimap", required: false },
-        "minimap-hotkey",
-        key::OVERLAY_MINIMAP_HOTKEY,
-        key::OVERLAY_MINIMAP_HOTKEY_HINT,
-    ),
-    (
-        Slot::ZoomIn,
-        Target::Key { name: "zoom-in", required: false },
-        "zoom-in-hotkey",
-        key::OVERLAY_ZOOM_IN_HOTKEY,
-        key::OVERLAY_ZOOM_IN_HOTKEY_HINT,
-    ),
-    (
-        Slot::ZoomOut,
-        Target::Key { name: "zoom-out", required: false },
-        "zoom-out-hotkey",
-        key::OVERLAY_ZOOM_OUT_HOTKEY,
-        key::OVERLAY_ZOOM_OUT_HOTKEY_HINT,
-    ),
-    (
-        Slot::PinHere,
-        Target::Key { name: "pin-here", required: false },
-        "pin-here-hotkey",
-        key::OVERLAY_PIN_HERE_HOTKEY,
-        key::OVERLAY_PIN_HERE_HOTKEY_HINT,
-    ),
+/// The tab's hotkey rows and the HUD cog's: the overlay's own (`None`), then the minimap's; each with its hint. PIN HERE's
+/// are the map's.
+pub(super) const ROWS: [(Option<Slot>, Message); 4] = [
+    (None, key::OVERLAY_HOTKEY_HINT),
+    (Some(Slot::Minimap), key::OVERLAY_MINIMAP_HOTKEY_HINT),
+    (Some(Slot::ZoomIn), key::OVERLAY_ZOOM_IN_HOTKEY_HINT),
+    (Some(Slot::ZoomOut), key::OVERLAY_ZOOM_OUT_HOTKEY_HINT),
 ];
 
 pub struct OverlaySettings {
-    layer: Entity<Layer>,
-    hotkeys: Entity<Hotkeys>,
-    trainers: Entity<Trainers>,
     settings: Entity<Settings>,
+    caps: [Entity<KeyCap>; ROWS.len()],
 }
 
 impl OverlaySettings {
@@ -66,153 +40,47 @@ impl OverlaySettings {
         settings: Entity<Settings>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&layer, |_, _, cx| cx.notify()).detach();
-        cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
-        Self { layer, hotkeys, trainers, settings }
-    }
-
-    fn hotkey_cap(
-        &self,
-        id: &'static str,
-        name: SharedString,
-        target: Target,
-        slot: Option<Slot>,
-        key: Option<Key>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let held = self.hotkeys.read(cx).held(&target);
-        let text: SharedString = match held {
-            Some(held) => held.map_or_else(|| t(cx, key::HOTKEYS_PRESS_KEYS), |chord| chord.to_string().into()),
-            None => key_text(key),
-        };
-        let tk = tokens(cx);
-        let (accent_edge, accent_ink) = (tk.color.accent.base, tk.color.accent.ink);
-        keycap_button(id, text, name, cx)
-            // A long preview while binding truncates instead of covering the label.
-            .max_w(px(220.))
-            .px(tk.u(2.5))
-            .py(tk.u(1.25))
-            .when(held.is_some(), |cap| {
-                cap.border_color(accent_edge)
-                    .text_color(accent_ink)
-                    .on_mouse_down_out(cx.listener(|view, _, _, cx| view.hotkeys.update(cx, |hotkeys, cx| hotkeys.cancel(cx))))
-            })
-            .on_press(cx.listener(move |view, _, window, cx| view.bind(target.clone(), slot, window, cx)))
-    }
-
-    /// Binds the overlay's hotkey (`slot` none) or an extra one by what the user presses.
-    fn bind(&mut self, target: Target, slot: Option<Slot>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(outcome) = self.hotkeys.update(cx, |hotkeys, cx| hotkeys.capture(target, window, cx)) else { return };
-        cx.spawn(async move |view, cx| {
-            let Ok(outcome) = outcome.await else { return };
-            view.update(cx, |view, cx| match slot {
-                None => view.rebind_overlay(outcome, cx),
-                Some(slot) => view.rebind_extra(slot, outcome, cx),
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// A refused chord keeps the old hotkey; the tab's hint says what is allowed.
-    fn rebind_overlay(&mut self, outcome: Outcome, cx: &mut Context<Self>) {
-        let key = match outcome {
-            Outcome::Bound(chord) => Key::from_vks(chord.vks()),
-            Outcome::Reset => Some(keys::DEFAULT),
-            _ => None,
-        };
-        if let Some(key) = key.filter(|&key| !self.extras_hold(key, None, cx) && !self.cheats_hold(key, cx)) {
-            self.layer.update(cx, |layer, cx| layer.set_hotkey(key, cx));
-        }
-    }
-
-    fn rebind_extra(&mut self, slot: Slot, outcome: Outcome, cx: &mut Context<Self>) {
-        let key = match outcome {
-            Outcome::Bound(chord) => match Key::from_vks(chord.vks()) {
-                Some(key) => Some(key),
-                None => return,
-            },
-            Outcome::Reset => Some(slot.default_key()),
-            Outcome::Unbound => None,
-            Outcome::Cancelled => return,
-        };
-        let taken = key
-            .is_some_and(|key| key == self.layer.read(cx).hotkey() || self.extras_hold(key, Some(slot), cx) || self.cheats_hold(key, cx));
-        if !taken {
-            self.layer.update(cx, |layer, cx| layer.set_key(slot, key, cx));
-        }
-    }
-
-    /// Whether an extra hotkey other than `except` is `key`.
-    fn extras_hold(&self, key: Key, except: Option<Slot>, cx: &App) -> bool {
-        let layer = self.layer.read(cx);
-        Slot::ALL.into_iter().any(|slot| Some(slot) != except && layer.key(slot) == Some(key))
-    }
-
-    fn cheats_hold(&self, key: Key, cx: &App) -> bool {
-        self.trainers.read(cx).sheets().any(|sheet| sheet.hotkeys.iter().flatten().flatten().any(|&bound| key.clashes(bound)))
+        let caps = ROWS.map(|(slot, ..)| KeyCap::make(slot, false, &layer, &hotkeys, &trainers, cx));
+        Self { settings, caps }
     }
 }
 
 impl Render for OverlaySettings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let layer = self.layer.read(cx);
-        let overlay = Some(layer.hotkey());
-        let extras = EXTRA_ROWS.map(|(slot, ..)| layer.key(slot));
-        let extra_rows: Vec<_> = EXTRA_ROWS
-            .into_iter()
-            .zip(extras)
-            .map(|((slot, target, id, title, hint), key)| {
-                let label = t(cx, title);
-                row(label.clone(), t(cx, hint), cx).child(self.hotkey_cap(id, label, target, Some(slot), key, cx))
-            })
-            .collect();
         let prefs = self.settings.read(cx).prefs();
         // On until DON'T SHOW AGAIN was pressed in the question itself.
         let (asked, in_game) = (!prefs.skip_exclusive_warning, prefs.overlay_in_game());
         let tk = tokens(cx);
-        let settings = self.settings.clone();
-        let mode = segmented(
-            "overlay-mode",
-            t(cx, key::OVERLAY_MODE),
-            [t(cx, key::OVERLAY_MODE_OVER), t(cx, key::OVERLAY_MODE_IN_GAME)],
-            usize::from(in_game),
-            move |at, _, cx| {
-                settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.set_overlay_in_game(at == 1), cx));
-            },
-        );
-        let overlay_label = t(cx, key::OVERLAY_HOTKEY);
+        let keys = ROWS.into_iter().zip(&self.caps).map(|((slot, hint), cap)| row(t(cx, spec(slot).2), t(cx, hint), cx).child(cap.clone()));
+        // Under Wine the overlay is in-game only: no window over the game, so no mode to pick and no fullscreen to warn of.
+        let wine = client::wine();
         div()
             .flex()
             .flex_col()
             .flex_1()
             .px(tk.u(4.5))
             .py(tk.u(1.5))
-            .child(row(t(cx, key::OVERLAY_MODE), t(cx, key::OVERLAY_MODE_HINT), cx).child(mode))
-            .child(row(overlay_label.clone(), t(cx, key::OVERLAY_HOTKEY_HINT), cx).child(self.hotkey_cap(
-                "overlay-hotkey",
-                overlay_label,
-                OVERLAY,
-                None,
-                overlay,
-                cx,
-            )))
-            .children(extra_rows)
-            .child(row(t(cx, key::OVERLAY_EXCLUSIVE_TITLE), t(cx, key::OVERLAY_EXCLUSIVE_ASK_HINT), cx).border_b_0().child(
-                switch("exclusive-ask", t(cx, key::OVERLAY_EXCLUSIVE_TITLE), asked, cx).on_press(cx.listener(move |view, _, _, cx| {
-                    view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.skip_exclusive_warning = asked, cx));
-                })),
-            ))
+            .when(!wine, |tab| {
+                let settings = self.settings.clone();
+                let mode = segmented(
+                    "overlay-mode",
+                    t(cx, key::OVERLAY_MODE),
+                    [t(cx, key::OVERLAY_MODE_OVER), t(cx, key::OVERLAY_MODE_IN_GAME)],
+                    usize::from(in_game),
+                    move |at, _, cx| {
+                        settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.set_overlay_in_game(at == 1), cx));
+                    },
+                );
+                tab.child(row(t(cx, key::OVERLAY_MODE), t(cx, key::OVERLAY_MODE_HINT), cx).child(mode))
+            })
+            .children(keys)
+            .when(!wine, |tab| {
+                tab.child(row(t(cx, key::OVERLAY_EXCLUSIVE_TITLE), t(cx, key::OVERLAY_EXCLUSIVE_ASK_HINT), cx).border_b_0().child(
+                    switch("exclusive-ask", t(cx, key::OVERLAY_EXCLUSIVE_TITLE), asked, cx).on_press(cx.listener(move |view, _, _, cx| {
+                        view.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.skip_exclusive_warning = asked, cx));
+                    })),
+                ))
+            })
     }
-}
-
-/// The overlay's hotkey as the hero shows it.
-pub fn overlay_hotkey(layer: &Layer) -> SharedString {
-    key_text(Some(layer.hotkey()))
-}
-
-fn key_text(key: Option<Key>) -> SharedString {
-    let vks: Vec<u16> = key.map(|key| key.vks().map(u16::from).collect()).unwrap_or_default();
-    Chord::from_vks(&vks).map_or_else(|| "-".into(), |chord| chord.to_string().into())
 }

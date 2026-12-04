@@ -80,6 +80,14 @@ fn a_game_without_a_trainer_offers_one_release_per_trainer_of_its_title() {
 }
 
 #[test]
+fn an_executable_belongs_to_the_game_whose_install_folder_holds_it() {
+    let list = listed(catalog(), Some(7));
+    let game = &list.games[0];
+    assert!(game.runs_from(Path::new("c:/games/echoes/bin/game.exe")));
+    assert!(!game.runs_from(Path::new("c:/games/echoes-2/game.exe")));
+}
+
+#[test]
 fn a_link_lends_another_records_trainer_and_the_game_keeps_its_own_install() {
     let mut list = listed(catalog(), Some(7));
     list.relink(link("wand:2"));

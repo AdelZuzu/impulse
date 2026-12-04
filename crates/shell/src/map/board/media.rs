@@ -17,7 +17,7 @@ use image::ImageFormat;
 use model::{Pin, Ref};
 
 use super::Board;
-use crate::{Load, ui::art::Router};
+use crate::ui::art::Router;
 
 /// What to keep as a pin's picture or clip.
 pub enum Attach {
@@ -36,11 +36,18 @@ impl Attach {
     }
 }
 
-/// A user's pin on the map shown when it was asked for: an attachment or a typed place lands there or nowhere.
+/// The map shown when something was asked for, and a user's pin on it (`None`: the map alone, as for a group made
+/// from the sidebar): an attachment, a typed place or a new group lands there or nowhere.
 #[derive(Clone)]
 pub struct Target {
     map: Ref,
-    id: Rc<str>,
+    id: Option<Rc<str>>,
+}
+
+impl Target {
+    pub(super) fn id(&self) -> Option<Rc<str>> {
+        self.id.clone()
+    }
 }
 
 impl Board {
@@ -49,19 +56,30 @@ impl Board {
         self.target(self.mark.clone()?)
     }
 
+    /// The map shown, for what lands on it alone.
+    pub fn map_target(&self) -> Option<Target> {
+        let (_, map) = self.shown()?;
+        Some(Target { map: map.clone(), id: None })
+    }
+
     pub(super) fn target(&self, id: Rc<str>) -> Option<Target> {
-        let target = Target { map: self.id.clone()?, id };
+        let target = Target { map: self.id.clone()?, id: Some(id) };
         self.holds(&target).then_some(target)
     }
 
-    /// `target`'s pin while the board holds its map, shown or not (PIN HERE adds to a closed one).
+    /// `target`'s pin of My map's while the board holds its map, shown or not (PIN HERE adds to a closed one): the one
+    /// a change may reach.
     pub fn target_pin(&self, target: &Target) -> Option<&UserPin> {
-        let holds = matches!(self.map, Load::Ready(_)) && self.id.as_ref() == Some(&target.map);
-        self.saved.pin(&target.id).filter(|_| holds)
+        let id = target.id.as_ref()?;
+        self.saved.my_pins().find(|pin| pin.id == *id).filter(|_| self.holds_map(target))
+    }
+
+    fn holds_map(&self, target: &Target) -> bool {
+        self.shown().is_some_and(|(_, id)| *id == target.map)
     }
 
     pub(super) fn holds(&self, target: &Target) -> bool {
-        self.target_pin(target).is_some()
+        if target.id.is_some() { self.target_pin(target).is_some() } else { self.holds_map(target) }
     }
 
     /// Keeps `items` and adds them to `target`.
@@ -86,11 +104,9 @@ impl Board {
     }
 
     fn attached(&mut self, target: &Target, names: Vec<String>, cx: &mut Context<Self>) {
-        if names.is_empty() || !self.holds(target) {
-            return;
-        }
+        let Some(id) = target.id().filter(|_| !names.is_empty() && self.holds(target)) else { return };
         for name in names {
-            self.saved_mut().edit_pin(&target.id, PinEdit::AddMedia(name));
+            self.saved_mut().edit_pin(&id, PinEdit::AddMedia(name));
         }
         self.save();
         cx.notify();

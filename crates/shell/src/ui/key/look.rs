@@ -1,6 +1,5 @@
 use i18n::Key;
 
-// Look
 pub const LOOK_PRESET: Key = Key("look-preset");
 pub const LOOK_PRESET_HINT: Key = Key("look-preset-hint");
 pub const LOOK_PRESET_DEFAULT: Key = Key("look-preset-default");

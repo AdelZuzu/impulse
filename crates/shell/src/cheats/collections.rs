@@ -32,7 +32,7 @@ use crate::{
     trainer::Trainers,
     ui::{
         assets::Icon,
-        dialog::{card, show},
+        dialog::{Kept, card, show},
         input::input,
         key,
         text::{t, tf},
@@ -54,7 +54,6 @@ const ICONS: [(&str, Icon); 12] = [
     ("ghost", Icon::Ghost),
     ("crown", Icon::Crown),
 ];
-/// What a new collection shows until the user picks.
 pub const DEFAULT_ICON: &str = ICONS[0].0;
 const TILE: f32 = 44.;
 
@@ -253,9 +252,7 @@ impl CollectionEditor {
     }
 
     pub(super) fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 }
 
@@ -305,7 +302,6 @@ impl Render for CollectionEditor {
     }
 }
 
-/// A captioned part of the editor.
 fn part(caption: SharedString, cx: &App) -> Div {
     v_flex().gap(tokens(cx).u(2.)).child(eyebrow(caption, cx))
 }

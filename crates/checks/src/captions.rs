@@ -62,8 +62,9 @@ const NAMES: &[&str] = &[
     "Exo 2",
     "Microsoft YaHei UI",
     "JetBrains Mono",
-    // A language tag the panel's script follows.
+    // Language tags the panel's script follows.
     "zh-TW",
+    "zh-CN",
     "Dialog",
     "Conflict",
     "MapView",

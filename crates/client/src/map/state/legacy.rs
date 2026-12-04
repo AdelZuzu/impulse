@@ -10,7 +10,7 @@ use model::Ref;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Flag, MINE, Preset, Progress, UserPin, View};
+use super::{MINE, Preset, Progress, UserPin, View, records::Flag};
 use crate::storage::{self, MapFiles, Stored};
 
 /// An older file: `View`'s fields under their keys, then the rest.
@@ -92,7 +92,7 @@ fn parts(Old { mut view, found, marks, marks_shown }: Old) -> Parts {
     Parts {
         view,
         progress: Progress { found, ..Progress::default() },
-        mine: Preset { pins: marks.into_iter().enumerate().map(pin).collect() },
+        mine: Preset { pins: marks.into_iter().enumerate().map(pin).collect(), ..Preset::default() },
     }
 }
 
@@ -102,8 +102,7 @@ fn pin((index, mark): (usize, Mark)) -> UserPin {
     let digest = Sha256::digest(serde_json::to_vec(&(index, &mark)).unwrap_or_default());
     let Mark { at, position, name, note, color } = mark;
     let id = storage::hex(&digest[..16]).into();
-    let (media, origin) = (Vec::new(), None);
-    UserPin { id, at, position, name, description: note, color, media, origin, created: index as u64, updated: 0, deleted: false }
+    UserPin { id, at, position, name, description: note, color, created: index as u64, ..UserPin::default() }
 }
 
 fn file(map_state: &Path, id: &Ref) -> PathBuf {

@@ -90,6 +90,8 @@ impl Tiles {
 }
 
 pub struct Category {
+    /// Stable across revisions; empty when the source gives none, and then no group of the user's goes in it.
+    pub id: String,
     pub name: String,
     pub color: u32,
     /// Whether its pins show before the user chooses.
@@ -170,6 +172,28 @@ pub struct Label {
     pub size: f32,
     pub at: Point,
     pub zoom: (f32, f32),
+}
+
+/// What the user's account at a map's source keeps of it.
+#[derive(Debug, Default)]
+pub struct AccountMap {
+    /// Ids of the map's pins found.
+    pub found: Vec<String>,
+    pub pins: Vec<AccountPin>,
+}
+
+/// A pin of the user's own, kept in their account; `at` or `position` places it.
+#[derive(Debug)]
+pub struct AccountPin {
+    /// Unique at the source, whoever's account it is in.
+    pub id: String,
+    pub at: Option<Point>,
+    /// In the game's own coordinates.
+    pub position: Option<[f64; 3]>,
+    pub name: String,
+    pub description: String,
+    pub color: Option<u32>,
+    pub found: bool,
 }
 
 /// How the game's coordinates lie on the map plane.

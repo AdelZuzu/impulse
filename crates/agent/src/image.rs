@@ -86,7 +86,7 @@ impl Image {
 
 /// The file opened without write or delete sharing, so the file checked is the file used, and its own path: a junction
 /// or symlink swapped later cannot redirect what opens it by that path (the loader records a module so too).
-fn locked(path: &Path) -> Result<(File, PathBuf)> {
+pub(crate) fn locked(path: &Path) -> Result<(File, PathBuf)> {
     let lock =
         OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let path = final_path(&lock)?;

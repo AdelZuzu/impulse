@@ -5,6 +5,8 @@ use std::fs;
 
 use crate::{root, verdict};
 
+const UNRELEASED: &str = "## [Unreleased]";
+
 /// A section's `## [x.y.z] - date`: the version and the date.
 fn heading(line: &str) -> Option<(&str, &str)> {
     line.strip_prefix("## [")?.split_once("] - ")
@@ -41,9 +43,13 @@ fn every_changelog_heading_is_a_version_and_a_date_newest_first() {
     let text = changelog();
     let mut complaints = Vec::new();
     let mut last: Option<Vec<u32>> = None;
-    for line in text.lines().filter(|line| line.starts_with("## ")) {
+    for (at, line) in text.lines().filter(|line| line.starts_with("## ")).enumerate() {
+        // What the next release brings, before it has a version.
+        if at == 0 && line == UNRELEASED {
+            continue;
+        }
         let Some((version, _)) = heading(line).filter(|(version, date)| is_version(version) && is_date(date)) else {
-            complaints.push(format!("{line}: a section is `## [x.y.z] - YYYY-MM-DD`"));
+            complaints.push(format!("{line}: a section is `## [x.y.z] - YYYY-MM-DD`, or {UNRELEASED} on top"));
             continue;
         };
         let numbers: Vec<u32> = version.split('.').map(|part| part.parse().unwrap_or(0)).collect();

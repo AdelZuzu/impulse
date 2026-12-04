@@ -137,7 +137,7 @@ fn script(language: Language) -> PanelScript {
     match language.tag {
         "ja" => PanelScript::Ja,
         "zh-TW" => PanelScript::CjkTc,
-        _ if language.is_cjk() => PanelScript::CjkSc,
+        "zh-CN" => PanelScript::CjkSc,
         _ => PanelScript::Default,
     }
 }

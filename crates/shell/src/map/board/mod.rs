@@ -1,8 +1,12 @@
 //! The shown map and what the user did with it, shared by the stage, the sidebar and the card.
 //! They observe it; it notifies on what a person does (clicks, typing, the player's position), never per frame.
 
+mod groups;
+mod icons;
+mod listing;
 mod marks;
 mod media;
+mod packs;
 mod teleport;
 
 use std::{mem, path::PathBuf, rc::Rc, time::Duration};
@@ -11,17 +15,25 @@ use anyhow::Result;
 use client::{
     map::{
         heading::Bearing,
-        state::{Saved, Tally, View},
+        state::{Face, Layers, Saved, View},
     },
     storage::Paths,
 };
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, WeakEntity};
+use image::RgbaImage;
 use model::{Failure, Icon, Locale, Map, Point, Ref, Snapshot};
+use rustc_hash::FxHashSet;
 
+pub use groups::{GroupEdit, Home};
+pub use listing::{Marks, Place};
 pub use media::{Attach, Target};
+pub use packs::{Changed, Compare};
+pub use teleport::Abilities;
 
-use super::{group, icons::Icons, markers::GroupIcon};
+use listing::Scope;
+
+use super::{icons::Icons, markers::GroupIcon};
 use crate::{
     Load,
     run::{Fix, Lease, Run, Tracked},
@@ -40,20 +52,25 @@ pub enum BoardEvent {
     Filtered,
     /// A pin or a mark of the user's was opened or closed.
     Selected,
-    /// The new mark is already open.
+    /// A new mark's card is open: its name takes the focus.
     MarkAdded,
-    /// The open mark's place changed: dragged or typed.
+    /// The open mark changed elsewhere than in its card: dragged, typed, imported.
     MarkMoved,
     /// The view should show `to`; `close`: near enough to tell pins apart.
     Bring { to: Point, close: bool },
+    /// The trainer moved the player to `to`.
+    Teleported { to: [f64; 3] },
+    /// A pin of the user's was deleted.
+    MarkDeleted,
+    /// A word of a pin of the user's in a group changed: what a list or a search holds, not what the map counts.
+    Relisted,
 }
 
 impl EventEmitter<BoardEvent> for Board {}
 
 pub struct Board {
     paths: Paths,
-    // The shown map's, which its saved state is kept under, and the locale it was asked in: boards share a copy only
-    // when they asked for the same.
+    // The shown map's (its saved state is kept under it) and its locale: boards share a copy only when both match.
     id: Option<Ref>,
     locale: Option<Locale>,
     pub map: Load<Rc<Map>>,
@@ -64,13 +81,18 @@ pub struct Board {
     settled: bool,
     // Shared so a frame can hold it while it paints.
     pub saved: Rc<Saved>,
-    // Pins per category and group: all of them and the found ones.
-    /// By category and group (`Saved::tally`).
-    pub tally: Vec<Vec<Tally>>,
+    /// The map's groups and the user's, counted; shared so a frame can hold it.
+    pub layers: Rc<Layers>,
     // Each pin's name, group, category and description, lowercased; made on the map's first search.
     haystacks: Vec<String>,
     query: String,
+    // The user's pins in groups the search finds, matched on every change while one runs.
+    matched: Rc<FxHashSet<Rc<str>>>,
     pub selected: Option<usize>,
+    // The group whose places the sidebar lists; the map dims the other groups' pins.
+    scope: Option<Scope>,
+    // FROM PACKS: the open group lists only what the enabled packs change.
+    packs_only: bool,
     // The user's own pin whose card is open.
     pub mark: Option<Rc<str>>,
     run: Option<Run>,
@@ -82,11 +104,18 @@ pub struct Board {
     pub note: Option<Failure>,
     // The open game's TELEPORT HEIGHT, which `Maps` keeps here.
     lift: f64,
+    // What the open game's trainer can do, run or not; `Maps` keeps it here.
+    abilities: Abilities,
     // The player's position is asked for only while the map is on screen, this often.
     open: bool,
     every: Duration,
     // Off for the minimap's board: the user's state of a map is written by the board they change it on.
     saves: bool,
+    // A pack is on its way in.
+    packing: bool,
+    // COMPARE ON MAP, and what WITH PACKS marks.
+    compare: Option<Compare>,
+    pub changed: Option<Rc<Changed>>,
     _fixes: Option<(Lease, Subscription)>,
 }
 
@@ -118,10 +147,13 @@ impl Board {
             art,
             settled: false,
             saved: Rc::default(),
-            tally: Vec::new(),
+            layers: Rc::default(),
             haystacks: Vec::new(),
             query: String::new(),
+            matched: Rc::default(),
             selected: None,
+            scope: None,
+            packs_only: false,
             mark: None,
             run: None,
             player: None,
@@ -129,9 +161,13 @@ impl Board {
             here: false,
             note: None,
             lift: 0.,
+            abilities: Abilities::default(),
             open: false,
             every,
             saves,
+            packing: false,
+            compare: None,
+            changed: None,
             _fixes: None,
         }
     }
@@ -163,21 +199,35 @@ impl Board {
         self.install(shared.map, Some(shared.icons), cx);
     }
 
-    pub fn icon<'a>(&'a self, at: (usize, usize), cx: &'a App) -> GroupIcon<'a> {
-        let Load::Ready(map) = &self.map else { return GroupIcon::Default };
-        let picture = || self.icons.as_ref().and_then(|(icons, _)| icons.read(cx).get(at));
-        match &map.categories[at.0].groups[at.1].icon {
-            Some(Icon::Glyph(glyph)) => GroupIcon::Glyph(glyph),
-            Some(Icon::Image { .. }) => picture().map_or(GroupIcon::Default, GroupIcon::Picture),
-            None => GroupIcon::Default,
+    /// `face` as drawn; a picture not in yet, or none, the default mark.
+    pub fn icon<'a>(&'a self, face: Option<&'a Face>, cx: &'a App) -> GroupIcon<'a> {
+        let (Load::Ready(map), Some(face)) = (&self.map, face) else { return GroupIcon::Default };
+        let icons = self.icons.as_ref().map(|(icons, _)| icons.read(cx));
+        let picture = |picture: Option<&'a RgbaImage>| picture.map_or(GroupIcon::Default, |picture| GroupIcon::Picture(face, picture));
+        match face {
+            Face::Map(at) => {
+                match map.categories.get(at.0).and_then(|category| category.groups.get(at.1)).and_then(|group| group.icon.as_ref()) {
+                    Some(Icon::Glyph(glyph)) => GroupIcon::Glyph(*at, glyph),
+                    Some(Icon::Image { .. }) => picture(icons.and_then(|icons| icons.get(*at))),
+                    None => GroupIcon::Default,
+                }
+            }
+            Face::Mine(name) => picture(icons.and_then(|icons| icons.mine(name))),
         }
     }
 
     /// Waits for the map `id` in `locale`; the one shown keeps its state on disk first.
     pub fn pending(&mut self, id: Ref, locale: Locale, cx: &mut Context<Self>) {
         self.save();
-        (self.id, self.locale, self.map, self.icons) = (Some(id), Some(locale), Load::Pending, None);
-        (self.selected, self.mark, self.settled) = (None, None, false);
+        // The same map again (a revision, a language) keeps its open group.
+        if self.id.as_ref() != Some(&id) {
+            self.scope = None;
+        }
+        self.unload();
+        (self.id, self.locale, self.compare) = (Some(id), Some(locale), None);
+        if self.saved.original() {
+            self.saved_mut().set_original(false);
+        }
         self.watch(cx);
         cx.notify();
     }
@@ -200,24 +250,10 @@ impl Board {
         (self.map, self.selected, self.mark, self.haystacks) = (Load::Ready(map), None, None, Vec::new());
         self.index();
         self.recount();
+        self.want_icons(cx);
         self.watch(cx);
         cx.emit(BoardEvent::Installed { first, retiled });
         cx.notify();
-    }
-
-    // Most maps are never searched: the lowercased copy of every description waits for the first query.
-    fn index(&mut self) {
-        let Load::Ready(map) = &self.map else { return };
-        if self.query.is_empty() || !self.haystacks.is_empty() {
-            return;
-        }
-        self.haystacks = map
-            .pins
-            .iter()
-            .map(|pin| {
-                format!("{}\n{}\n{}\n{}", pin.name, group(map, pin).name, map.categories[pin.group.0].name, pin.description).to_lowercase()
-            })
-            .collect();
     }
 
     /// The map could not be loaded; a copy on screen stays.
@@ -236,9 +272,14 @@ impl Board {
     }
 
     /// The user's state of this map as another board changed it.
-    pub fn adopt(&mut self, saved: Rc<Saved>, cx: &mut Context<Self>) {
+    pub fn adopt(&mut self, mut saved: Rc<Saved>, cx: &mut Context<Self>) {
+        // ORIGINAL is the comparing board's alone.
+        if saved.original() {
+            Rc::make_mut(&mut saved).set_original(false);
+        }
         self.saved = saved;
         self.recount();
+        self.want_icons(cx);
         cx.emit(BoardEvent::Filtered);
         cx.notify();
     }
@@ -260,53 +301,51 @@ impl Board {
         self.filtered(cx);
     }
 
+    /// Changes the user's views or applies one, and keeps it.
+    pub fn views(&mut self, change: impl FnOnce(&mut Saved, &Layers), cx: &mut Context<Self>) {
+        let layers = self.layers.clone();
+        change(self.saved_mut(), &layers);
+        self.filtered(cx);
+    }
+
     fn filtered(&mut self, cx: &mut Context<Self>) {
         self.save();
         cx.emit(BoardEvent::Filtered);
         cx.notify();
     }
 
-    pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
-        self.query = query;
-        self.index();
-        cx.emit(BoardEvent::Filtered);
-        cx.notify();
-    }
-
-    pub fn searching(&self) -> bool {
-        !self.query.is_empty()
-    }
-
     pub fn toggle_found(&mut self, pin: usize, cx: &mut Context<Self>) {
         let Load::Ready(map) = &self.map else { return };
         let id = map.pins[pin].id.clone();
-        self.toggle_found_id(&id, cx);
-    }
-
-    fn toggle_found_id(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.saved_mut().toggle_found(id);
+        self.saved_mut().toggle_found(&id);
         self.recount();
         self.filtered(cx);
     }
 
+    /// After any change of the state: its groups and counts, and the open group, whose place may change.
     fn recount(&mut self) {
         if let Load::Ready(map) = &self.map {
-            self.tally = self.saved.tally(map);
+            self.layers = Rc::new(Layers::new(map, &self.saved));
+            let with_packs = self.compare == Some(Compare::WithPacks);
+            self.changed = with_packs.then(|| Rc::new(packs::changed(map, &self.saved, &self.layers)));
+            self.rescope();
+            self.match_marks();
         }
     }
 
-    /// Whether pin `index` shows; a search reaches hidden groups too, never a hidden pin.
-    pub fn shows(&self, map: &Map, index: usize) -> bool {
-        let (pin, view) = (&map.pins[index], self.saved.view());
-        if self.saved.hidden(&pin.id) || view.unfound_only && self.saved.found(&pin.id) || view.teleport_only && pin.position.is_none() {
-            return false;
+    /// Marks `places` found or not: a list's MARK ALL AS FOUND and CLEAR FOUND.
+    pub fn set_found(&mut self, places: &[Place], on: bool, cx: &mut Context<Self>) {
+        let Load::Ready(map) = &self.map else { return };
+        let map = map.clone();
+        let saved = self.saved_mut();
+        for place in places {
+            match place {
+                Place::Map(pin) => saved.set_found(&map.pins[*pin].id, on),
+                Place::Mine(id) => saved.set_found_mine(id, on),
+            };
         }
-        if self.query.is_empty() { !view.hidden_groups.contains(&group(map, pin).id) } else { self.haystacks[index].contains(&self.query) }
-    }
-
-    /// Whether pin `index` is found by its name (its haystack's first line), not its group or description.
-    pub fn named(&self, index: usize) -> bool {
-        self.haystacks[index].lines().next().is_some_and(|name| name.contains(&self.query))
+        self.recount();
+        self.filtered(cx);
     }
 
     /// Opens a pin's card; `bring` also shows the pin up close.
@@ -348,6 +387,10 @@ impl Board {
         cx.notify();
     }
 
+    pub fn on_screen(&self, id: &Ref) -> bool {
+        self.open && self.id.as_ref() == Some(id)
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -359,12 +402,27 @@ impl Board {
 
     /// Lets go of the map, closed for a while; the user's state of it was saved when it closed.
     pub fn forget(&mut self) {
-        (self.id, self.locale, self.map, self.icons, self.selected, self.mark) = (None, None, Load::Pending, None, None, None);
-        (self.settled, self.saved, self.tally, self.haystacks) = (false, Rc::default(), Vec::new(), Vec::new());
+        self.unload();
+        (self.id, self.locale, self.saved, self.layers) = (None, None, Rc::default(), Rc::default());
+    }
+
+    /// Lets go of the copy shown and of what points into it.
+    fn unload(&mut self) {
+        (self.map, self.icons, self.settled, self.haystacks) = (Load::Pending, None, false, Vec::new());
+        (self.selected, self.mark) = (None, None);
+    }
+
+    /// The map up, and its id.
+    fn shown(&self) -> Option<(&Rc<Map>, &Ref)> {
+        let Load::Ready(map) = &self.map else { return None };
+        Some((map, self.id.as_ref()?))
     }
 
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.open = open;
+        if !open {
+            self.set_compare(None, cx);
+        }
         self.watch(cx);
     }
 

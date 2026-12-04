@@ -1,5 +1,5 @@
 //! The game list at the left: favorites first (those not installed after them), a filter, `+ ADD`; and the pane's
-//! notice before there is a game.
+//! notice before there is a game. Its edge sizes it: free, a rail of thumbnails, or hidden.
 
 use std::{
     sync::{Arc, Weak},
@@ -11,7 +11,7 @@ use client::{
     library::{Game, GameId, Support, by_name},
 };
 use gpui_kit::{
-    App, Context, Div, Entity, IntoElement, ObjectFit, Render, Role as Aria, SharedString, Stateful, Window,
+    AnyElement, App, Context, Div, Entity, IntoElement, ObjectFit, Render, Role as Aria, SharedString, Stateful, Task, Window,
     component::{h_flex, input::InputState, scroll::ScrollableElement, v_flex},
     div, img,
     prelude::*,
@@ -21,7 +21,10 @@ use tweak_ui::{
     Radius, Role, Text,
     motion::cycle,
     tokens,
-    widgets::{Edge, Press, Size, Variant, bar, button, clipped, control, eyebrow, icon, list_row, panel, text, text_field},
+    widgets::{
+        Edge, Press, Side, Size, Span, Variant, WithTip, anchor, bar, clipped, control, eyebrow, grip, icon, list_row, panel, pressable,
+        text, text_field, tip,
+    },
 };
 
 use model::Ref;
@@ -30,6 +33,7 @@ use super::{GamePicker, Library};
 use crate::{
     settings::{Lead, Settings},
     ui::{
+        anchor,
         assets::Icon,
         input::{filter_input, slash},
         key,
@@ -37,7 +41,16 @@ use crate::{
     },
 };
 
-pub const WIDTH: f32 = 248.;
+/// A new install's width.
+const WIDTH: f32 = 248.;
+/// A rail's cell, square around the thumbnail, and its margins.
+const CELL: f32 = 40.;
+const RAIL: f32 = CELL + 16.;
+const SPAN: Span = Span { min: 200., max: 400., stops: &[0., RAIL] };
+/// Numbers for leads have no rail: nothing would be left of a row.
+const BARE: Span = Span { stops: &[0.], ..SPAN };
+/// A drag moves the edge on every pointer move: the width is written once it rests.
+const SETTLE: Duration = Duration::from_millis(300);
 
 /// What other slices mark on a game's row.
 pub struct Marks {
@@ -47,6 +60,7 @@ pub struct Marks {
 
 type MarksOf = Box<dyn Fn(&GameId, &App) -> Marks>;
 type Starred = Box<dyn Fn(&App) -> Vec<GameId>>;
+type Touring = Box<dyn Fn(&App) -> bool>;
 
 /// A starred catalog game not installed.
 struct Away {
@@ -58,6 +72,14 @@ struct Away {
     thumbnail: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Hidden,
+    /// The thumbnails alone.
+    Rail,
+    Open(f32),
+}
+
 pub struct Sidebar {
     library: Entity<Library>,
     settings: Entity<Settings>,
@@ -66,19 +88,28 @@ pub struct Sidebar {
     marks: MarksOf,
     /// The starred games, installed or not.
     starred: Starred,
+    /// A tour runs: it shows the list open and leaves the user's width as it was.
+    touring: Touring,
     /// The starred games the list does not hold, by name; made again only when they or the catalog change.
     away: Vec<Away>,
     /// What `away` was made of: the catalog and the ids, sorted.
     away_of: (Weak<Vec<model::Game>>, Vec<GameId>),
+    /// As the user dragged it; the prefs keep it once it rests.
+    width: f32,
+    /// A width the prefs do not have yet.
+    unsaved: bool,
+    _save: Task<()>,
 }
 
 impl Sidebar {
+    #[expect(clippy::too_many_arguments, reason = "the slices the list reads, over the window")]
     pub fn new(
         library: Entity<Library>,
         settings: Entity<Settings>,
         picker: Entity<GamePicker>,
         marks: impl Fn(&GameId, &App) -> Marks + 'static,
         starred: impl Fn(&App) -> Vec<GameId> + 'static,
+        touring: impl Fn(&App) -> bool + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -86,8 +117,70 @@ impl Sidebar {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let (filter, typed) = filter_input(key::LIBRARY_FILTER, window, cx);
         typed.detach();
-        let (marks, starred) = (Box::new(marks), Box::new(starred));
-        Self { library, settings, picker, filter, marks, starred, away: Vec::new(), away_of: (Weak::new(), Vec::new()) }
+        let width = settings.read(cx).prefs().sidebar.unwrap_or(WIDTH);
+        cx.on_app_quit(|sidebar, cx| {
+            sidebar.save(cx);
+            async {}
+        })
+        .detach();
+        Self {
+            library,
+            settings,
+            picker,
+            filter,
+            marks: Box::new(marks),
+            starred: Box::new(starred),
+            touring: Box::new(touring),
+            away: Vec::new(),
+            away_of: (Weak::new(), Vec::new()),
+            width,
+            unsaved: false,
+            _save: Task::ready(()),
+        }
+    }
+
+    /// The width it is drawn at.
+    pub fn width(&self, cx: &App) -> f32 {
+        match self.shape(cx) {
+            Shape::Hidden => 0.,
+            Shape::Rail => RAIL,
+            Shape::Open(width) => width,
+        }
+    }
+
+    fn shape(&self, cx: &App) -> Shape {
+        let width = self.width;
+        if width >= SPAN.min {
+            Shape::Open(width.min(SPAN.max))
+        } else if (self.touring)(cx) {
+            Shape::Open(WIDTH)
+        } else if width <= 0. {
+            Shape::Hidden
+        } else if width == RAIL && self.thumbnails(cx) {
+            Shape::Rail
+        } else {
+            Shape::Open(SPAN.min)
+        }
+    }
+
+    fn thumbnails(&self, cx: &App) -> bool {
+        self.settings.read(cx).prefs().lead == Lead::Thumbnail
+    }
+
+    fn resize(&mut self, width: f32, cx: &mut Context<Self>) {
+        (self.width, self.unsaved) = (width, true);
+        cx.notify();
+        self._save = cx.spawn(async move |sidebar, cx| {
+            cx.background_executor().timer(SETTLE).await;
+            sidebar.update(cx, Self::save).ok();
+        });
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.unsaved) {
+            let width = self.width;
+            self.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.sidebar = Some(width), cx));
+        }
     }
 
     /// Makes `away` again when the starred games the list does not hold, or the catalog, changed.
@@ -117,27 +210,51 @@ impl Sidebar {
         self.away_of = (catalog, ids);
     }
 
-    fn game_row(&self, number: usize, game: &Game, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn game_row(&self, number: usize, game: &Game, rail: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let warn = tokens(cx).color.warning.ink;
-        let id = game.id.clone();
-        self.row(number, &game.id, SharedString::from(&game.name), game.thumbnail.clone(), game.support == Support::NoTrainer, cx)
-            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.open(id.clone(), cx))))
-            .when((self.marks)(&game.id, cx).live, |row| row.child(live_label(window, cx)))
+        let (id, name) = (game.id.clone(), SharedString::from(&game.name));
+        let row = self
+            .row(number, &game.id, name.clone(), game.thumbnail.clone(), game.support == Support::NoTrainer, rail, cx)
+            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.open(id.clone(), cx))));
+        if rail {
+            return row.tip(tip(name).side(Side::Right)).into_any_element();
+        }
+        row.when((self.marks)(&game.id, cx).live, |row| row.child(live_label(window, cx)))
             .when(game.support == Support::UpdatePending, |row| row.child(icon(Icon::Warn.path(), 14., warn)))
+            .into_any_element()
     }
 
-    fn away_row(&self, number: usize, away: &Away, cx: &mut Context<Self>) -> impl IntoElement {
+    fn away_row(&self, number: usize, away: &Away, rail: bool, cx: &mut Context<Self>) -> AnyElement {
         let tk = tokens(cx);
         let record = away.record.clone();
-        self.row(number, &away.id, away.name.clone(), away.thumbnail.clone(), true, cx)
-            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.browse(record.clone(), cx))))
-            .child(text(Text::Tag, t(cx, key::TRAINER_NOT_INSTALLED), cx).flex_none().text_color(tk.color.text_4))
+        let row = self
+            .row(number, &away.id, away.name.clone(), away.thumbnail.clone(), true, rail, cx)
+            .on_press(cx.listener(move |view, _, _, cx| view.library.update(cx, |library, cx| library.browse(record.clone(), cx))));
+        if rail {
+            return row.tip(tip(away.name.clone()).side(Side::Right)).into_any_element();
+        }
+        row.child(text(Text::Tag, t(cx, key::TRAINER_NOT_INSTALLED), cx).flex_none().text_color(tk.color.text_4)).into_any_element()
     }
 
-    /// A row's mark, lead and name; `faint`: no trainer, or not installed.
-    fn row(&self, number: usize, game: &GameId, name: SharedString, thumbnail: Option<String>, faint: bool, cx: &App) -> Stateful<Div> {
+    /// A row's mark, lead and name, or on the rail its thumbnail alone; `faint`: no trainer, or not installed.
+    #[expect(clippy::too_many_arguments, reason = "a row's game, its look and the list's shape")]
+    fn row(
+        &self,
+        number: usize,
+        game: &GameId,
+        name: SharedString,
+        thumbnail: Option<String>,
+        faint: bool,
+        rail: bool,
+        cx: &App,
+    ) -> Stateful<Div> {
         let tk = tokens(cx);
         let current = Some(game) == self.library.read(cx).open_id();
+        if rail {
+            let row =
+                list_row(("game", number), current, cx).size(px(CELL)).flex_none().justify_center().child(thumb(thumbnail, faint, 28., cx));
+            return control(row, Aria::Button, name, cx);
+        }
         let name_color = match (current, faint) {
             (true, _) => tk.color.accent.ink,
             (false, true) => tk.color.text_4,
@@ -149,14 +266,7 @@ impl Sidebar {
                 .flex_none()
                 .text_color(if current { tk.color.accent.ink } else { tk.color.text_4 })
                 .into_any_element(),
-            Lead::Thumbnail => div()
-                .size(px(22.))
-                .flex_none()
-                .rounded(tk.radius(Radius::Sm))
-                .overflow_hidden()
-                .bg(tk.color.hover)
-                .when_some(thumbnail, |lead, url| lead.child(img(url).size_full().object_fit(ObjectFit::Cover).grayscale(faint)))
-                .into_any_element(),
+            Lead::Thumbnail => thumb(thumbnail, faint, 22., cx).into_any_element(),
         };
         let row = list_row(("game", number), current, cx)
             .h(px(36.))
@@ -171,13 +281,57 @@ impl Sidebar {
             );
         control(row, Aria::Button, name, cx)
     }
+
+    /// `+ ADD` across the foot, or on the rail its `+` alone.
+    fn add(&self, rail: bool, cx: &mut Context<Self>) -> AnyElement {
+        const GROUP: &str = "add";
+        let tk = tokens(cx);
+        let (text_3, text_1) = (tk.color.text_3, tk.color.text_1);
+        let press = cx.listener(|view, _, window, cx| view.picker.update(cx, |picker, cx| picker.add(window, cx)));
+        let foot = h_flex().h(px(44.)).flex_none().border_t_1().border_color(tk.color.stroke_1);
+        let name = t(cx, if rail { key::LIBRARY_ADD_GAME } else { key::LIBRARY_ADD });
+        let add = pressable("add", name.clone(), Variant::Ghost, Role::Neutral, Size::Lg, cx)
+            .size_full()
+            .rounded_none()
+            .text_color(text_3)
+            .on_press(press);
+        if rail {
+            // An icon takes no color from its parent: it lights with the face as the caption does.
+            let plus = icon(Icon::Plus.path(), 16., text_3).group_hover(GROUP, move |style| style.text_color(text_1));
+            let add = add.group(GROUP).child(plus).tip(tip(name).side(Side::Right));
+            return foot.child(anchor(anchor::ADD, add)).into_any_element();
+        }
+        foot.child(anchor(anchor::ADD, add.justify_start().px(tk.u(4.)).child(name))).into_any_element()
+    }
+
+    /// The count and the filter over the list.
+    fn head(&self, count: usize, cx: &App) -> Div {
+        let tk = tokens(cx);
+        v_flex()
+            .flex_none()
+            .child(
+                h_flex().h(px(44.)).pl(tk.u(4.)).pr(tk.u(2.5)).justify_between().border_b_1().border_color(tk.color.stroke_1).child(
+                    h_flex()
+                        .gap(tk.u(1.75))
+                        .child(text(Text::Meta, t(cx, key::LIBRARY_GAMES), cx).text_color(tk.color.text_3))
+                        .child(text(Text::Meta, "/", cx).text_color(tk.color.text_4))
+                        .child(text(Text::Meta, count.to_string(), cx).text_color(tk.color.text_2)),
+                ), // Hidden until reordering works (needs `icon_button`): .child(icon_button("sort", ...))
+            )
+            .child(text_field(&self.filter, t(cx, key::LIBRARY_FILTER)).mx(tk.u(3.)).mt(tk.u(2.5)).mb(tk.u(1.5)).leading(slash(cx)))
+    }
 }
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.filter.read(cx).value().to_lowercase();
+        let shape = self.shape(cx);
+        if shape == Shape::Hidden {
+            return div().into_any_element();
+        }
+        let rail = shape == Shape::Rail;
+        // The rail has no filter: what was typed waits for the list's return.
+        let query = if rail { String::new() } else { self.filter.read(cx).value().to_lowercase() };
         let games = self.library.read(cx).games().to_vec();
-        // Favorites first; the numbers follow that order and stay through the filter.
         let (starred, rest): (Vec<_>, Vec<_>) = games.iter().partition(|game| (self.marks)(&game.id, cx).favorite);
         self.refresh_away(cx);
         let away = &self.away;
@@ -194,11 +348,15 @@ impl Render for Sidebar {
             let away: Vec<_> = away.iter().map(|away| (next(), away)).collect();
             let shown: Vec<_> = shown.into_iter().filter(|(_, game)| game.search.contains(&query)).collect();
             let away: Vec<_> = away.into_iter().filter(|(_, away)| away.search.contains(&query)).collect();
-            if sectioned && shown.len() + away.len() > 0 {
-                rows.push(section_title(title, shown.len() + away.len(), cx).into_any_element());
+            let count = shown.len() + away.len();
+            if rail && !rows.is_empty() && count > 0 {
+                let tk = tokens(cx);
+                rows.push(div().flex_none().w(px(CELL)).my(tk.u(1.5)).border_t_1().border_color(tk.color.stroke_1).into_any_element());
+            } else if !rail && sectioned && count > 0 {
+                rows.push(section_title(title, count, cx).into_any_element());
             }
-            rows.extend(shown.into_iter().map(|(number, game)| self.game_row(number, game, window, cx).into_any_element()));
-            rows.extend(away.into_iter().map(|(number, away)| self.away_row(number, away, cx).into_any_element()));
+            rows.extend(shown.into_iter().map(|(number, game)| self.game_row(number, game, rail, window, cx)));
+            rows.extend(away.into_iter().map(|(number, away)| self.away_row(number, away, rail, cx)));
         }
         let tk = tokens(cx);
         if rows.is_empty() && !games.is_empty() {
@@ -210,50 +368,47 @@ impl Render for Sidebar {
                     .into_any_element(),
             );
         }
-        let add = button("add", t(cx, key::LIBRARY_ADD), Variant::Ghost, Role::Neutral, Size::Lg, cx)
-            .justify_start()
-            .w_full()
-            .h(px(44.))
-            .px(tk.u(4.))
-            .rounded_none()
-            .border_t_1()
-            .border_color(tk.color.stroke_1)
-            .text_color(tk.color.text_3)
-            .on_press(cx.listener(|view, _, window, cx| view.picker.update(cx, |picker, cx| picker.add(window, cx))));
+        let top = tk.u(if rail { 2.5 } else { 1. });
+        // The rail centers its cells whatever the density's margins.
+        let list = v_flex().id("games").flex_1().min_h_0().when(rail, |list| list.items_center()).when(!rail, |list| list.px(tk.u(2.)));
+        let list = list.pt(top).pb(tk.u(3.)).children(rows).overflow_y_scrollbar();
+        let width = self.width(cx);
         bar(Edge::Right, cx)
             .flex()
             .flex_col()
-            .w(px(WIDTH))
+            .w(px(width))
             .flex_none()
             .h_full()
-            .child(
-                h_flex()
-                    .h(px(44.))
-                    .flex_none()
-                    .pl(tk.u(4.))
-                    .pr(tk.u(2.5))
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(tk.color.stroke_1)
-                    .child(
-                        h_flex()
-                            .gap(tk.u(1.75))
-                            .child(text(Text::Meta, t(cx, key::LIBRARY_GAMES), cx).text_color(tk.color.text_3))
-                            .child(text(Text::Meta, "/", cx).text_color(tk.color.text_4))
-                            .child(text(Text::Meta, games.len().to_string(), cx).text_color(tk.color.text_2)),
-                    ), // Hidden until reordering works (needs `icon_button`): .child(icon_button("sort", ...))
-            )
-            .child(
-                text_field(&self.filter, t(cx, key::LIBRARY_FILTER))
-                    .flex_none()
-                    .mx(tk.u(3.))
-                    .mt(tk.u(2.5))
-                    .mb(tk.u(1.5))
-                    .leading(slash(cx)),
-            )
-            .child(v_flex().id("games").flex_1().min_h_0().px(tk.u(2.)).pt(tk.u(1.)).pb(tk.u(3.)).children(rows).overflow_y_scrollbar())
-            .child(add)
+            .when(!rail, |bar| bar.child(self.head(games.len(), cx)))
+            .child(list)
+            .child(self.add(rail, cx))
+            .into_any_element()
     }
+}
+
+/// The list's edge, which the page lays over the pane's: dragged, it sizes the list. None while a tour shows the list.
+pub fn edge(sidebar: &Entity<Sidebar>, cx: &App) -> Option<impl IntoElement> {
+    let this = sidebar.read(cx);
+    if (this.touring)(cx) {
+        return None;
+    }
+    let span = if this.thumbnails(cx) { SPAN } else { BARE };
+    let sidebar = sidebar.downgrade();
+    Some(grip("sidebar-edge", t(cx, key::LIBRARY_RESIZE), this.width(cx), span, move |width, _, cx| {
+        sidebar.update(cx, |sidebar, cx| sidebar.resize(width, cx)).ok();
+    }))
+}
+
+/// A game's art, `side` px square: the image rounds its own corners, as a parent's clip is square.
+fn thumb(url: Option<String>, faint: bool, side: f32, cx: &App) -> Div {
+    let tk = tokens(cx);
+    let radius = tk.radius(Radius::Sm);
+    div()
+        .size(px(side))
+        .flex_none()
+        .rounded(radius)
+        .bg(tk.color.hover)
+        .when_some(url, |lead, url| lead.child(img(url).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(faint)))
 }
 
 /// Blinks while motion is full: the kit's loop is still at a lower level or under the system's reduced motion.

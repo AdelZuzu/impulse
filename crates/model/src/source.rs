@@ -3,12 +3,12 @@
 use std::{path::PathBuf, sync::Arc};
 
 use futures::{
-    FutureExt as _,
+    FutureExt as _, StreamExt as _,
     future::{self, BoxFuture},
-    stream::BoxStream,
+    stream::{self, BoxStream},
 };
 
-use crate::{Failure, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
+use crate::{AccountMap, Failure, FailureKind, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
 
 pub trait Source: Send + Sync {
     /// The source of every `Ref` it mints, and the domain of its texts.
@@ -34,6 +34,26 @@ pub type Files = Arc<[(Arc<str>, Arc<str>)]>;
 
 pub trait Accounts: Source {
     fn sign_in(&self) -> BoxStream<'static, SignIn>;
+
+    /// Whether the user can sign in here with a login and a password.
+    fn form(&self) -> Option<Form> {
+        None
+    }
+
+    /// The form's sign-in; it ends as `sign_in` does. Dropping the stream ends it.
+    fn log_in(&self, _login: String, _password: String) -> BoxStream<'static, SignIn> {
+        stream::iter([SignIn::Failed(Failure::new(FailureKind::Unsupported))]).boxed()
+    }
+}
+
+/// A source's sign-in form.
+pub struct Form {
+    /// Where an account is made, opened in the browser.
+    pub sign_up: String,
+    /// Where a forgotten password is reset.
+    pub reset: String,
+    /// The source's words under the form: other ways in, what an account needs.
+    pub notes: Vec<Text>,
 }
 
 pub trait Games: Source {
@@ -57,6 +77,12 @@ pub trait Maps: Source {
     /// Marks the copy of `map` stale, so the next `map` asks again. Nothing for a source whose copies follow their
     /// revision alone.
     fn refresh(&self, _map: &Ref) {}
+}
+
+/// The user's record of the source's maps, kept in their account there.
+pub trait AccountMaps: Source {
+    /// What the signed-in account keeps of `map`; asked each time.
+    fn account_map(&self, map: &Ref) -> BoxFuture<'static, Result<AccountMap, Failure>>;
 }
 
 /// Discovery: the games a source has maps for, matched to the library by store id.
@@ -92,6 +118,47 @@ pub trait Caches: Source {
     fn clear(&self, id: &Ref) -> BoxFuture<'static, ()>;
 }
 
+/// What a source needs on this PC beyond the app, and its download.
+pub trait Setup: Source {
+    /// What is on this PC now, without the network.
+    fn parts(&self) -> BoxFuture<'static, Vec<Part>>;
+    /// `parts` with `newer` set where the network has a newer one the source keeps itself.
+    fn check(&self) -> BoxFuture<'static, Result<Vec<Part>, Failure>>;
+    /// Downloads and installs the newest of `part`. Dropped before `Installing`, it stops and keeps nothing; from
+    /// there it finishes on its own. A stream that ends without `Done` installed nothing.
+    fn get(&self, part: &Ref) -> BoxStream<'static, Step>;
+}
+
+pub struct Part {
+    pub id: Ref,
+    pub name: Text,
+    /// What it is for.
+    pub about: Text,
+    /// The version on this PC; `None`: missing, and what needs it does not work.
+    pub found: Option<Text>,
+    /// The version `get` would install over `found` (`check`'s).
+    pub newer: Option<Text>,
+    /// The maker's own way to it, offered beside `get` while it is missing.
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// A page where the user gets a part by hand.
+pub struct Elsewhere {
+    /// What to do there, in the source's words.
+    pub text: Text,
+    pub url: String,
+}
+
+pub enum Step {
+    /// Bytes downloaded, of `total` once known.
+    Progress {
+        done: u64,
+        total: Option<u64>,
+    },
+    Installing,
+    Done(Result<(), Failure>),
+}
+
 /// Files a source keeps, of one kind.
 pub struct Store {
     pub id: Ref,
@@ -124,6 +191,8 @@ pub enum SignIn {
     Account(Account),
     /// A new session superseded the cached account before the fresh one arrived.
     Cleared,
+    /// Whether the source's own window asks the user to confirm a human check; the sign-in goes on after.
+    Confirming(bool),
     /// No session: signed out, offline or the source cannot start; the failure says which.
     Failed(Failure),
 }

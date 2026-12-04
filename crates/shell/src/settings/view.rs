@@ -1,5 +1,7 @@
 //! The SETTINGS dialog: its tabs, APPEARANCE (`appearance.rs`) and APP here; the others are views of their own slices.
 
+use std::rc::Rc;
+
 use gpui_kit::{
     AnyView, App, Context, Div, Entity, EventEmitter, IntoElement, Render, SharedString, Window,
     component::{h_flex, input::InputState, scroll::ScrollableElement},
@@ -16,7 +18,7 @@ use tweak_ui::{
 use super::{Folders, Prefs, Settings, Shown, fonts::Face, look_fields::LookFields};
 use crate::ui::{
     assets::Icon,
-    dialog::{show, titled},
+    dialog::{Kept, show, titled},
     key,
     text::t,
 };
@@ -62,6 +64,9 @@ pub(super) struct Folds {
     pub advanced: bool,
 }
 
+/// What opens a dialog of another slice, given from above.
+type Opener = dyn Fn(&mut Window, &mut App);
+
 /// The tabs other slices draw.
 pub struct Tabs {
     pub overlay: AnyView,
@@ -90,12 +95,21 @@ pub struct SettingsView {
     tabs: Tabs,
     tab: Tab,
     dialog: Option<DialogHandle>,
+    /// Opens the components dialog over this one.
+    pub(super) setup: Rc<Opener>,
 }
 
 impl EventEmitter<Looked> for SettingsView {}
 
 impl SettingsView {
-    pub fn new(settings: Entity<Settings>, folders: Entity<Folders>, tabs: Tabs, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        settings: Entity<Settings>,
+        folders: Entity<Folders>,
+        tabs: Tabs,
+        setup: impl Fn(&mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&folders, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&folders, window, |view, folders, &Shown(at), window, cx| view.folder_shown(folders, at, window, cx)).detach();
@@ -112,13 +126,14 @@ impl SettingsView {
             tabs,
             tab: Tab::Appearance,
             dialog: None,
+            setup: Rc::new(setup),
         };
         view.fields_follow(window, cx);
         view
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
-        self.dialog.as_ref().is_some_and(|handle| handle.is_open(cx))
+        self.dialog.is_open(cx)
     }
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,9 +151,7 @@ impl SettingsView {
     }
 
     pub fn close(&self, window: &mut Window, cx: &mut App) {
-        if let Some(handle) = &self.dialog {
-            handle.close(window, cx);
-        }
+        self.dialog.close(window, cx);
     }
 
     pub(super) fn edit_prefs(&self, change: impl FnOnce(&mut Prefs), cx: &mut App) {
@@ -165,10 +178,11 @@ impl SettingsView {
 
     fn app(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let folders = self.folder_rows(cx);
+        let setup = self.setup_row(cx);
         let language = self.language_row(cx);
         let prefs = self.settings.read(cx).prefs();
         let (close_to_tray, hidden, ask_unconfirmed) = (!prefs.quit_on_close, prefs.hide_from_capture, !prefs.skip_unconfirmed_warning);
-        let in_game = prefs.overlay_in_game();
+        let in_game = prefs.overlay_in_game() || client::wine();
         let toggle = |id: &'static str, name: Key, about: Key, note: Option<Key>, on: bool, set: fn(&mut Prefs, bool)| {
             noted(t(cx, name), t(cx, about), note.map(|note| t(cx, note)), cx).child(
                 switch(id, t(cx, name), on, cx).on_press(cx.listener(move |view, _, _, cx| view.edit_prefs(|prefs| set(prefs, !on), cx))),
@@ -185,6 +199,7 @@ impl SettingsView {
             .px(tk.u(4.5))
             .py(tk.u(1.5))
             .children(folders)
+            .child(setup)
             .child(language)
             .child(toggle("close-to-tray", key::CLOSE_TO_TRAY, key::CLOSE_TO_TRAY_HINT, None, close_to_tray, |p, on| p.quit_on_close = !on))
             // On until ALWAYS PLAY was pressed in the question itself.

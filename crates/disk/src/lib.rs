@@ -4,7 +4,7 @@ mod stored;
 
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU32, Ordering},
@@ -19,10 +19,10 @@ pub use stored::{Stored, VERSION, read, write_json, write_versioned};
 /// How `replace`'s temporary files start: a folder sweep leaves them alone.
 pub const TEMP: &str = ".t-";
 
-/// Backoff delays (ms) when a rename hits a transient Windows sharing or access lock (antivirus, indexer).
+/// Backoff for a rename past a transient lock (antivirus, indexer).
 const RETRY_MS: [u64; 5] = [25, 50, 100, 200, 400];
 
-/// Renames `from` to `to`, retrying briefly when Windows reports a transient sharing or access lock.
+/// Retries briefly past a transient sharing or access lock.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let mut delays = RETRY_MS.into_iter();
     loop {
@@ -89,6 +89,13 @@ impl Write for Staged {
 
     fn flush(&mut self) -> io::Result<()> {
         self.file.as_mut().map_or(Ok(()), File::flush)
+    }
+}
+
+// A zip writes its directory last and goes back to its entries' heads.
+impl Seek for Staged {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.file.as_mut().map_or(Ok(0), |file| file.seek(to))
     }
 }
 

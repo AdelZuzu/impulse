@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use client::map::state::Face;
 use gpui_kit::{
     AnyElement, App, DevicePixels, Hsla, RenderImage, Rgba, SvgSize, Window, component::h_flex, div, img, prelude::*, px, rgb, size,
 };
@@ -60,14 +61,10 @@ impl MarkerPalette {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Marker {
-    /// `None`: the user's own pin.
-    pub group: Option<(usize, usize)>,
     pub fill: u32,
     pub look: Look,
     pub found: bool,
     pub level: Option<Level>,
-    /// A picture icon is drawn over its head, which then shows no mark.
-    pub picture: bool,
 }
 
 impl Marker {
@@ -84,18 +81,27 @@ impl Marker {
     }
 }
 
+/// An icon as drawn, with what its images are kept by: the built-in group of a glyph, the face of a picture.
 #[derive(Clone, Copy)]
 pub enum GroupIcon<'a> {
-    Glyph(&'a Glyph),
-    Picture(&'a RgbaImage),
+    Glyph((usize, usize), &'a Glyph),
+    Picture(&'a Face, &'a RgbaImage),
     Default,
 }
 
+/// What a marker's head shows: the default mark, a built-in group's glyph, or nothing under a picture drawn over it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Head {
+    Default,
+    Glyph((usize, usize)),
+    Picture,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
-    Marker(Marker, u32, MarkerPalette),
+    Marker(Marker, Head, u32, MarkerPalette),
     Icon((usize, usize), u32, u32),
-    Picture((usize, usize), u32, Option<u32>),
+    Picture(Face, u32, Option<u32>),
 }
 
 #[derive(Default)]
@@ -104,19 +110,17 @@ pub struct Images {
 }
 
 impl Images {
-    /// `scale` is the window's: images are made at device pixels.
-    pub fn marker(
-        &mut self,
-        marker: Marker,
-        glyph: Option<&Glyph>,
-        scale: f32,
-        palette: MarkerPalette,
-        cx: &App,
-    ) -> Option<Arc<RenderImage>> {
+    /// A marker in `icon`, its picture left to draw over it; `scale` is the window's: images are made at device pixels.
+    pub fn marker(&mut self, marker: Marker, icon: GroupIcon, scale: f32, palette: MarkerPalette, cx: &App) -> Option<Arc<RenderImage>> {
         let factor = f64::from(scale) * marker.look.scale();
         let (width, height) = ((SIZE.0 * factor).round() as u32, (SIZE.1 * factor).round() as u32);
-        let key = Key::Marker(marker, height, palette);
-        self.made.entry(key).or_insert_with(|| render(&marker_svg(marker, glyph, palette), width, height, cx)).clone()
+        let head = match icon {
+            GroupIcon::Glyph(at, _) => Head::Glyph(at),
+            GroupIcon::Picture(..) => Head::Picture,
+            GroupIcon::Default => Head::Default,
+        };
+        let key = Key::Marker(marker, head, height, palette);
+        self.made.entry(key).or_insert_with(|| render(&marker_svg(marker, icon, palette), width, height, cx)).clone()
     }
 
     /// A group's glyph alone, `side` view pixels square.
@@ -135,26 +139,19 @@ impl Images {
         self.made.entry(key).or_insert_with(|| render(&svg(), pixels, pixels, cx)).clone()
     }
 
-    /// A group's picture icon, fitted and centered in a square `pixels` across; `tint`: its shape in that color.
-    pub fn picture(&mut self, group: (usize, usize), picture: &RgbaImage, pixels: u32, tint: Option<u32>) -> Arc<RenderImage> {
-        self.made.entry(Key::Picture(group, pixels, tint)).or_default().get_or_insert_with(|| fitted(picture, pixels, tint)).clone()
+    /// A picture icon, fitted and centered in a square `pixels` across; `tint`: its shape in that color.
+    pub fn picture(&mut self, face: &Face, picture: &RgbaImage, pixels: u32, tint: Option<u32>) -> Arc<RenderImage> {
+        let key = Key::Picture(face.clone(), pixels, tint);
+        self.made.entry(key).or_default().get_or_insert_with(|| fitted(picture, pixels, tint)).clone()
     }
 
-    /// Group `at`'s icon, a glyph in `color`; a small square for the default mark.
-    pub fn glyph(
-        &mut self,
-        mark: GroupIcon,
-        at: (usize, usize),
-        color: impl Into<Hsla>,
-        side: f32,
-        window: &Window,
-        cx: &App,
-    ) -> AnyElement {
+    /// An icon alone, a glyph in `color`; a small square for the default mark.
+    pub fn glyph(&mut self, mark: GroupIcon, color: impl Into<Hsla>, side: f32, window: &Window, cx: &App) -> AnyElement {
         let color = color.into();
         let scale = window.scale_factor();
         let image = match mark {
-            GroupIcon::Glyph(glyph) => self.icon(at, glyph, color, side, scale, cx),
-            GroupIcon::Picture(picture) => Some(self.picture(at, picture, (side * scale).round() as u32, None)),
+            GroupIcon::Glyph(at, glyph) => self.icon(at, glyph, color, side, scale, cx),
+            GroupIcon::Picture(face, picture) => Some(self.picture(face, picture, (side * scale).round() as u32, None)),
             GroupIcon::Default => None,
         };
         match image {
@@ -174,13 +171,15 @@ impl Images {
     }
 }
 
-fn marker_svg(marker: Marker, glyph: Option<&Glyph>, palette: MarkerPalette) -> String {
+fn marker_svg(marker: Marker, icon: GroupIcon, palette: MarkerPalette) -> String {
     let (selected, fill, ink) = (marker.look == Look::Selected, marker.fill, marker.ink(palette));
     let (body, stroke) = if selected { (palette.light, palette.accent) } else { (fill, palette.light) };
-    let mark = match glyph {
-        _ if marker.picture => String::new(),
-        Some(glyph) => format!(r#"<g transform="translate(5.5 5.5) scale(13)"><path d="{}" fill="{}"/></g>"#, glyph.path, hex(ink)),
-        None => format!(r#"<circle cx="12" cy="12" r="3.5" fill="{}"/>"#, hex(ink)),
+    let mark = match icon {
+        GroupIcon::Picture(..) => String::new(),
+        GroupIcon::Glyph(_, glyph) => {
+            format!(r#"<g transform="translate(5.5 5.5) scale(13)"><path d="{}" fill="{}"/></g>"#, glyph.path, hex(ink))
+        }
+        GroupIcon::Default => format!(r#"<circle cx="12" cy="12" r="3.5" fill="{}"/>"#, hex(ink)),
     };
     let level = match marker.level {
         Some(Level::Above) => {
