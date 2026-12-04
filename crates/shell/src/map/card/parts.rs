@@ -185,7 +185,7 @@ pub(super) fn action(id: &'static str, glyph: Icon, name: SharedString, hint: Ke
                 .flex_1()
                 .min_w_0()
                 .gap(tk.u(0.5))
-                .child(text(Text::Body, name, cx))
+                .child(text(Text::Name, name, cx))
                 .child(text(Text::Hint, t(cx, hint), cx).text_color(tk.color.text_4)),
         )
 }

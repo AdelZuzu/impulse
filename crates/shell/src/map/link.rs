@@ -124,7 +124,7 @@ impl Render for TitlePicker {
                     .gap(tk.u(3.))
                     .justify_between()
                     .on_activate(cx.listener(move |view, _, window, cx| view.choose(&id, window, cx)))
-                    .child(clipped(("title-name", at), Text::Body, title.name.clone()).min_w_0().text_color(tk.color.text_2))
+                    .child(clipped(("title-name", at), Text::Name, title.name.clone()).min_w_0().text_color(tk.color.text_2))
                     .child(
                         h_flex()
                             .flex_none()

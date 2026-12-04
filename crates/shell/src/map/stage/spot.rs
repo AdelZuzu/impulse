@@ -2,7 +2,7 @@
 //! trainer teleports, off until the game runs.
 
 use gpui_kit::{
-    AnyElement, Context, Div, IntoElement, SharedString, Stateful,
+    AnyElement, Context, Div, ElementId, IntoElement, SharedString, Stateful,
     component::{h_flex, v_flex},
     div,
     prelude::*,
@@ -12,7 +12,7 @@ use i18n::Key;
 use model::{Map, Point};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, icon, icon_button, pop, pressable, text},
+    widgets::{Press, Size, Variant, caption, icon, icon_button, pop, pressable, text},
 };
 
 use super::Stage;
@@ -110,7 +110,7 @@ fn action(id: &'static str, label: Key, glyph: Icon, cx: &Context<Stage>) -> Sta
         .gap(tk.u(2.5))
         .keeps_focus()
         .child(icon(glyph.path(), 15., tk.color.text_2))
-        .child(text(Text::Body, name, cx).text_color(tk.color.text_1))
+        .child(caption((ElementId::from(id), "label"), name, Size::Md, cx).min_w_0().text_color(tk.color.text_1))
 }
 
 /// The game's coordinates of the spot along the plane, on a map that has them.

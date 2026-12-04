@@ -113,7 +113,7 @@ impl ViewEditor {
             h_flex()
                 .gap(tk.u(2.))
                 .child(text(Text::Meta, t(cx, label), cx).w(px(LABEL)).flex_none().text_color(tk.color.text_3))
-                .child(clipped(id, Text::Body, value).flex_1().min_w_0())
+                .child(clipped(id, Text::Name, value).flex_1().min_w_0())
         };
         let name = t(cx, key::MAP_LAYERS);
         let ticked = h_flex()
@@ -130,7 +130,7 @@ impl ViewEditor {
                 cx.notify();
             }));
         let layers =
-            h_flex().gap(tk.u(2.)).child(ticked).child(clipped("map-view-look", Text::Body, layers(view.look, cx)).flex_1().min_w_0());
+            h_flex().gap(tk.u(2.)).child(ticked).child(clipped("map-view-look", Text::Name, layers(view.look, cx)).flex_1().min_w_0());
         Some(
             v_flex()
                 .gap(tk.u(2.))

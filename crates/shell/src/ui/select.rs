@@ -1,11 +1,10 @@
-//! A select's trigger for the kit's `Dropdown`, as every field of Settings is: darkened a little, its text as `shown`.
+//! A select's trigger for the kit's `Dropdown`, as every field of Settings is: darkened a little.
 
 use gpui_kit::{App, Div, ElementId, IntoElement, Stateful, Styled};
 use tweak_ui::widgets::select;
 
-use super::input::{shown, tint};
+use super::input::tint;
 
 pub fn select_face(id: impl Into<ElementId>, label: impl IntoElement, cx: &App) -> Stateful<Div> {
-    let (size, weight) = shown(cx);
-    select(id, label, cx).bg(tint(cx)).text_size(size).font_weight(weight)
+    select(id, label, cx).bg(tint(cx))
 }

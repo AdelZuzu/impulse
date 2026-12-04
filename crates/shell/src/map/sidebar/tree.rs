@@ -88,7 +88,7 @@ impl Sidebar {
                     .text_color(if shown { tk.color.text_2 } else { tk.color.text_4 })
                     .child(checkbox(("map-region-box", index), name.to_owned(), shown, cx))
                     .child(div().size(px(8.)).flex_none().bg(rgb(color)))
-                    .child(clipped(("map-region-name", index), Text::Body, name.to_owned()).flex_1().min_w_0());
+                    .child(clipped(("map-region-name", index), Text::Name, name.to_owned()).flex_1().min_w_0());
                 let toggle =
                     cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.filters.hidden_regions, &parts, shown, cx));
                 let row =
@@ -170,7 +170,7 @@ impl Sidebar {
             .gap(tk.u(1.5))
             .text_color(if shown { tk.color.text_2 } else { tk.color.text_4 })
             .child(glyph)
-            .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Body, group.name.clone()).flex_1().min_w_0())
+            .child(clipped(("map-group-name", at.0 * 1000 + at.1), Text::Name, group.name.clone()).flex_1().min_w_0())
             .when(!shown, |row| row.child(icon(Icon::EyeOff.path(), 12., dim)))
             .when(group.mine, |row| row.child(mine_dot(cx)))
             .when_some(group.id.pack().and_then(|pack| board.saved.pack(pack)), |row, pack| row.child(pack_badge(pack, cx)))

@@ -33,7 +33,10 @@ impl Gear {
         let name = t(cx, key::OVERLAY_SETTINGS);
         let caps = self.0.clone();
         let menu = popover(name.clone(), bar_button("hud-gear", name, Icon::Settings, cx), move |_, _, cx| {
-            let rows = ROWS.into_iter().zip(caps).map(|((slot, _), cap)| menu_row(t(cx, spec(slot).2), cap, cx));
+            let rows = ROWS.into_iter().enumerate().zip(caps).map(|((at, (slot, _)), cap)| {
+                let name = spec(slot).2;
+                menu_row(("hud-gear-name", at), t(cx, name), cap, cx)
+            });
             v_flex().child(menu_title(key::OVERLAY_SETTINGS, cx)).children(rows)
         })
         .side(Side::Top)

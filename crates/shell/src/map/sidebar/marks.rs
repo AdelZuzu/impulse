@@ -81,7 +81,7 @@ impl Sidebar {
                     .pr(tk.u(3.5))
                     .gap(tk.u(2.5))
                     .child(glyph)
-                    .child(clipped(("map-mark-name", index), Text::Body, label).flex_1().min_w_0().text_color(if shown {
+                    .child(clipped(("map-mark-name", index), Text::Name, label).flex_1().min_w_0().text_color(if shown {
                         tk.color.text_2
                     } else {
                         tk.color.text_4

@@ -124,7 +124,7 @@ impl GroupPicker {
             .px(tk.u(2.5))
             .gap(tk.u(2.5))
             .child(div().size(px(10.)).flex_none().rounded_full().when_some(color, |dot, color| dot.bg(rgb(color))))
-            .child(clipped(("map-group-option-name", slot), Text::Body, name).flex_1().min_w_0())
+            .child(clipped(("map-group-option-name", slot), Text::Name, name).flex_1().min_w_0())
             .children(tag)
             .on_activate(cx.listener(move |picker, _, window, cx| picker.pick(link.clone(), window, cx)))
     }

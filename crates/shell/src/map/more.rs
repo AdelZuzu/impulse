@@ -3,7 +3,7 @@
 //! IMPORT FROM where the map's source keeps the user's record of it), REFRESH.
 
 use gpui_kit::{
-    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
+    AnyView, App, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -15,7 +15,7 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, button, icon, keycap, pop, pressable, rule, text, text_field},
+    widgets::{Press, Size, Variant, caption, icon, keycap, pop, pressable, rule, text, text_field},
 };
 
 use super::{
@@ -111,7 +111,8 @@ impl More {
     }
 
     fn item(&self, id: &'static str, label: SharedString, cx: &App) -> Stateful<Div> {
-        button(id, label, Variant::Ghost, Role::Neutral, Size::Sm, cx).w_full().justify_start()
+        let words = caption((ElementId::from(id), "label"), label.clone(), Size::Sm, cx).min_w_0();
+        pressable(id, label, Variant::Ghost, Role::Neutral, Size::Sm, cx).w_full().justify_start().child(words)
     }
 
     /// An action that works only while the player's place is known, beside its hotkey's cap.
@@ -130,7 +131,7 @@ impl More {
             .px(tk.u(1.5))
             .gap(tk.u(2.))
             .child(icon(glyph.path(), 14., tk.color.text_3))
-            .child(text(Text::Body, name, cx).min_w_0().text_color(tk.color.text_2))
+            .child(caption((ElementId::from(id), "label"), name, Size::Sm, cx).min_w_0().text_color(tk.color.text_2))
             .on_press(cx.listener(move |more, _, _, cx| match pin {
                 _ if !more.pins => {}
                 Pin::Here => more.board.update(cx, |board, cx| board.mark_player(cx)),
@@ -173,13 +174,13 @@ impl Render for More {
                 .gap(tk.u(1.))
                 .px(tk.u(2.5))
                 .py(tk.u(1.5))
-                .child(h_flex().justify_between().child(text(Text::Meta, title, cx).text_color(tk.color.text_3)).child(field))
+                .child(h_flex().justify_between().child(text(Text::Label, title, cx).text_color(tk.color.text_2)).child(field))
                 .child(text(Text::Hint, t(cx, key::MAP_TELEPORT_HEIGHT_HINT), cx).text_color(tk.color.text_4))
         });
         let keys = MAP_KEYS
             .into_iter()
             .filter(|&(label, _)| (label != key::MAP_FOLLOW || tracks) && (label != key::MAP_TELEPORT || teleports))
-            .map(|(label, keys)| menu_row(t(cx, label), keycap(label.0, t(cx, keys), cx), cx));
+            .map(|(label, keys)| menu_row((ElementId::from(label.0), "name"), t(cx, label), keycap(label.0, t(cx, keys), cx), cx));
         let refresh = self.item("map-refresh", t(cx, key::MAP_REFRESH), cx).on_press(cx.listener(|more, _, _, cx| {
             more.maps.update(cx, |maps, cx| maps.refresh(cx));
         }));

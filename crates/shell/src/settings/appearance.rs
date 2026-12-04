@@ -22,7 +22,7 @@ use super::{
 };
 use crate::ui::{
     assets::Icon,
-    input::{field, shown, tint},
+    input::{field, tint},
     key,
     select::select_face,
     text::t,
@@ -206,7 +206,6 @@ impl SettingsView {
     fn card(&self, at: usize, name: SharedString, card: Card, cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
         let height = tk.character.controls[Size::Md as usize].height;
-        let (size, weight) = shown(cx);
         if let Card::Saved(id) = card
             && self.renaming == Some(id)
         {
@@ -225,7 +224,7 @@ impl SettingsView {
                 });
                 view.fields_follow(window, cx);
             }))
-            .child(clipped(("look-name", at), Text::Body, name).text_size(size).font_weight(weight).flex_1().min_w_0());
+            .child(clipped(("look-name", at), Text::Name, name).flex_1().min_w_0());
         let tools = |id: u32| {
             let side = height - 6.;
             let rename = icon_button(("look-edit", at), t(cx, key::LOOK_RENAME), icon(Icon::Edit.path(), 11., tk.color.text_3), side, cx)

@@ -95,7 +95,7 @@ impl Sidebar {
             .px(tk.u(3.5))
             .pt(tk.u(2.5))
             .gap(tk.u(2.5))
-            .child(text(Text::Meta, t(cx, key::MAP_VIEW), cx).text_color(tk.color.text_3))
+            .child(text(Text::Label, t(cx, key::MAP_VIEW), cx).text_color(tk.color.text_3))
             .child(select);
         v_flex().child(row).when(matches!(current, Current::Own { changed: true, .. }), |rows| {
             rows.child(views::changed(&self.board, &self.views, &self.focus, cx))
@@ -130,7 +130,7 @@ impl Sidebar {
         let controls = h_flex()
             .pl(tk.u(1.5))
             .gap(tk.u(2.))
-            .child(text(Text::Meta, t(cx, key::MAP_ON_MAP), cx).text_color(tk.color.text_3))
+            .child(text(Text::Label, t(cx, key::MAP_ON_MAP), cx).text_color(tk.color.text_3))
             .child(on_map)
             .child(div().flex_1())
             .child(only);
@@ -151,7 +151,7 @@ impl Sidebar {
             .px(tk.u(3.5))
             .gap(tk.u(2.5))
             .child(checkbox("map-teleportable-box", name.clone(), on, cx))
-            .child(text(Text::Body, name.clone(), cx).text_color(tk.color.text_2));
+            .child(clipped("map-teleportable-name", Text::Label, name.clone()).min_w_0().text_color(tk.color.text_2));
         control(row, Aria::CheckBox, name, cx).aria_toggled(if on { Toggled::True } else { Toggled::False }).on_press(cx.listener(
             |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.filter(|view| view.filters.teleport_only ^= true, cx)),
         ))
@@ -168,6 +168,7 @@ fn progress(board: &Board, cx: &App) -> Div {
     };
     let share = if total == 0 { 0. } else { found as f32 / total as f32 };
     let numbers = h_flex()
+        .flex_none()
         .gap(tk.u(1.5))
         .child(text(Text::Code, format!("{found} / {total}"), cx).text_color(if found > 0 { tk.color.accent.ink } else { tk.color.text_3 }))
         .child(text(Text::Code, tf(cx, key::MAP_FOUND_PERCENT, &[("percent", Arg::Num(percent as f64))]), cx).text_color(tk.color.text_3));
@@ -176,6 +177,12 @@ fn progress(board: &Board, cx: &App) -> Div {
         .px(tk.u(3.5))
         .pt(tk.u(2.5))
         .pb(tk.u(2.5))
-        .child(h_flex().justify_between().child(text(Text::Meta, label.clone(), cx).text_color(tk.color.text_3)).child(numbers))
+        .child(
+            h_flex()
+                .justify_between()
+                .gap(tk.u(2.))
+                .child(clipped("map-progress-name", Text::Meta, label.clone()).min_w_0().text_color(tk.color.text_3))
+                .child(numbers),
+        )
         .child(progress_bar("map-progress", label, share).h(px(3.)))
 }

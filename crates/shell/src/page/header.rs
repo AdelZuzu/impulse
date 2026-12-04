@@ -15,13 +15,11 @@ use crate::{
     },
 };
 use client::Load;
-use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, SharedString, Stateful, Window, WindowControlArea, component::h_flex, div, prelude::*, px,
-};
+use gpui_kit::{App, Div, Entity, IntoElement, SharedString, Stateful, Window, WindowControlArea, component::h_flex, div, prelude::*, px};
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Edge, Press, Size, Variant, WithTip, anchor, bar, icon, icon_button, keycap, pressable, text, tip},
+    widgets::{Edge, Press, Size, Variant, WithTip, anchor, bar, clipped, icon, icon_button, keycap, pressable, text, tip},
 };
 
 #[expect(clippy::too_many_arguments, reason = "the slices the title bar draws")]
@@ -83,8 +81,7 @@ pub fn header(
                         .gap(tk.u(2.5))
                         .on_press(move |_, window, cx| settings.update(cx, |view, cx| view.open(window, cx)))
                         .when_some(name.filter(|name| !name.is_empty()), |button, name| {
-                            let label = text(Text::Body, name, cx).font_weight(FontWeight::SEMIBOLD).text_size(tk.text(13.));
-                            button.child(label.text_color(tk.color.text_1))
+                            button.child(clipped("account-name", Text::Name, name).max_w(px(160.)).text_color(tk.color.text_1))
                         }),
                 ))
                 .child(

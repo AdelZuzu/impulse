@@ -101,7 +101,7 @@ impl Sidebar {
             .pb(tk.u(1.5))
             .gap(tk.u(2.5))
             .child(mark_all)
-            .child(text(Text::Meta, mark_label, cx).flex_1().min_w_0().text_color(tk.color.text_2))
+            .child(clipped("map-found-all-name", Text::Label, mark_label).flex_1().min_w_0().text_color(tk.color.text_2))
             .child(text(Text::Meta, label.clone(), cx).text_color(tk.color.text_3));
         if count == 0 {
             let empty = text(Text::Hint, t(cx, key::MAP_NO_MATCHES), cx).px(tk.u(3.5)).text_color(tk.color.text_4);

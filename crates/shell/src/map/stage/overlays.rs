@@ -202,7 +202,7 @@ fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> Div {
         let label = t(cx, label);
         let switch = switch(("map-layer", slot), label.clone(), on, cx)
             .on_press(cx.listener(move |stage, _, _, cx| stage.board.update(cx, |board, cx| board.filter(flip, cx))));
-        menu_row(label, switch, cx)
+        menu_row(("map-layer-name", slot), label, switch, cx)
     };
     let style = (map.tile_sets.len() > 1).then(|| {
         let ids: Vec<String> = map.tile_sets.iter().map(|set| set.id.clone()).collect();

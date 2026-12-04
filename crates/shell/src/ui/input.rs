@@ -1,7 +1,7 @@
 //! Text inputs whose placeholder follows the language, and the filter box built on one.
 
 use gpui_kit::{
-    App, Context, Div, Entity, FontWeight, Hsla, Pixels, SharedString, Subscription, Window,
+    App, Context, Div, Entity, FontWeight, Hsla, SharedString, Subscription, Window,
     base::input::{InputBaseState, InputModeKind},
     component::{
         h_flex,
@@ -26,16 +26,9 @@ pub fn tint(cx: &App) -> Hsla {
     tokens(cx).color.sunken.opacity(TINT)
 }
 
-/// The size and weight of the text in a field or a select: the rows' of the list it opens, so they read as one.
-pub fn shown(cx: &App) -> (Pixels, FontWeight) {
-    let tk = tokens(cx);
-    (tk.text(tk.character.of_text(Text::Tag).size), FontWeight::MEDIUM)
-}
-
-/// The kit's `text_field` as every field of Settings is: darkened a little, its text as `shown`.
+/// The kit's `text_field` as every field of Settings is: darkened a little.
 pub fn field(state: &Entity<InputState>, name: impl Into<SharedString>, cx: &App) -> TextField {
-    let (size, weight) = shown(cx);
-    text_field(state, name).bg(tint(cx)).editor(move |editor| editor.text_size(size).font_weight(weight))
+    text_field(state, name).bg(tint(cx))
 }
 
 /// The text of a `filter`; `V` repaints as it changes (`set_value` sends no change).
