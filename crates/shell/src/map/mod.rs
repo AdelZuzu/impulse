@@ -18,7 +18,11 @@ mod stage;
 mod titles;
 mod views;
 
-use client::{map::state::Layers, media::Media, storage::Paths};
+use client::{
+    map::state::{Imported, Layers},
+    media::Media,
+    storage::Paths,
+};
 use gpui_kit::{
     AnyView, App, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render, StyleRefinement, Window,
     component::{h_flex, v_flex},
@@ -26,16 +30,21 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use i18n::Arg;
 use model::{Group, Map, MapOffer, Pin, Region};
 use rustc_hash::FxHashSet;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Edge, Press, Size, Toasts, Variant, bar, button, icon, icon_button, text, toast, toggle},
+    widgets::{Edge, Press, Size, Toasts, Variant, bar, button, icon, icon_button, note, text, toast, toggle},
 };
 
 use crate::{
     library::{Library, LibraryEvent},
-    ui::{assets::Icon, key, text::t},
+    ui::{
+        assets::Icon,
+        key,
+        text::{failed, t, tf},
+    },
 };
 use board::{Board, BoardEvent};
 use card::Card;
@@ -123,9 +132,22 @@ impl MapView {
         let focus = cx.focus_handle();
         let more = cx.new(|cx| More::new(maps.clone(), pin_caps, focus.clone(), window, cx));
         let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more, cx));
-        cx.subscribe(&maps, |view, _, event: &MapsEvent, cx| match event {
+        cx.subscribe_in(&maps, window, |view, _, event: &MapsEvent, window, cx| match event {
             MapsEvent::Retile => view.stage.update(cx, |stage, cx| stage.retile(cx)),
             MapsEvent::PinWithShot => {}
+            MapsEvent::Imported(result) => {
+                let note = match result {
+                    Ok(Imported { found, added, updated }) => {
+                        let count = |n: &usize| Arg::Num(*n as f64);
+                        let counts = [("found", count(found)), ("added", count(added)), ("updated", count(updated))];
+                        toast(t(cx, key::MAP_IMPORTED)).description(tf(cx, key::MAP_IMPORT_COUNTS, &counts)).role(Role::Success)
+                    }
+                    Err(failure) => note(failed(cx, key::MAP_IMPORT_FAILED, failure)).role(Role::Danger),
+                };
+                if let Some(toasts) = Toasts::of(window, cx) {
+                    toasts.push(note, cx);
+                }
+            }
         })
         .detach();
         let sidebar = cx.new(|cx| Sidebar::new(maps.clone(), window, cx));

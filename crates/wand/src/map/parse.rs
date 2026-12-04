@@ -106,21 +106,21 @@ struct AxisNames {
 }
 
 #[derive(Default, Deserialize)]
-struct Collection<'a> {
+pub(super) struct Collection<'a> {
     // Each feature is read on its own from the source text: a malformed one is skipped, and no JSON tree is built.
     #[serde(borrow, default, deserialize_with = "or_default")]
     features: Vec<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
-struct Feature<P> {
-    geometry: Geometry,
-    properties: P,
+pub(super) struct Feature<P> {
+    pub(super) geometry: Geometry,
+    pub(super) properties: P,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", content = "coordinates")]
-enum Geometry {
+pub(super) enum Geometry {
     Point(Vec<f64>),
     Polygon(Vec<Vec<Vec<f64>>>),
     #[serde(other)]
@@ -142,10 +142,17 @@ struct PinProperties {
 }
 
 #[derive(Deserialize)]
-struct Coords {
+pub(super) struct Coords {
     x: f64,
     y: f64,
     z: f64,
+}
+
+impl Coords {
+    /// In the game's own order, as the trainer's position is.
+    pub(super) fn position(&self) -> [f64; 3] {
+        [self.x, self.y, self.z]
+    }
 }
 
 /// What regions and labels share.
@@ -224,8 +231,7 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
             group,
             image,
             video: p.video_path.filter(|video| https(video)),
-            // In the game's own order, as the trainer's position is.
-            position: p.game_coords.map(|game| [game.x, game.y, game.z]),
+            position: p.game_coords.as_ref().map(Coords::position),
             level: match p.vertical_level.as_deref() {
                 Some("above") => Some(Level::Above),
                 Some("below") => Some(Level::Below),
@@ -283,7 +289,7 @@ pub fn map(raw: &str) -> Result<(model::Map, Vec<Vec<String>>)> {
     Ok((map, icons))
 }
 
-fn features<'a, P: Deserialize<'a>>(collection: Collection<'a>) -> impl Iterator<Item = Feature<P>> {
+pub(super) fn features<'a, P: Deserialize<'a>>(collection: Collection<'a>) -> impl Iterator<Item = Feature<P>> {
     collection.features.into_iter().filter_map(|feature| serde_json::from_str(feature.get()).ok())
 }
 
@@ -340,10 +346,14 @@ fn region_id(outer: &[Point]) -> String {
 
 /// `#rrggbb`; anything else is `fallback`.
 fn color(text: Option<&str>, fallback: u32) -> u32 {
-    text.and_then(|text| text.strip_prefix('#'))
+    text.and_then(rgb).unwrap_or(fallback)
+}
+
+/// `#rrggbb`.
+pub(super) fn rgb(text: &str) -> Option<u32> {
+    text.strip_prefix('#')
         .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-        .unwrap_or(fallback)
 }
 
 /// Wand's links to pins (`wemod://maps/<title>/<map>?location=<pin id>`) point at the pin with `model::PIN_LINK`;
@@ -383,7 +393,7 @@ fn label_start(before: &str) -> Option<usize> {
 }
 
 /// Projects `[lng, lat]` in degrees to normalized Web Mercator (y down), without clamping.
-fn point(coordinates: &[f64]) -> Option<Point> {
+pub(super) fn point(coordinates: &[f64]) -> Option<Point> {
     let &[lng, lat, ..] = coordinates else { return None };
     let at = Point { x: (lng + 180.) / 360., y: 0.5 - (PI / 4. + lat * PI / 360.).tan().ln() / (2. * PI) };
     (at.x.is_finite() && at.y.is_finite()).then_some(at)

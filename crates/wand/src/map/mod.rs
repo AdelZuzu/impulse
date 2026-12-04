@@ -13,11 +13,13 @@ use serde_json::value::RawValue;
 
 use crate::{session::Session, transport::Transport};
 
+mod account;
 mod archives;
 mod icons;
 mod parse;
 mod pmtiles;
 
+pub use account::account;
 pub use archives::Archives;
 
 const DIR: &str = "maps";

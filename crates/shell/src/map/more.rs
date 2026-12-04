@@ -1,8 +1,9 @@
 //! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys where the trainer places the player (off until
-//! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, REFRESH.
+//! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, DATA's IMPORT FROM where the map's source
+//! keeps the user's record of it, REFRESH.
 
 use gpui_kit::{
-    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, Stateful, Window,
+    AnyView, App, Context, Div, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -11,7 +12,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use i18n::Key;
+use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{Press, Size, Variant, button, icon, keycap, pop, pressable, rule, text, text_field},
@@ -28,7 +29,7 @@ use crate::{
         assets::Icon,
         key,
         menu::{menu_row, menu_title},
-        text::t,
+        text::{t, text as said, tf},
     },
 };
 
@@ -76,6 +77,8 @@ impl More {
             }
         })
         .detach();
+        // IMPORT FROM waits while an import is on its way.
+        cx.observe(&maps, |_, _, cx| cx.notify()).detach();
         Self { maps, board, lift, caps, pins_focus: cx.focus_handle(), fallback, pins: false }
     }
 
@@ -106,8 +109,8 @@ impl More {
         }
     }
 
-    fn item(&self, id: &'static str, label: Key, cx: &App) -> Stateful<Div> {
-        button(id, t(cx, label), Variant::Ghost, Role::Neutral, Size::Sm, cx).w_full().justify_start()
+    fn item(&self, id: &'static str, label: SharedString, cx: &App) -> Stateful<Div> {
+        button(id, label, Variant::Ghost, Role::Neutral, Size::Sm, cx).w_full().justify_start()
     }
 
     /// An action that works only while the player's place is known, beside its hotkey's cap.
@@ -176,9 +179,18 @@ impl Render for More {
             .into_iter()
             .filter(|&(label, _)| (label != key::MAP_FOLLOW || tracks) && (label != key::MAP_TELEPORT || teleports))
             .map(|(label, keys)| menu_row(t(cx, label), keycap(label.0, t(cx, keys), cx), cx));
-        let refresh = self.item("map-refresh", key::MAP_REFRESH, cx).on_press(cx.listener(|more, _, _, cx| {
+        let refresh = self.item("map-refresh", t(cx, key::MAP_REFRESH), cx).on_press(cx.listener(|more, _, _, cx| {
             more.maps.update(cx, |maps, cx| maps.refresh(cx));
         }));
+        let maps = self.maps.read(cx);
+        let data = maps.account_source(cx).map(|source| {
+            let label = tf(cx, key::MAP_IMPORT_FROM, &[("source", Arg::Str(&said(cx, &source)))]);
+            let import = self
+                .item("map-import", label, cx)
+                .when(!maps.importable(cx), |import| import.unavailable())
+                .on_press(cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.import(cx))));
+            v_flex().child(title(key::MAP_DATA)).child(import).child(rule(cx))
+        });
         pop(cx)
             .w(px(WIDTH))
             .p(tk.u(1.))
@@ -189,6 +201,7 @@ impl Render for More {
             .child(title(key::MAP_KEYS_MAP))
             .children(keys)
             .child(rule(cx))
+            .children(data)
             .child(refresh)
     }
 }

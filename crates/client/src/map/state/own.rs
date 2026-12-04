@@ -112,11 +112,13 @@ impl Saved {
         }
     }
 
-    /// Marks the user's pin `id` found or not; one already so keeps its stamp.
-    pub fn set_found_mine(&mut self, id: &str, on: bool) {
-        if self.pin(id).is_some_and(|pin| self.found_mine(pin) != on) {
+    /// Marks the user's pin `id` found or not; one already so keeps its stamp. Whether it changed.
+    pub fn set_found_mine(&mut self, id: &str, on: bool) -> bool {
+        let changes = self.pin(id).is_some_and(|pin| self.found_mine(pin) != on);
+        if changes {
             self.toggle_found_mine(id);
         }
+        changes
     }
 
     pub fn toggle_found_mine(&mut self, id: &str) {

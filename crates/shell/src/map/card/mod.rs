@@ -134,7 +134,7 @@ impl Card {
                     input.select_all(window, cx);
                 });
             }
-            BoardEvent::MarkMoved => card.fill_axes(window, cx),
+            BoardEvent::MarkMoved => card.refill_mark(window, cx),
             _ => {}
         })
         .detach();

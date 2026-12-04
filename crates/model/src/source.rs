@@ -8,7 +8,7 @@ use futures::{
     stream::{self, BoxStream},
 };
 
-use crate::{Failure, FailureKind, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
+use crate::{AccountMap, Failure, FailureKind, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion};
 
 pub trait Source: Send + Sync {
     /// The source of every `Ref` it mints, and the domain of its texts.
@@ -77,6 +77,12 @@ pub trait Maps: Source {
     /// Marks the copy of `map` stale, so the next `map` asks again. Nothing for a source whose copies follow their
     /// revision alone.
     fn refresh(&self, _map: &Ref) {}
+}
+
+/// The user's record of the source's maps, kept in their account there.
+pub trait AccountMaps: Source {
+    /// What the signed-in account keeps of `map`; asked each time.
+    fn account_map(&self, map: &Ref) -> BoxFuture<'static, Result<AccountMap, Failure>>;
 }
 
 /// Discovery: the games a source has maps for, matched to the library by store id.

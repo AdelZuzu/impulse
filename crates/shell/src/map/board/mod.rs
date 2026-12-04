@@ -52,7 +52,7 @@ pub enum BoardEvent {
     Selected,
     /// A new mark's card is open: its name takes the focus.
     MarkAdded,
-    /// The open mark's place changed: dragged or typed.
+    /// The open mark changed elsewhere than in its card: dragged, typed, imported.
     MarkMoved,
     /// The view should show `to`; `close`: near enough to tell pins apart.
     Bring { to: Point, close: bool },
@@ -321,7 +321,7 @@ impl Board {
             match place {
                 Place::Map(pin) => saved.set_found(&map.pins[*pin].id, on),
                 Place::Mine(id) => saved.set_found_mine(id, on),
-            }
+            };
         }
         self.recount();
         self.filtered(cx);
@@ -364,6 +364,11 @@ impl Board {
         }
         self.watch(cx);
         cx.notify();
+    }
+
+    /// Map `id` is on screen.
+    pub fn on_screen(&self, id: &Ref) -> bool {
+        self.open && self.id.as_ref() == Some(id)
     }
 
     pub fn is_open(&self) -> bool {

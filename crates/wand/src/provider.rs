@@ -332,6 +332,20 @@ impl model::Maps for Wand {
     }
 }
 
+impl model::AccountMaps for Wand {
+    fn account_map(&self, map: &Ref) -> BoxFuture<'static, Result<model::AccountMap, Failure>> {
+        let (id, session) = (map.id().to_owned(), self.session());
+        async move {
+            let (session, transport, _) = session.await?;
+            map::account(&session, &transport, &id).await.map_err(|e| {
+                log::warn!("map {id} account: {e:#}");
+                Failure::from(e)
+            })
+        }
+        .boxed()
+    }
+}
+
 /// The tiles of the maps kept in PMTiles archives.
 impl model::Downloads for Wand {
     fn download(&self, url: &str) -> Result<Vec<u8>, Failure> {

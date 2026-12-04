@@ -337,3 +337,55 @@ fn a_pin_wears_its_own_icon_else_its_groups_and_an_icon_gone_none() {
         [chest.clone(), Some(Face::Mine("star.png".into())), chest, None]
     );
 }
+
+#[test]
+fn an_import_adds_found_and_the_accounts_pins_once_and_never_unmarks() {
+    let pin = |id: &str| Pin {
+        id: id.to_owned(),
+        at: Point { x: 0.5, y: 0.5 },
+        name: String::new(),
+        description: String::new(),
+        group: (0, 0),
+        image: None,
+        video: None,
+        position: None,
+        level: None,
+    };
+    let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0.5, y: 0.5 }, scale: (0.001, 0.001) };
+    let map = Map { pins: vec![pin("a"), pin("b")], frame: Some(frame), ..map() };
+    let account_pin = |id: &str, at: Option<Point>, position: Option<[f64; 3]>| model::AccountPin {
+        id: id.to_owned(),
+        at,
+        position,
+        name: id.to_owned(),
+        description: String::new(),
+        color: None,
+        found: true,
+    };
+    let account = model::AccountMap {
+        found: vec!["a".to_owned(), "junk".to_owned()],
+        pins: vec![
+            account_pin("flat", Some(Point { x: 0.1, y: 0.2 }), None),
+            account_pin("game", None, Some([100., 5., -200.])),
+            account_pin("nowhere", None, None),
+            account_pin("far", Some(Point { x: f64::INFINITY, y: 0. }), None),
+        ],
+    };
+    let mut saved = Saved::default();
+    saved.toggle_found("b");
+    assert_eq!(saved.import(&map, &account), Imported { found: 3, added: 2, updated: 0 });
+    assert!(saved.found("a") && saved.found("b") && !saved.found("junk"), "a union of the map's pins only");
+    let game = saved.pins().find(|pin| pin.name == "game").unwrap();
+    assert_eq!((game.at, game.position), ((0.6, 0.3), Some([100., 5., -200.])));
+    assert!(saved.view().pins_shown() && saved.pins().all(|pin| saved.found_mine(pin)));
+
+    let flat = saved.pins().find(|pin| pin.name == "flat").unwrap().id.clone();
+    saved.set_found_mine(&flat, false);
+    saved.edit_pin(&flat, PinEdit::Name("Mine now".to_owned()));
+    let game = saved.pins().find(|pin| pin.name == "game").unwrap().id.clone();
+    saved.delete_pin(&game);
+    let again = saved.import(&map, &account);
+    assert_eq!(again, Imported { found: 1, added: 0, updated: 1 }, "no copies; a deleted one stays deleted");
+    assert_eq!(saved.pins().map(|pin| pin.name.as_str()).collect::<Vec<_>>(), ["flat"]);
+    assert_eq!(saved.import(&map, &account), Imported::default());
+}

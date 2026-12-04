@@ -60,6 +60,7 @@ fn main() {
         games: Some(wand.clone()),
         trainers: Some(wand.clone()),
         maps: Some(wand.clone()),
+        account_maps: Some(wand.clone()),
         folders: Some(wand.clone()),
         overlays: Some(wand.clone()),
         downloads: Some(wand.clone()),

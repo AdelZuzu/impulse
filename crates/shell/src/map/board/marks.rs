@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use client::map::state::{PinEdit, UserPin};
+use client::map::state::{Imported, PinEdit, UserPin};
 use gpui_kit::Context;
 use i18n::Arg;
-use model::{Frame, Point, Ref};
+use model::{AccountMap, Frame, Point, Ref};
 
 use super::{Attach, Board, BoardEvent, Target, plane};
 use crate::{
@@ -132,6 +132,25 @@ impl Board {
         }
         self.select_mark(id, false, cx);
         self.filtered(cx);
+    }
+
+    /// What the user's account keeps of map `id`, taken in while it is the one shown.
+    pub fn import(&mut self, id: &Ref, account: &AccountMap, cx: &mut Context<Self>) -> Option<Imported> {
+        let Load::Ready(map) = &self.map else { return None };
+        let map = map.clone();
+        if !self.on_screen(id) {
+            return None;
+        }
+        let stamp = |board: &Self| board.open_mark().map(|mark| mark.updated);
+        let open = stamp(self);
+        let imported = self.saved_mut().import(&map, account);
+        self.recount();
+        self.filtered(cx);
+        // The open card shows what the account changed of its pin.
+        if stamp(self) != open {
+            cx.emit(BoardEvent::MarkMoved);
+        }
+        Some(imported)
     }
 
     /// Moves the user's pin `id` to `at`; a game position keeps its height.

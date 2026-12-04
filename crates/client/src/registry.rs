@@ -15,9 +15,9 @@ use futures::{
     stream::{self, BoxStream},
 };
 use model::{
-    Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Form, Game, Games, Locale, Map, MapOffer, Maps,
-    Offer, Overlays, Part, Process, Ref, Setup, SignIn, Snapshot, Source, SourceId, Step, Store, Text, Title, Titles, Trainer,
-    TrainerVersion, Trainers,
+    AccountMap, AccountMaps, Accounts, Caches, Canvas, Downloads, Failure, FailureKind, Files, Folder, Folders, Form, Game, Games, Locale,
+    Map, MapOffer, Maps, Offer, Overlays, Part, Process, Ref, Setup, SignIn, Snapshot, Source, SourceId, Step, Store, Text, Title, Titles,
+    Trainer, TrainerVersion, Trainers,
 };
 
 /// One source's capabilities, added and removed together; each is that source's own.
@@ -27,6 +27,7 @@ pub struct Capabilities {
     pub games: Option<Arc<dyn Games>>,
     pub trainers: Option<Arc<dyn Trainers>>,
     pub maps: Option<Arc<dyn Maps>>,
+    pub account_maps: Option<Arc<dyn AccountMaps>>,
     pub titles: Option<Arc<dyn Titles>>,
     pub downloads: Option<Arc<dyn Downloads>>,
     pub folders: Option<Arc<dyn Folders>>,
@@ -37,12 +38,13 @@ pub struct Capabilities {
 
 impl Capabilities {
     fn sources(&self) -> impl Iterator<Item = &dyn Source> {
-        let Self { accounts, games, trainers, maps, titles, downloads, folders, caches, overlays, setup } = self;
-        let all: [Option<&dyn Source>; 10] = [
+        let Self { accounts, games, trainers, maps, account_maps, titles, downloads, folders, caches, overlays, setup } = self;
+        let all: [Option<&dyn Source>; 11] = [
             accounts.as_deref().map(|source| source as _),
             games.as_deref().map(|source| source as _),
             trainers.as_deref().map(|source| source as _),
             maps.as_deref().map(|source| source as _),
+            account_maps.as_deref().map(|source| source as _),
             titles.as_deref().map(|source| source as _),
             downloads.as_deref().map(|source| source as _),
             folders.as_deref().map(|source| source as _),
@@ -232,6 +234,25 @@ impl Registry {
         if let Some((source, _)) = self.route(map.source(), |c| c.maps.as_ref()) {
             source.refresh(map);
         }
+    }
+
+    /// What the user calls `source`, when it keeps the user's record of its maps in their account.
+    pub fn account_maps_name(&self, source: &SourceId) -> Option<Text> {
+        let entries = self.entries();
+        entries.iter().find(|entry| entry.id == *source && entry.capabilities.account_maps.is_some()).map(|entry| entry.name.clone())
+    }
+
+    /// Asked once the user agreed to the sources' terms, as everything signed in is.
+    pub fn account_map(&self, map: &Ref) -> BoxFuture<'static, Result<AccountMap, Failure>> {
+        let Some((source, _)) = self.route(map.source(), |c| c.account_maps.as_ref()) else {
+            return future::ready(Err(unserved(map))).boxed();
+        };
+        let (opened, map) = (self.consent.opened.clone(), map.clone());
+        async move {
+            opened.await.map_err(|_| unserved(&map))?;
+            source.account_map(&map).await
+        }
+        .boxed()
     }
 
     pub fn titled(&self) -> Vec<SourceId> {

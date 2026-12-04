@@ -2,6 +2,7 @@
 //! filters), this device's; `progress.json` (found pins) and `presets/<id>.json` (the user's categories, groups, icons and
 //! pins), whose records carry ids and change stamps and a delete leaves a tombstone, so two copies can merge record by record.
 
+mod import;
 mod layers;
 mod legacy;
 mod own;
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use self::legacy::Parts;
 use self::views::Views;
 pub use self::{
+    import::Imported,
     layers::{Category, Face, Group, Layers},
     own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
     view::{Builtin, Filters, Look, View},
@@ -113,6 +115,9 @@ pub struct UserPin {
     pub media: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Imported: its id in the user's account at the map's source. A field of its own, so older builds still read the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// `stamp`s: the order pins show in, and which copy of a pin wins.
     #[serde(default)]
     pub created: u64,
@@ -148,9 +153,9 @@ impl UserPin {
         let now = stamp(0);
         let id = storage::random_hex::<16>().into();
         let (name, description) = (String::new(), String::new());
-        let (group, icon, media, origin) = (None, None, Vec::new(), None);
+        let (group, icon, media, origin, account) = (None, None, Vec::new(), None, None);
         let (created, updated, deleted) = (now, now, false);
-        Self { id, at: (at.x, at.y), position, name, description, color, group, icon, media, origin, created, updated, deleted }
+        Self { id, at: (at.x, at.y), position, name, description, color, group, icon, media, origin, account, created, updated, deleted }
     }
 
     /// The map's pin this one stands in for.
@@ -228,11 +233,13 @@ impl Saved {
         flip(&mut self.progress.get_mut().found, id);
     }
 
-    /// Marks the map's pin `id` found or not; a pin already so keeps its stamp.
-    pub fn set_found(&mut self, id: &str, on: bool) {
-        if self.found(id) != on {
+    /// Marks the map's pin `id` found or not; a pin already so keeps its stamp. Whether it changed.
+    pub fn set_found(&mut self, id: &str, on: bool) -> bool {
+        let changes = self.found(id) != on;
+        if changes {
             self.toggle_found(id);
         }
+        changes
     }
 
     /// Whether the map's pin `id` is hidden.

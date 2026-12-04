@@ -255,6 +255,8 @@ map-link-title af3b217dfadbd719
 map-link-caption 1f6984a44e107c9f
 map-link-empty 06c845f620d9e5fd
 map-refresh 7af91ec762de6c83
+map-data 3e76ae7f66df32b1
+map-import-from 359312a3fd06303f
 map-loading-tag 975f574236d43dba
 map-loading cafb7ba6404c4430
 map-loading-body 1091a2a0e4607ea4
@@ -390,6 +392,9 @@ map-this-spot 2d70c1cb2864734a
 map-pin-name-new ccead818effaa4e1
 map-teleported 83f9754d12db1ad9
 map-pin-deleted 5814823ecc21075c
+map-imported 6800ecdbdbb6c9ad
+map-import-counts a63d6386dc00b1f3
+map-import-failed 18e0aacad4f7dc55
 map-with-key e3568f9313786594
 map-keys-map 4d51111d5642ea90
 map-find ed1a3ef7a07dafca

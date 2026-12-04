@@ -96,12 +96,22 @@ impl Card {
     /// What was typed for the mark shown before goes to it first: its card may close before its field blurs.
     pub(super) fn fill_mark(&mut self, board: &Entity<Board>, window: &mut Window, cx: &mut Context<Self>) {
         self.place_mark(window, cx);
-        let board = board.read(cx);
-        self.axes_for = board.mark_target();
-        let Some(mark) = board.open_mark() else { return };
-        let (name, note) = (mark.name.clone(), mark.description.clone());
-        self.mark_name.update(cx, |input, cx| input.set_value(name, window, cx));
-        self.mark_note.update(cx, |input, cx| input.set_value(note, window, cx));
+        self.axes_for = board.read(cx).mark_target();
+        self.refill_mark(window, cx);
+    }
+
+    /// The open mark as it is now, in its fields: an edit elsewhere leaves no edit of theirs.
+    pub(super) fn refill_mark(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mark) = self.board.read(cx).open_mark() {
+            let name = (*self.mark_name.read(cx).value() != mark.name).then(|| mark.name.clone());
+            let note = (*self.mark_note.read(cx).value() != mark.description).then(|| mark.description.clone());
+            if let Some(name) = name {
+                self.mark_name.update(cx, |input, cx| input.set_value(name, window, cx));
+            }
+            if let Some(note) = note {
+                self.mark_note.update(cx, |input, cx| input.set_value(note, window, cx));
+            }
+        }
         self.fill_axes(window, cx);
     }
 

@@ -7,12 +7,13 @@ use blocking::unblock;
 use client::{
     Registry,
     library::{GameId, titles::matched},
+    map::state::Imported,
     media::{self, Media},
     storage::Paths,
 };
 use futures::StreamExt;
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Task};
-use model::{Locale, MapOffer, Ref, Snapshot, SourceId};
+use model::{Failure, Locale, MapOffer, Ref, Snapshot, SourceId};
 
 use super::{
     board::{Abilities, Board, show},
@@ -28,6 +29,7 @@ use crate::{
     ui::text::{Texts, content_locale},
 };
 
+mod import;
 mod pin_here;
 
 pub use pin_here::NewPin;
@@ -44,6 +46,8 @@ pub enum MapsEvent {
     Retile,
     /// PIN HERE WITH A SHOT in the map: whoever takes the shot answers with `pin_here`.
     PinWithShot,
+    /// IMPORT FROM's answer, for the map still shown.
+    Imported(Result<Imported, Failure>),
 }
 
 pub struct Maps {
@@ -73,6 +77,7 @@ pub struct Maps {
     // The minimap's dock is shown.
     minimap: bool,
     camera: Option<Camera>,
+    importing: Option<Task<()>>,
     _load: Task<()>,
     _forget: Task<()>,
     _offers: Task<()>,
@@ -140,6 +145,7 @@ impl Maps {
             held: None,
             minimap: false,
             camera: None,
+            importing: None,
             _load: Task::ready(()),
             _forget: Task::ready(()),
             _offers: Task::ready(()),
@@ -199,6 +205,7 @@ impl Maps {
     }
 
     pub(super) fn close(&mut self, cx: &mut Context<Self>) {
+        self.importing = None;
         self.keep_view(cx);
         self.board.update(cx, |board, cx| {
             board.save();
@@ -214,6 +221,9 @@ impl Maps {
         self.chosen = index;
         cx.notify();
         let Some(offer) = self.offers.get(index).cloned() else { return };
+        if self.held.as_ref().is_none_or(|(held, _)| *held != offer.id) {
+            self.importing = None;
+        }
         self.held = Some((offer.id.clone(), offer.revision.clone()));
         let locale = content_locale(cx);
         let shared = self.live_map.read(cx).board.read(cx).loaded(&offer.id, &locale);
