@@ -174,7 +174,6 @@ pub fn named(board: &Board, icon: Option<&IconRef>, cx: &App) -> SharedString {
     }
 }
 
-/// Drops `images` from the atlas.
 pub fn drop_images(images: &mut Images, window: &mut Window) {
     for image in images.clear() {
         let _ = window.drop_image(image);

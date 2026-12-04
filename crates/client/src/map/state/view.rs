@@ -82,7 +82,6 @@ impl Default for Look {
 }
 
 impl Filters {
-    /// Whether the group `id` is hidden.
     pub fn hides(&self, id: &Link) -> bool {
         match id {
             Link::Map(id) => self.hidden_groups.contains(id),
@@ -99,7 +98,7 @@ impl View {
         Self { filters: Filters { hidden_groups, ..Filters::default() }, ..Self::default() }
     }
 
-    /// Uses the first tile set if there is no saved choice or it no longer exists.
+    /// The chosen tile set, else the first.
     pub fn tile_set_of<'a>(&self, map: &'a Map) -> (usize, &'a TileSet) {
         map.tile_set(self.tile_set.as_deref())
     }

@@ -53,7 +53,7 @@ pub fn apps(known: impl Fn(&str) -> bool) -> Vec<App> {
     let games = gaming_packages();
     let apps = found.into_iter().map(|(store_id, Package { full, root, .. })| {
         let root = PathBuf::from(root);
-        // A GDK game's root links to the folder its files are in, on any drive: that folder is the install, as Wand's.
+        // A GDK game's root links to the folder its files are in, on any drive: that folder is the install.
         let location = games.contains(&full).then(|| final_path(&root)).flatten().unwrap_or_else(|| root.clone());
         let mut app = App::new(store_id, location.clone());
         for folder in iter::once(root).chain(folders.remove(&full).unwrap_or_default()) {

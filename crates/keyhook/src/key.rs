@@ -1,5 +1,3 @@
-//! A hotkey as RegisterHotKey matched it: modifiers of either side, exactly, and one key.
-
 use model::Chord;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 

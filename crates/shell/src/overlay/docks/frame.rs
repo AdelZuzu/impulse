@@ -100,7 +100,7 @@ pub fn below_header(mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     bounds
 }
 
-/// The 40 px scrim frame around a HUD bar button.
+/// The scrim frame around a HUD bar button.
 pub fn bar_slot(active: bool, cx: &App) -> Div {
     let tk = tokens(cx);
     div()

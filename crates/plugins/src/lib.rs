@@ -41,7 +41,7 @@ use scope::Scope;
 pub use settings::Values;
 pub use store::Store;
 
-// Far past a Rust guest's size (the MapGenie one is 170 KB).
+// Far past a Rust guest's size (a real one is about 170 KB).
 const MODULE: u64 = 16 << 20;
 // The one store a plugin keeps: its answers.
 const ANSWERS: &str = "answers";

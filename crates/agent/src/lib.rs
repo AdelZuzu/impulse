@@ -44,23 +44,20 @@ pub fn wine() -> bool {
     })
 }
 
-/// Loads `image` into `target` and starts `export` with a pointer to a copy of `arg`, which stays
-/// in the target: the thread reads it after this returns. Returns once the thread runs; the DLL
-/// stays mapped for the process's lifetime. `target` is checked against the opened process: a
-/// reused pid must not receive the DLL. A process that denies us because it runs as administrator and we do not
-/// is `Elevation`.
+/// Starts `export` with a pointer to a copy of `arg` left in the target (the thread reads it after this returns);
+/// returns once the thread runs, the DLL mapped for good. `target` is checked against the opened process so a reused
+/// pid never gets the DLL; a denial by a game run as administrator while we are not is `Elevation`.
 pub fn load(target: &Process, image: &Image, export: &str, arg: &[u8]) -> Result<()> {
     load_with(target, image, export, arg, LoadOptions::default())
 }
 
-/// Loads `image` into `target` like [`load`], with `options` applied.
 pub fn load_with(target: &Process, image: &Image, export: &str, arg: &[u8], options: LoadOptions) -> Result<()> {
     let start = inject::export(image.path(), export)?;
     let process = inject::open(target.pid).map_err(|denied| elevated::denied(target, denied))?;
     inject::load_in(&process, target, image, start, arg, options)
 }
 
-/// Loads `image` into `target` like `load` and starts no export: for a DLL whose `DllMain` does the work.
+/// `load` without an export: for a DLL whose `DllMain` does the work.
 pub fn map(target: &Process, image: &Image) -> Result<()> {
     let process = inject::open(target.pid).map_err(|denied| elevated::denied(target, denied))?;
     inject::map_in(&process, target, image)

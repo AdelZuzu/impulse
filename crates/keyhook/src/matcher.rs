@@ -52,7 +52,6 @@ impl<T> Matcher<T> {
         self.bindings = bindings.into_iter().collect();
     }
 
-    /// The modifiers held now.
     pub fn modifiers(&self) -> Modifiers {
         Modifiers::held(|vk| self.is_held(vk))
     }
@@ -61,7 +60,7 @@ impl<T> Matcher<T> {
         self.down[usize::from(vk / 64)] & (1 << (vk % 64)) != 0
     }
 
-    /// Records whether `vk` is currently held without running trigger matching.
+    /// Without matching triggers.
     pub fn track(&mut self, vk: u8, down: bool) {
         let (word, bit) = (usize::from(vk / 64), 1 << (vk % 64));
         if down {

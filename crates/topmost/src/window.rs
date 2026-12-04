@@ -1,6 +1,5 @@
-//! The window calls that put Impulse over the game and give the game the input back. Window handles are
-//! `isize`s, as they cross threads. Call them outside GPUI updates: our own window's messages run its
-//! callbacks at once.
+//! Window calls that put Impulse over the game and give it the input back. Handles are `isize` to cross threads.
+//! Call outside GPUI updates: our own window's messages run its callbacks at once.
 
 use std::{mem, ptr};
 
@@ -54,7 +53,6 @@ pub fn is_window(window: isize) -> bool {
     unsafe { IsWindow(window as HWND) != 0 }
 }
 
-/// Minimized to the taskbar.
 pub fn is_minimized(window: isize) -> bool {
     // SAFETY: any value is a valid question.
     unsafe { IsIconic(window as HWND) != 0 }
@@ -77,9 +75,9 @@ fn visible_of(pid: u32) -> Vec<(isize, bool, i64)> {
         // SAFETY: `found` is the `(pid, windows)` below, alive for the whole enumeration.
         let (pid, windows) = unsafe { &mut *(found as *mut (u32, Vec<(isize, bool, i64)>)) };
         let mut owner = 0;
-        // SAFETY: RECT is plain integers, so all zeros is a valid value.
+        // SAFETY: an all-zero RECT is valid.
         let mut rect: RECT = unsafe { mem::zeroed() };
-        // SAFETY: plain Win32 calls on a window Windows just named; `owner` and `rect` outlive them.
+        // SAFETY: a window Windows just named; `owner` and `rect` outlive the calls.
         let ours = unsafe {
             GetWindowThreadProcessId(window, &mut owner) != 0
                 && owner == *pid
@@ -105,9 +103,9 @@ fn visible_of(pid: u32) -> Vec<(isize, bool, i64)> {
 pub fn exclusive(game: isize) -> bool {
     let Some(monitor) = monitor_of(game) else { return false };
     let mut state = 0;
-    // SAFETY: RECT is plain integers, so all zeros is a valid value.
+    // SAFETY: an all-zero RECT is valid.
     let mut rect: RECT = unsafe { mem::zeroed() };
-    // SAFETY: plain Win32 calls; `state` and `rect` outlive them, and a gone window fails them.
+    // SAFETY: `state` and `rect` outlive the calls; a gone window fails them.
     let fullscreen = unsafe {
         GetForegroundWindow() == game as HWND
             && SHQueryUserNotificationState(&mut state) == 0
@@ -170,8 +168,8 @@ unsafe fn monitor_info(window: HWND) -> Option<(HMONITOR, Area)> {
     }
 }
 
-// Windows lets only the process with the last input take it: back over an armed game that is the game's.
-// Sharing the input of the window in front for the call is the usual way past that.
+// Only the process with the last input may take the foreground (over an armed game, the game's);
+// attaching to the front window's input for the call gets past that.
 unsafe fn take_input(window: HWND) {
     // SAFETY: plain Win32 calls; the attachment is undone before returning, and `empty` outlives its call.
     unsafe {
@@ -226,15 +224,14 @@ pub fn put_away(window: isize, away: Away) {
     unsafe { ShowWindow(window as HWND, show) };
 }
 
-/// Moves and sizes `window`, keeping its place in the z-order.
+/// Keeps its place in the z-order.
 pub fn resize(window: isize, Area { left, top, width, height }: Area) {
     // SAFETY: a gone window fails it.
     unsafe { SetWindowPos(window as HWND, ptr::null_mut(), left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
-/// Posts a mouse message to `window` as if given there; any other message, keys too (the HUD's come from the
-/// keyboard hook), is dropped. A wheel's point is relative to the client area, as the other mouse messages have it:
-/// Win32 wants a screen one there.
+/// Posts a mouse message to `window`; any other message is dropped (the HUD's keys come from the keyboard hook).
+/// A wheel's point comes client-relative like the other mouse messages; Win32 wants it on the screen.
 pub fn post_input(window: isize, message: u32, wparam: usize, lparam: isize) {
     let lparam = match message {
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
@@ -291,9 +288,9 @@ pub fn monitor_of(window: isize) -> Option<Monitor> {
 pub fn client_area(window: isize) -> Option<Area> {
     let window = window as HWND;
     let mut origin = POINT { x: 0, y: 0 };
-    // SAFETY: RECT is plain integers, so all zeros is a valid value.
+    // SAFETY: an all-zero RECT is valid.
     let mut rect: RECT = unsafe { mem::zeroed() };
-    // SAFETY: plain Win32 calls; `origin` and `rect` outlive them, and a gone window fails them.
+    // SAFETY: `origin` and `rect` outlive the calls; a gone window fails them.
     let known = unsafe { GetClientRect(window, &mut rect) != 0 && ClientToScreen(window, &mut origin) != 0 };
     known.then_some(Area { left: origin.x, top: origin.y, width: rect.right - rect.left, height: rect.bottom - rect.top })
 }
@@ -330,11 +327,10 @@ pub fn hide(window: isize) {
     unsafe { ShowWindow(window as HWND, SW_HIDE) };
 }
 
-/// Our `window` in front with the input, shown if hidden in the tray, restored if minimized: from a hooked press too
-/// (`take_input`).
+/// Our `window` in front with the input, from the tray or minimized; works from a hooked press too (`take_input`).
 pub fn bring(window: isize) {
     let window = window as HWND;
-    // SAFETY: plain Win32 calls on a window that may be gone, which they report as failures.
+    // SAFETY: a gone window fails them.
     unsafe {
         ShowWindow(window, if IsIconic(window) != 0 { SW_RESTORE } else { SW_SHOW });
         take_input(window);
@@ -344,7 +340,7 @@ pub fn bring(window: isize) {
 /// Gives the input back to `game`, restored if it minimized itself.
 pub fn give_back(game: isize) {
     let game = game as HWND;
-    // SAFETY: plain Win32 calls on a window that may be gone, which they report as failures.
+    // SAFETY: a gone window fails them.
     unsafe {
         if IsWindow(game) == 0 {
             return;

@@ -54,7 +54,6 @@ pub(super) struct Docks {
 }
 
 impl Docks {
-    /// A missing or damaged file means the first layout.
     pub fn load(paths: &Paths, specs: &'static [&'static Spec]) -> Self {
         Self { placed: Stored::load(paths.docks()), specs, grab: None }
     }

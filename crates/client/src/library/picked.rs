@@ -30,7 +30,7 @@ pub struct Picked {
     version: u64,
 }
 
-/// Read-only projection of `Picked` passed to background scans without write authority.
+/// Read-only `Picked` for background scans.
 #[derive(Clone)]
 pub struct PickedSnapshot {
     games: BTreeMap<GameId, Exe>,

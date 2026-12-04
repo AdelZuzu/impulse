@@ -29,7 +29,6 @@ const DEPTH: usize = 6;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
     root: PathBuf,
-    /// Empty for a folder that is not named `app-<version>`.
     version: Vec<u32>,
 }
 

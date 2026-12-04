@@ -125,8 +125,7 @@ async fn from_wand(t: &Transport) -> Result<Session> {
     sign_in(t, wand.expose()).await
 }
 
-/// The account's own sign-in, as Wand's form does it, kept as a new session; `turnstile` is a token from
-/// `Transport::challenge`.
+/// The account's own sign-in, kept as a new session; `turnstile` is a token from `Transport::challenge`.
 pub async fn log_in(t: &Transport, data_dir: PathBuf, username: &str, password: &str, turnstile: &str) -> Result<Session> {
     let form = [
         ("grant_type", "app_password"),

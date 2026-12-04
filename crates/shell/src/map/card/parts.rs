@@ -161,7 +161,6 @@ pub(super) fn section(cx: &App) -> Div {
     v_flex().px(tk.u(2.)).pt(tk.u(2.5)).border_t_1().border_color(tk.color.stroke_1)
 }
 
-/// A section's name.
 pub(super) fn named(title: Key, cx: &App) -> impl IntoElement + use<> {
     let tk = tokens(cx);
     text(Text::Meta, t(cx, title), cx).px(tk.u(1.5)).pb(tk.u(1.)).text_color(tk.color.text_3)

@@ -16,7 +16,6 @@ pub(super) struct Flag {
     pub(super) updated: u64,
 }
 
-/// Flags by id.
 pub(super) type Flags = HashMap<String, Flag>;
 
 pub(super) fn is_on(flags: &Flags, id: &str) -> bool {

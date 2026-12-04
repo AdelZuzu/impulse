@@ -167,7 +167,6 @@ impl CheatList {
         self.trainers.update(cx, |trainers, cx| trainers.toggle_pin(&game, index, cx));
     }
 
-    /// `section`: its id and title.
     fn section(&self, at: usize, (id, title): (&str, SharedString), count: usize, fold: Option<bool>, cx: &Context<Self>) -> Div {
         let tk = tokens(cx);
         let id = id.to_owned();

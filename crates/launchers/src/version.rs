@@ -107,7 +107,7 @@ fn unix((year, month, day): (i64, i64, i64), (hour, minute, second): (i64, i64, 
 }
 
 /// The last write time. A file a package's driver refuses even to open gives its folder's entry's (std's fallback on a
-/// denied open, as .NET's that Wand reads with).
+/// denied open, as .NET's).
 fn modified(path: &Path) -> Option<u32> {
     let time = fs::metadata(path).ok()?.modified().ok()?;
     u32::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()

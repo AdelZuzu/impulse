@@ -70,8 +70,7 @@ impl EventEmitter<BoardEvent> for Board {}
 
 pub struct Board {
     paths: Paths,
-    // The shown map's, which its saved state is kept under, and the locale it was asked in: boards share a copy only
-    // when they asked for the same.
+    // The shown map's (its saved state is kept under it) and its locale: boards share a copy only when both match.
     id: Option<Ref>,
     locale: Option<Locale>,
     pub map: Load<Rc<Map>>,
@@ -92,7 +91,7 @@ pub struct Board {
     pub selected: Option<usize>,
     // The group whose places the sidebar lists; the map dims the other groups' pins.
     scope: Option<Scope>,
-    // FROM PACKS: the open group lists only what the packs on change.
+    // FROM PACKS: the open group lists only what the enabled packs change.
     packs_only: bool,
     // The user's own pin whose card is open.
     pub mark: Option<Rc<str>>,
@@ -388,7 +387,6 @@ impl Board {
         cx.notify();
     }
 
-    /// Map `id` is on screen.
     pub fn on_screen(&self, id: &Ref) -> bool {
         self.open && self.id.as_ref() == Some(id)
     }

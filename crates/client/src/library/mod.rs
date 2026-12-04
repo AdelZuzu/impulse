@@ -186,7 +186,6 @@ impl Release {
     }
 }
 
-/// Outcome of forgetting a game's picked executable in `Library::forget`.
 pub enum Forgotten {
     Missing,
     Switched,

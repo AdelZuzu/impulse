@@ -94,7 +94,6 @@ pub fn newest(data_dir: &Path) -> Option<Install> {
     install::newest_in(&root(data_dir))
 }
 
-/// Whether `install` is in our copy.
 pub fn is_ours(data_dir: &Path, install: &Install) -> bool {
     match (fs::canonicalize(install.root()), fs::canonicalize(root(data_dir))) {
         (Ok(install), Ok(ours)) => install.starts_with(ours),

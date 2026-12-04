@@ -67,7 +67,7 @@ pub(super) fn refused(e: anyhow::Error) -> anyhow::Error {
     e.context(Failure::new(FailureKind::SignedOut).saying(text(words)))
 }
 
-/// Ends an access token, as Wand does on sign-out.
+/// Ends an access token, as a sign-out does.
 pub(super) async fn revoke(t: &Transport, token: &str) -> Result<()> {
     let status = t.fetch(request("DELETE", "/auth/token", Some(token), None)).await?.status;
     ensure!((200..300).contains(&status), "{}: HTTP {status}", target("DELETE", "/auth/token"));

@@ -77,8 +77,7 @@ impl Setting {
 
     /// Checks `path` and applies it (blocking), unless a newer call was made meanwhile; a failed write
     /// only costs the next start. The newest install is the default: choosing it, or a folder in it,
-    /// clears the choice to keep following updates. Our copy is no choice either: it is what runs without one.
-    /// (A pick of it shows it and saves nothing.)
+    /// clears the choice to keep following updates. Our copy is no choice either: a pick of it saves nothing.
     pub fn set(&self, call: u64, path: PathBuf) -> Folder {
         let installs = install::installs();
         let found = install::resolve(&path);

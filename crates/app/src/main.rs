@@ -68,7 +68,6 @@ fn main() {
         caches: Some(wand),
         ..Capabilities::default()
     });
-    // The crate, not this module of the same name.
     let store = ::plugins::Store::new(paths.plugins(), paths.plugin_lock(), paths.plugin_cache());
     let plugins = Arc::new(client::plugins::Plugins::new(Arc::new(Host(store)), registry.clone()));
     plugins.start();

@@ -54,7 +54,6 @@ const ICONS: [(&str, Icon); 12] = [
     ("ghost", Icon::Ghost),
     ("crown", Icon::Crown),
 ];
-/// What a new collection shows until the user picks.
 pub const DEFAULT_ICON: &str = ICONS[0].0;
 const TILE: f32 = 44.;
 
@@ -303,7 +302,6 @@ impl Render for CollectionEditor {
     }
 }
 
-/// A captioned part of the editor.
 fn part(caption: SharedString, cx: &App) -> Div {
     v_flex().gap(tokens(cx).u(2.)).child(eyebrow(caption, cx))
 }

@@ -72,7 +72,7 @@ fn judge(policy: &Policy) -> Reach {
 /// What traffic a rule covers, as the policy lists it.
 #[derive(Default)]
 struct Scope {
-    /// None: every program.
+    /// Empty: every program.
     app: String,
     protocol: i32,
     ports: String,

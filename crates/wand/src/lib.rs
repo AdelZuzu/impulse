@@ -1,5 +1,5 @@
 //! Everything WeMod/Wand: its API through the browser bridge, the session handed off from Wand,
-//! the catalog, trainer metadata and DLLs, Wand's install, and the Tophat host. Read `CLAUDE.md`.
+//! the catalog, trainer metadata and DLLs, Wand's install, and the Tophat host.
 
 mod attach;
 mod binary;

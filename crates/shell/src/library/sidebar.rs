@@ -332,7 +332,6 @@ impl Render for Sidebar {
         // The rail has no filter: what was typed waits for the list's return.
         let query = if rail { String::new() } else { self.filter.read(cx).value().to_lowercase() };
         let games = self.library.read(cx).games().to_vec();
-        // Favorites first; the numbers follow that order and stay through the filter.
         let (starred, rest): (Vec<_>, Vec<_>) = games.iter().partition(|game| (self.marks)(&game.id, cx).favorite);
         self.refresh_away(cx);
         let away = &self.away;
