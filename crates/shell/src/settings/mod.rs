@@ -127,6 +127,8 @@ pub struct Prefs {
     pub remote: bool,
     /// The first-launch notice about the account data was accepted.
     pub disclaimer_seen: bool,
+    /// The map's tour ran once by itself.
+    pub map_tour_seen: bool,
     /// The overlay no longer asks about an exclusive fullscreen game.
     pub skip_exclusive_warning: bool,
     /// LAUNCH no longer asks about a build newer than the trainer's.

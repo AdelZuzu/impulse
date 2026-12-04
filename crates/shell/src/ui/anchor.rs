@@ -15,3 +15,13 @@ pub const REMOTE: Anchor = Anchor::new("remote");
 /// The status bar's links: GitHub, Discord, a bug report, support.
 pub const LINKS: Anchor = Anchor::new("links");
 pub const HELP: Anchor = Anchor::new("help");
+/// The map's VIEW row.
+pub const MAP_VIEW: Anchor = Anchor::new("map-view");
+/// The map sidebar's tree or list.
+pub const MAP_TREE: Anchor = Anchor::new("map-tree");
+pub const MAP_LAYERS: Anchor = Anchor::new("map-layers");
+pub const MAP_MORE: Anchor = Anchor::new("map-more");
+// In `⋯`.
+pub const MAP_PIN_HERE: Anchor = Anchor::new("map-pin-here");
+pub const MAP_DATA: Anchor = Anchor::new("map-data");
+pub const MAP_TOUR: Anchor = Anchor::new("map-tour");

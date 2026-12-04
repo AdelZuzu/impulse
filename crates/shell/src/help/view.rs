@@ -60,7 +60,10 @@ impl Render for Help {
         let tk = tokens(cx);
         let query = open.filter.read(cx).value().to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();
-        let tours = TOURS.iter().enumerate().filter(|(_, guided)| found(&words, guided.title, guided.keywords, cx));
+        let tours = TOURS
+            .iter()
+            .enumerate()
+            .filter(|(_, guided)| guided.keywords.is_some_and(|keywords| found(&words, guided.title, keywords, cx)));
         let tours: Vec<_> = tours.map(|(at, guided)| self.tour_row(at, guided, cx).into_any_element()).collect();
         let answers = ANSWERS.iter().enumerate().filter(|(_, answer)| found(&words, answer.title, answer.keywords, cx));
         let answers: Vec<_> =

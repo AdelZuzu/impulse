@@ -28,7 +28,7 @@ use gpui_kit::{
 use model::Map;
 use tweak_ui::{
     Text, tokens,
-    widgets::{Check, Checkbox, Edge, Press, bar, clipped, control, icon, list_row, text},
+    widgets::{Check, Checkbox, Edge, Press, anchor, bar, clipped, control, icon, list_row, text},
 };
 
 use super::{
@@ -40,7 +40,7 @@ use super::{
 use crate::{
     Load,
     ui::{
-        Look,
+        Look, anchor,
         assets::Icon,
         key,
         text::{Texts, t},
@@ -209,7 +209,7 @@ impl Render for Sidebar {
         let scroll =
             v_flex().id("map-sidebar").flex_1().min_h_0().overflow_y_scroll().child(v_flex().flex_none().pb(tk.u(2.5)).children(body));
         let scroll = match &board.map {
-            Load::Ready(map) => self.with_menu(scroll, map, board, cx).into_any_element(),
+            Load::Ready(map) => anchor(anchor::MAP_TREE, self.with_menu(scroll, map, board, cx)).into_any_element(),
             _ => scroll.into_any_element(),
         };
         bar(Edge::Right, cx)

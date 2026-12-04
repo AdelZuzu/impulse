@@ -13,7 +13,7 @@ use model::Map;
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Press, Size, Variant, button, checkbox, clipped, control, icon, icon_button, input as bare, keycap, list_row, pressable,
+        Press, Size, Variant, anchor, button, checkbox, clipped, control, icon, icon_button, input as bare, keycap, list_row, pressable,
         progress as progress_bar, segmented, switch, text,
     },
 };
@@ -25,6 +25,7 @@ use crate::{
         views::{self, ViewPicker},
     },
     ui::{
+        anchor,
         assets::Icon,
         input::slash,
         key,
@@ -102,7 +103,9 @@ impl Sidebar {
             Current::Pack { changed, .. } => changed.then_some(false),
             _ => None,
         };
-        v_flex().child(row).children(changed.map(|own| views::changed(&self.board, &self.views, own, &self.focus, cx)))
+        v_flex()
+            .child(anchor(anchor::MAP_VIEW, row))
+            .children(changed.map(|own| views::changed(&self.board, &self.views, own, &self.focus, cx)))
     }
 
     /// Back to the tree under the group's crumb; ON MAP for the whole group and SHOW ONLY THIS.

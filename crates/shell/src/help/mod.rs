@@ -1,5 +1,5 @@
 //! HELP: the tours the kit's runner plays over the window and the answers, found in one dialog; the onboarding tour
-//! runs by itself once on a fresh install.
+//! runs by itself once on a fresh install, the map's from the map.
 
 mod guide;
 mod tours;
@@ -8,22 +8,22 @@ mod view;
 use gpui_kit::{App, AppContext, Context, Deferred, Entity, Subscription, Window, component::input::InputState};
 use tweak_ui::{
     tour::{Tour, Tours},
-    widgets::DialogHandle,
+    widgets::{DialogHandle, Dialogs},
 };
 
 use crate::{
-    library::Library,
-    trainer::Trainers,
+    settings::Settings,
     ui::{
         dialog::{show, titled},
         input::filter_input,
         key,
     },
 };
-use guide::Bridge;
+pub use guide::Bridge;
 
 pub struct Help {
     tours: Entity<Tours>,
+    settings: Entity<Settings>,
     /// A fresh install whose onboarding has not run.
     onboard: bool,
     open: Option<Open>,
@@ -39,22 +39,13 @@ struct Open {
 }
 
 impl Help {
-    /// `fresh`: no notice was accepted before this start. `remote`: the build has the remote panel. `main` closes what
-    /// lies over the page.
-    pub fn new(
-        library: Entity<Library>,
-        trainers: Entity<Trainers>,
-        remote: bool,
-        fresh: bool,
-        main: impl Fn(&mut Window, &mut App) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let bridge = Bridge { library, trainers, remote, main };
+    pub fn new(bridge: Bridge, settings: Entity<Settings>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tours = cx.new(|cx| Tours::new(bridge, window, cx));
         // Whoever reads `touring` observes HELP.
         cx.observe(&tours, |_, _, cx| cx.notify()).detach();
-        Self { tours, onboard: fresh, open: None, dialog: None }
+        // Made with the page: no notice was accepted yet in this start.
+        let onboard = !settings.read(cx).prefs().disclaimer_seen;
+        Self { tours, settings, onboard, open: None, dialog: None }
     }
 
     /// The runner, over everything the window draws.
@@ -75,6 +66,20 @@ impl Help {
     pub fn onboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.onboard) {
             self.start(&tours::ONBOARDING, window, cx);
+        }
+    }
+
+    /// The map's tour, over the big map shown. Not `asked`, it runs once (`Prefs::map_tour_seen`) and waits while the
+    /// onboarding is due, a tour runs or a dialog is up.
+    pub fn map_tour(&mut self, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = self.settings.read(cx).prefs().map_tour_seen;
+        let busy = self.onboard || self.touring(cx) || Dialogs::of(window, cx).is_some_and(|dialogs| dialogs.any_open(cx));
+        if !asked && (seen || busy) {
+            return;
+        }
+        self.start(&tours::MAP_TOUR, window, cx);
+        if !seen {
+            self.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.map_tour_seen = true, cx));
         }
     }
 

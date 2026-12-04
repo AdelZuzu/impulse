@@ -13,7 +13,7 @@ use i18n::{Arg, Key};
 use model::Map;
 use tweak_ui::{
     Radius, Text, tokens,
-    widgets::{Press, Side, WithTip, control as kit_control, icon, pop, radio_group, rule, switch, text, tip},
+    widgets::{Anchor, Press, Side, WithTip, anchor_if, control as kit_control, icon, pop, radio_group, rule, switch, text, tip},
 };
 
 use super::{Menu, Stage, input::KEY_ZOOM};
@@ -27,6 +27,7 @@ use crate::{
         plain,
     },
     ui::{
+        anchor,
         assets::Icon,
         key,
         menu::{menu_row, menu_title},
@@ -109,7 +110,7 @@ impl Stage {
                 // Off, it stays focusable: a focus that goes with it would leave the map's keys.
                 .on_press(cx.listener(|stage, _, _, cx| stage.toggle_follow(cx)))
                 .when(board.player.is_none(), |follow| follow.unavailable());
-            plate(self.follow, vec![(follow, hint)], cx)
+            plate(self.follow, vec![(follow, hint, None)], cx)
         });
         let zoom = map.map(|_| {
             let (zoom_in, zoom_out) = (t(cx, key::MAP_ZOOM_IN), t(cx, key::MAP_ZOOM_OUT));
@@ -117,11 +118,13 @@ impl Stage {
                 control("map-zoom-in", zoom_in.clone(), Icon::Plus, false, Corner::Top, cx)
                     .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(KEY_ZOOM, cx))),
                 zoom_in,
+                None,
             );
             let zoom_out = (
                 control("map-zoom-out", zoom_out.clone(), Icon::Minus, false, Corner::Bottom, cx)
                     .on_press(cx.listener(|stage, _, _, cx| stage.key_zoom(1. / KEY_ZOOM, cx))),
                 zoom_out,
+                None,
             );
             plate(false, vec![zoom_in, zoom_out], cx)
         });
@@ -131,14 +134,14 @@ impl Stage {
             let button = control("map-layers", name.clone(), Icon::Layers, layers_open, Corner::Top, cx)
                 .aria_expanded(layers_open)
                 .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::Layers, window, cx)));
-            (button, name)
+            (button, name, Some(anchor::MAP_LAYERS))
         });
         let name = t(cx, key::MAP_MORE);
         let corner = if map.is_some() { Corner::Bottom } else { Corner::All };
         let dots = control("map-more", name.clone(), Icon::More, more_open, corner, cx)
             .aria_expanded(more_open)
             .on_press(cx.listener(|stage, _, window, cx| stage.toggle_menu(Menu::More, window, cx)));
-        let dots = (dots, name);
+        let dots = (dots, name, Some(anchor::MAP_MORE));
         let menus = plate(layers_open || more_open, layers.into_iter().chain([dots]).collect(), cx);
         let menu = match (self.menu, map) {
             (Menu::Layers, Some(map)) => Some(layers_menu(map, board, cx).into_any_element()),
@@ -263,8 +266,8 @@ fn control(id: &'static str, name: SharedString, glyph: Icon, on: bool, corner: 
 }
 
 /// One panel for its buttons, a hairline between them: a panel each would be a glass each, seamed where they meet. Each
-/// button's tip opens toward the map.
-fn plate(on: bool, buttons: Vec<(Stateful<Div>, SharedString)>, cx: &App) -> Div {
+/// button's tip opens toward the map; a tour finds one by its anchor.
+fn plate(on: bool, buttons: Vec<(Stateful<Div>, SharedString, Option<Anchor>)>, cx: &App) -> Div {
     let tk = tokens(cx);
     let hairline = tk.material.pop.stroke;
     pop(cx)
@@ -274,8 +277,8 @@ fn plate(on: bool, buttons: Vec<(Stateful<Div>, SharedString)>, cx: &App) -> Div
         .h(px(BUTTON * buttons.len() as f32))
         .flex()
         .flex_col()
-        .children(buttons.into_iter().enumerate().map(|(at, (button, hint))| {
+        .children(buttons.into_iter().enumerate().map(|(at, (button, hint, target))| {
             let button = button.flex_1().w_full().when(at > 0, |button| button.border_t_1().border_color(hairline));
-            button.tip(tip(hint).side(Side::Left))
+            anchor_if(target, button.tip(tip(hint).side(Side::Left)))
         }))
 }

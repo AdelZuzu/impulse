@@ -31,7 +31,7 @@ use crate::{
     account::Account,
     cheats::CheatList,
     crash,
-    help::Help,
+    help::{Bridge, Help},
     hotkeys::{HotkeySettings, Hotkeys, hotkeys_scope},
     input::Input,
     library::{GamePicker, Library, Marks, Sidebar, sidebar_edge, vacant},
@@ -114,7 +114,6 @@ impl Page {
         let sources = cx.new(|cx| Sources::new(&registry, cx));
         let settings = cx.new(|cx| Settings::new(&paths, registry.clone(), &sources, cx));
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
-        let fresh = !settings.read(cx).prefs().disclaimer_seen;
         let disclaimer = cx.new(|cx| Disclaimer::new(settings.clone(), registry.clone(), window, cx));
         let setup = cx.new(|cx| Setup::new(registry.clone(), &sources, cx));
         let folders = cx.new(|cx| Folders::new(registry.clone(), &setup, cx));
@@ -156,12 +155,12 @@ impl Page {
         cx.observe(&hotkeys, |_, _, cx| cx.notify()).detach();
         let pin_caps = pin_caps(&layer, &hotkeys, &trainers, cx);
         let map = cx.new(|cx| MapView::new(maps.clone(), &library, &paths, pin_caps, window, cx));
-        cx.subscribe_in(&map, window, |page, map, _: &MapEvent, window, cx| {
+        cx.subscribe_in(&map, window, |page, map, event: &MapEvent, window, cx| match event {
+            MapEvent::Up => page.help.update(cx, |help, cx| help.map_tour(false, window, cx)),
+            MapEvent::Tour => page.help.update(cx, |help, cx| help.map_tour(true, window, cx)),
             // Over a game the map is a dock, and Escape's last step leaves the overlay.
-            if page.layer.read(cx).is_over() {
-                return page.layer.read(cx).leave();
-            }
-            map.update(cx, |map, cx| map.hide(window, cx));
+            MapEvent::Close if page.layer.read(cx).is_over() => page.layer.read(cx).leave(),
+            MapEvent::Close => map.update(cx, |map, cx| map.hide(window, cx)),
         })
         .detach();
         let cheat_list =
@@ -192,14 +191,17 @@ impl Page {
             page.settings_view.update(cx, |view, cx| view.close(window, cx));
         })
         .detach();
-        let help = {
-            let (page, map) = (cx.weak_entity(), map.clone());
-            let main = move |window: &mut Window, cx: &mut App| {
-                page.update(cx, |page, cx| page.clear(window, cx)).ok();
-                map.update(cx, |map, cx| map.hide(window, cx));
-            };
-            cx.new(|cx| Help::new(library.clone(), trainers.clone(), remote_view.is_some(), fresh, main, window, cx))
+        let bridge = Bridge {
+            library: library.clone(),
+            trainers: trainers.clone(),
+            map: map.clone(),
+            remote: remote_view.is_some(),
+            clear: Box::new({
+                let page = cx.weak_entity();
+                move |window: &mut Window, cx: &mut App| _ = page.update(cx, |page, cx| page.clear(window, cx))
+            }),
         };
+        let help = cx.new(|cx| Help::new(bridge, settings.clone(), window, cx));
         let marks = {
             let (trainers, runs) = (trainers.clone(), runs.clone());
             move |game: &GameId, cx: &App| Marks {

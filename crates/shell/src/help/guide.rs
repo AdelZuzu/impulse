@@ -3,41 +3,53 @@
 use gpui_kit::{App, Entity, SharedString, Window};
 use tweak_ui::tour::{Fact, Guide, Route, Says};
 
-use super::tours::{self, MAIN, MODS, NO_MODS, NO_REMOTE};
+use super::tours::{self, MAIN, MAP, MODS, NO_MODS, NO_PIN_HERE, NO_REMOTE};
 use crate::{
     library::Library,
+    map::MapView,
     trainer::Trainers,
     ui::{key, text::t},
 };
 
-pub(super) struct Bridge<Main> {
+type Clear = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// What the tours read and where they take the user, given by `Page`.
+pub struct Bridge {
     pub library: Entity<Library>,
     pub trainers: Entity<Trainers>,
+    pub map: Entity<MapView>,
+    /// The build has the remote panel.
     pub remote: bool,
     /// Closes what lies over the page: `Page`'s to know.
-    pub main: Main,
+    pub clear: Clear,
 }
 
-impl<Main> Bridge<Main> {
+impl Bridge {
     fn mods(&self, cx: &App) -> bool {
         let game = self.library.read(cx).opened();
         game.and_then(|game| self.trainers.read(cx).sheet(&game.id)).is_some_and(|sheet| !sheet.cheats.is_empty())
     }
 }
 
-impl<Main: Fn(&mut Window, &mut App) + 'static> Guide for Bridge<Main> {
+impl Guide for Bridge {
     fn holds(&self, fact: Fact, cx: &App) -> bool {
         match fact {
             MODS => self.mods(cx),
             NO_MODS => !self.mods(cx),
             NO_REMOTE => !self.remote,
+            NO_PIN_HERE => !self.map.read(cx).offers_pin_here(cx),
             _ => false,
         }
     }
 
     fn go(&self, route: Route, window: &mut Window, cx: &mut App) {
-        if route == MAIN {
-            (self.main)(window, cx);
+        match route {
+            MAIN => {
+                (self.clear)(window, cx);
+                self.map.update(cx, |map, cx| map.hide(window, cx));
+            }
+            MAP => self.map.update(cx, |map, cx| map.make_room(window, cx)),
+            _ => {}
         }
     }
 

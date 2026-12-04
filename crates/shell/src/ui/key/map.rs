@@ -12,6 +12,7 @@ pub const MAP_LINK_TITLE: Key = Key("map-link-title");
 pub const MAP_LINK_CAPTION: Key = Key("map-link-caption");
 pub const MAP_LINK_EMPTY: Key = Key("map-link-empty");
 pub const MAP_REFRESH: Key = Key("map-refresh");
+pub const MAP_TOUR: Key = Key("map-tour");
 pub const MAP_DATA: Key = Key("map-data");
 pub const MAP_IMPORT_FROM: Key = Key("map-import-from");
 pub const MAP_LOADING_TAG: Key = Key("map-loading-tag");

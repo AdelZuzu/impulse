@@ -32,7 +32,7 @@ use gpui_kit::{
     px,
 };
 use i18n::Arg;
-use model::{Group, Map, MapOffer, Pin, Region};
+use model::{Group, Map, MapOffer, Pin, Ref, Region};
 use rustc_hash::FxHashSet;
 use tweak_ui::{
     Role, Text, tokens,
@@ -40,6 +40,7 @@ use tweak_ui::{
 };
 
 use crate::{
+    Load,
     library::{Library, LibraryEvent},
     ui::{
         assets::Icon,
@@ -54,7 +55,7 @@ use keys::{CONTEXT, CloseMap, FindPlace, NextMedia, PreviousMedia, ToggleSidebar
 pub use link::TitlePicker;
 pub use live::LiveMap;
 pub use maps::{Maps, MapsEvent, NewPin};
-use more::More;
+use more::{More, TourAsked};
 use packs::CompareBar;
 use panel::{linkable, linked, unlink};
 pub use panel::{map_panel, paneled};
@@ -72,6 +73,10 @@ const CONTROLS: f32 = BUTTON * 5. + 16.;
 
 pub enum MapEvent {
     Close,
+    /// A map is up in the modal.
+    Up,
+    /// MAP TOUR, from `⋯`.
+    Tour,
 }
 
 impl EventEmitter<MapEvent> for MapView {}
@@ -86,10 +91,13 @@ pub struct MapView {
     card: Entity<Card>,
     reminder: Entity<Reminder>,
     compare: Entity<CompareBar>,
+    more: Entity<More>,
     linker: Entity<TitlePicker>,
     sidebar_open: bool,
     // In a dock, whose frame closes it.
     docked: bool,
+    // The map `MapEvent::Up` was told for.
+    up: Option<Ref>,
     focus: FocusHandle,
 }
 
@@ -119,7 +127,11 @@ impl MapView {
             cx.notify();
         })
         .detach();
-        cx.observe(&board, |_, _, cx| cx.notify()).detach();
+        cx.observe(&board, |view, _, cx| {
+            view.tell_up(cx);
+            cx.notify();
+        })
+        .detach();
         // What the map did where no view shows it.
         cx.subscribe_in(&board, window, |_, _, event: &BoardEvent, window, cx| {
             let note = match event {
@@ -134,7 +146,8 @@ impl MapView {
         .detach();
         let focus = cx.focus_handle();
         let more = cx.new(|cx| More::new(maps.clone(), pin_caps, focus.clone(), window, cx));
-        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more, cx));
+        cx.subscribe(&more, |_, _, _: &TourAsked, cx| cx.emit(MapEvent::Tour)).detach();
+        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more.clone(), cx));
         cx.subscribe_in(&maps, window, |view, _, event: &MapsEvent, window, cx| match event {
             MapsEvent::Retile => view.stage.update(cx, |stage, cx| stage.retile(cx)),
             MapsEvent::PinWithShot => {}
@@ -162,7 +175,45 @@ impl MapView {
         let camera = stage.downgrade();
         maps.update(cx, |maps, _| maps.set_camera(move |cx| camera.upgrade().and_then(|stage| stage.read(cx).view())));
         let library = library.clone();
-        Self { maps, library, board, stage, sidebar, card, reminder, compare, linker, sidebar_open: true, docked: false, focus }
+        Self {
+            maps,
+            library,
+            board,
+            stage,
+            sidebar,
+            card,
+            reminder,
+            compare,
+            more,
+            linker,
+            sidebar_open: true,
+            docked: false,
+            up: None,
+            focus,
+        }
+    }
+
+    /// Where the map's tour starts: the stage's menu closed, the sidebar shown.
+    pub fn make_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
+        self.sidebar_open = true;
+        cx.notify();
+    }
+
+    /// `MapEvent::Up` once per map up in the modal.
+    fn tell_up(&mut self, cx: &mut Context<Self>) {
+        let board = self.board.read(cx);
+        let shown = !self.docked && self.maps.read(cx).is_open(cx) && matches!(board.map, Load::Ready(_));
+        let up = board.id().filter(|_| shown).cloned();
+        if up.is_some() && up != self.up {
+            cx.emit(MapEvent::Up);
+        }
+        self.up = up;
+    }
+
+    /// Whether `⋯` offers PIN HERE on the map shown.
+    pub fn offers_pin_here(&self, cx: &App) -> bool {
+        more::abilities(self.board.read(cx)).0
     }
 
     /// The LINK A MAP dialog; whoever draws the page draws it while it is open.
@@ -172,12 +223,14 @@ impl MapView {
 
     pub fn set_docked(&mut self, docked: bool, cx: &mut Context<Self>) {
         self.docked = docked;
+        self.more.update(cx, |more, cx| more.set_docked(docked, cx));
         cx.notify();
     }
 
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
         self.maps.update(cx, |maps, cx| maps.open(cx));
+        self.tell_up(cx);
     }
 
     /// Lets go of what only an open map needs.
@@ -185,6 +238,7 @@ impl MapView {
         if !self.maps.read(cx).is_open(cx) {
             return;
         }
+        self.up = None;
         // First: what the card's fields hold goes to the map while it still shows.
         self.card.update(cx, |card, cx| card.hide(window, cx));
         self.maps.update(cx, |maps, cx| maps.close(cx));

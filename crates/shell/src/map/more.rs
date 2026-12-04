@@ -1,9 +1,10 @@
 //! The map's `⋯`: PIN HERE and PIN HERE WITH A SHOT with their hotkeys where the trainer places the player (off until
 //! the game runs), TELEPORT HEIGHT where it teleports, the map's own keys, DATA (EXPORT PACK…, IMPORT PACK…, and
-//! IMPORT FROM where the map's source keeps the user's record of it), REFRESH.
+//! IMPORT FROM where the map's source keeps the user's record of it), REFRESH, MAP TOUR (not in a dock).
 
 use gpui_kit::{
-    AnyView, App, Context, Div, ElementId, Entity, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful, Window,
+    AnyView, App, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful,
+    Window,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -15,7 +16,7 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, caption, icon, keycap, pop, pressable, rule, text, text_field},
+    widgets::{Press, Size, Variant, anchor, caption, icon, keycap, pop, pressable, rule, text, text_field},
 };
 
 use super::{
@@ -27,6 +28,7 @@ use super::{
 use crate::{
     Load,
     ui::{
+        anchor,
         assets::Icon,
         key,
         menu::{menu_row, menu_title},
@@ -51,7 +53,13 @@ pub struct More {
     fallback: FocusHandle,
     // Whether the pin buttons work; a fix changes it by `Moved`, which notifies no one.
     pins: bool,
+    // No tour runs over a game: no MAP TOUR in a dock.
+    docked: bool,
 }
+
+pub struct TourAsked;
+
+impl EventEmitter<TourAsked> for More {}
 
 impl More {
     pub fn new(maps: Entity<Maps>, caps: [AnyView; 2], fallback: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -80,7 +88,12 @@ impl More {
         .detach();
         // IMPORT FROM waits while an import is on its way.
         cx.observe(&maps, |_, _, cx| cx.notify()).detach();
-        Self { maps, board, lift, caps, pins_focus: cx.focus_handle(), fallback, pins: false }
+        Self { maps, board, lift, caps, pins_focus: cx.focus_handle(), fallback, pins: false, docked: false }
+    }
+
+    pub fn set_docked(&mut self, docked: bool, cx: &mut Context<Self>) {
+        self.docked = docked;
+        cx.notify();
     }
 
     /// A row about to go with the focus in it gives the focus to the map.
@@ -157,15 +170,15 @@ impl Render for More {
         let title = |label: Key| menu_title(label, cx);
         let pins = tracks.then(|| {
             let [here, shot] = &self.caps.clone();
-            v_flex()
+            let rows = v_flex()
                 .track_focus(&self.pins_focus)
                 .child(title(key::MAP_KEYS_GAME))
                 .child(self.pin_row(Pin::Here, here, cx))
                 .child(self.pin_row(Pin::Shot, shot, cx))
                 .when(!board.running(), |pins| {
                     pins.child(text(Text::Hint, t(cx, key::MAP_PIN_OFF), cx).px(tk.u(2.5)).pb(tk.u(1.)).text_color(tk.color.text_4))
-                })
-                .child(rule(cx))
+                });
+            anchor(anchor::MAP_PIN_HERE, rows)
         });
         let lift = teleports.then(|| {
             let title = t(cx, key::MAP_TELEPORT_HEIGHT);
@@ -186,7 +199,9 @@ impl Render for More {
         }));
         let maps = self.maps.read(cx);
         let up = matches!(board.map, Load::Ready(_));
-        let export = self.item("map-pack-export", t(cx, key::MAP_PACK_EXPORT), cx).when(!up, |item| item.unavailable()).on_press(
+        // `unavailable` alone leaves a click's handler on.
+        let export = self.item("map-pack-export", t(cx, key::MAP_PACK_EXPORT), cx).on_press_unless(
+            !up,
             cx.listener(|more, _, window, cx| {
                 let maps = more.maps.read(cx);
                 let title = maps.offers().get(maps.chosen()).map(|offer| offer.name.clone()).unwrap_or_default();
@@ -195,27 +210,31 @@ impl Render for More {
         );
         let import = self
             .item("map-pack-import", t(cx, key::MAP_PACK_IMPORT), cx)
-            .when(!up, |item| item.unavailable())
-            .on_press(cx.listener(|more, _, window, cx| PackImport::pick(more.board.clone(), window, cx)));
+            .on_press_unless(!up, cx.listener(|more, _, window, cx| PackImport::pick(more.board.clone(), window, cx)));
         let account = maps.account_source(cx).map(|source| {
             let label = tf(cx, key::MAP_IMPORT_FROM, &[("source", Arg::Str(&said(cx, &source)))]);
             self.item("map-import", label, cx)
-                .when(!maps.importable(cx), |import| import.unavailable())
-                .on_press(cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.import(cx))))
+                .on_press_unless(!maps.importable(cx), cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.import(cx))))
         });
-        let data = v_flex().child(title(key::MAP_DATA)).child(export).child(import).children(account).child(rule(cx));
+        let data = v_flex().child(title(key::MAP_DATA)).child(export).child(import).children(account);
+        let tour = (!self.docked).then(|| {
+            let row = self.item("map-tour", t(cx, key::MAP_TOUR), cx);
+            anchor(anchor::MAP_TOUR, row.on_press_unless(!up, cx.listener(|_, _, _, cx| cx.emit(TourAsked))))
+        });
         pop(cx)
             .w(px(WIDTH))
             .p(tk.u(1.))
             .flex()
             .flex_col()
-            .children(pins)
+            .when_some(pins, |pop, pins| pop.child(pins).child(rule(cx)))
             .children(lift)
             .child(title(key::MAP_KEYS_MAP))
             .children(keys)
             .child(rule(cx))
-            .child(data)
+            .child(anchor(anchor::MAP_DATA, data))
+            .child(rule(cx))
             .child(refresh)
+            .children(tour)
     }
 }
 
@@ -242,7 +261,7 @@ fn pinnable(board: &Board) -> bool {
 }
 
 /// Whether the trainer places the player, and teleports, on the shown map.
-fn abilities(board: &Board) -> (bool, bool) {
+pub(super) fn abilities(board: &Board) -> (bool, bool) {
     match &board.map {
         Load::Ready(map) => (board.tracks(map), board.teleports(map)),
         _ => (false, false),

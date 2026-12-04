@@ -5,38 +5,54 @@ The newest entry must match the version in `Cargo.toml`. A `-pre` build reads th
 
 ## [Unreleased]
 
-### Features
+### Maps
+
+- The sidebar's VIEW picks Everything, Unfound, Found or Nothing, each with how many places it shows, and your found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; while the list is open, the map shows only that group.
+- Views of your own: SAVE CURRENT AS VIEW… under VIEW keeps the groups, regions and found filter you set, and the layers if you tick them, for that map on this PC. A view you changed offers RESET, UPDATE and SAVE AS NEW…, and while one of yours is on, the map shows its name with SHOW EVERYTHING. A group's list has SHOW ONLY THIS.
+- Your pins go into groups. GROUP on the pin card puts a pin into any group, the map's or one you make there, in a category of the map's or your own. The pin then takes the group's color and icon, counts, filters and lists with it, and is marked Mine; a group that holds yours has a dot by its count. A new pin goes into the open group, or else the one you used last, and MAKE MY OWN COPY keeps the copy in the original's group.
+- ICON on the pin card and in NEW GROUP gives your pin or group one of the map's icons or one you upload (PNG or SVG).
+- Right-click a sidebar row for what you can do with it: show or hide it, SHOW ONLY THIS, mark it found, turn a pack on or off, edit or delete a group or category you made.
+- Right-click the map for THIS SPOT: the spot's coordinates, ADD MY PIN HERE and TELEPORT HERE.
+- In the corner, LAYERS splits into MAP STYLE and SHOW ON MAP, and the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT, the map's keys and REFRESH, which also retries a map that failed to load. The corner's buttons have tips.
+- Map keys: Ctrl+B the sidebar, F follow, M mark found, T teleport to the selected place, Shift+← → a pin's next picture or clip. PIN HERE pins without a shot (Ctrl+Shift+P), and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in `⋯`.
+- A new pin is named My pin N, with the name selected so you can type over it, and PIN HERE brings the map to it. In the game, both PIN HERE keys open the overlay on the new pin's card.
+- Whatever needs your position or a teleport shows only where the game's trainer can do it, and stays off with the reason until the game runs.
+- The pin card: MARK AS FOUND (with its key) and TELEPORT stay at the bottom while the rest scrolls; HIDE THIS PIN, HIDE ALL and MAKE MY OWN COPY say what they do; NEARBY is folded. A pin's pictures and clips sit at the top and page with arrows, there and in the full view. Your own pin's card has COPY beside its X Y Z, and DELETE PIN asks for a second press, as TELEPORT does.
+- Picking a place glides the map to it, beside the card, and a pin you click under the card moves out from under it. A toast says where a teleport took you and when a pin was deleted.
+- IMPORT FROM WAND in `⋯` marks the pins you found in Wand as found here (it never unmarks one) and adds your own Wand pins to My map. Importing again updates them, with no copies.
+- Packs help when a map is out of date or misses the small things. EXPORT PACK… in `⋯` saves My map as an `.impack` file to share: your groups, pins, icons, pictures and clips, the pins you hid, and your views and progress if you tick them. IMPORT PACK… takes one in for the same map, and importing a newer one updates it. Importing your own export puts My map back as it was in the file, so an export works as a backup too.
+- A pack is a layer you can turn off. Its row under MY PINS shows what it adds and hides and how many of its pins you found, with DETAILS… and REMOVE PACK; the tree marks what packs change with +N, −N and NEW, and a group's list shows ALL or FROM PACKS. A pack's pins are read-only: MAKE MY OWN COPY gives you one to change, and SHOW ANYWAY brings back a pin the pack hides. VIEW lists the views a pack brings.
+- COMPARE ON MAP switches between the original map and the map with your packs, marking what they hide, move and add.
+- A short tour runs the first time you open a map; MAP TOUR in `⋯` runs it again.
+
+### Linux (experimental)
+
+- One command installs Impulse as a Steam compatibility tool, and a game under Proton then starts with Impulse and its trainer, from a Steam library on an NTFS drive too. The overlay draws only inside the game; where it can't, Impulse says so and offers OFF. See the README. (thanks @SLYVERRR for the proof of concept and the Linux know-how)
+
+### Setup and sign-in
+
+- Wand no longer has to be installed. When Impulse lacks Wand's trainer files or WebView2, MISSING lists them with DOWNLOAD and its progress, and on Windows links to Wand's own installer, the recommended way. COMPONENTS (Settings, APP) checks for newer trainer files.
+- Without a Wand sign-in on this PC, SIGN IN asks for your login and password, which go only to Wand.
+- The first-launch notice lists what Impulse does and does not do, and nothing reaches your account until you press I AGREE.
+
+### Overlay
+
+- The cog at the overlay's bottom right rebinds its keys (the overlay's own, MINIMAP, ZOOM IN, ZOOM OUT) without leaving the game. The MINIMAP dock first opens at the top left.
+- A game's `⋯` OVERLAY has OFF, which turns off the overlay and its keys for that game.
+
+### App
 
 - HELP (the `?` in the title bar, or F1) finds tours and answers to common questions. A new install starts with a short tour of Impulse.
+- Drag the game list's edge to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
 - Phone panel: when Windows Firewall keeps phones out, the REMOTE PANEL dialog says so. ALLOW IN FIREWALL lets Impulse in on private networks (Windows asks for administrator rights); on a Public network, NETWORK SETTINGS opens the page where you make it Private.
-- A translation's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
-- The game list's edge drags to size it. Narrower still, it becomes a rail of game thumbnails (with thumbnails chosen in Settings); dragged to the window's edge, it hides, and its edge brings it back. Thumbnails have rounded corners.
-- The map's sidebar: VIEW picks Everything, Unfound, Found or Nothing, each with its count of places, and the found progress has a percent. A group opens a list of its places with their descriptions, MARK ALL AS FOUND and ON MAP; the map shows only that group meanwhile.
-- The map's corner: LAYERS splits into MAP STYLE and SHOW ON MAP switches; the new `⋯` holds PIN HERE, PIN HERE WITH A SHOT, TELEPORT HEIGHT and REFRESH, which also retries a map that failed to load.
-- The map's keys: Ctrl+B the sidebar, F follow, M found, T teleport to the selected place, listed in `⋯`. PIN HERE now pins without a shot (Ctrl+Shift+P) and PIN HERE WITH A SHOT (Ctrl+Shift+S, or the key PIN HERE had) takes one; both rebind in the map's `⋯`.
-- The map shows what needs the player's place or a teleport only where the game's trainer can do it; until the game runs it shows off, saying why. The map's corner buttons have tips.
-- A right click on the map opens THIS SPOT beside it: the spot's coordinates, ADD MY PIN HERE and TELEPORT HERE.
-- A new pin is named My pin N, its name selected to type over; PIN HERE's brings the map to it.
-- In the game, PIN HERE and PIN HERE WITH A SHOT bring the overlay up on the new pin's card, its name ready to type.
-- The map tells with a toast when it teleported you (where to) and when a pin was deleted.
-- The pin card: MARK AS FOUND (with its key) and TELEPORT stay at its foot while the rest scrolls; HIDE THIS PIN, HIDE ALL of its group and MAKE MY OWN COPY say what they do; NEARBY is folded. Your own pin's card has its shot on top, COPY beside the X Y Z, and DELETE PIN asks to be pressed again, as TELEPORT does.
-- Picking a place glides the map to it, beside the card; a pin clicked under the card moves out from under it.
-- Your pins go into groups: the pin card's GROUP puts one in any group, the map's or one of your own, made there in a category of the map's or of your own. A pin in a group takes its color and icon, counts, filters and lists with it, and is marked Mine; a group holding yours shows a dot by its count. A new pin goes to the open group, else to the one you used last. MAKE MY OWN COPY keeps the copy in the original's group. A pin or a group of yours wears an icon of the map's or one you upload (PNG or SVG): the pin card's ICON and NEW GROUP pick it.
-- Map views of your own: VIEW's SAVE CURRENT AS VIEW… keeps the groups, regions and found filter you set, and the layers if you tick them, per map on this computer. A view you changed offers RESET, UPDATE and SAVE AS NEW…; while one of yours is on, the map names it with SHOW EVERYTHING. A group's list has SHOW ONLY THIS.
-- IMPORT FROM WAND in the map's `⋯`: the pins you found in Wand are marked found here too (none is unmarked), and your own Wand pins join My map; importing again updates them, with no copies.
-- EXPORT PACK… in the map's `⋯` saves My map as an `.impack` file to share: your groups, pins, icons, pictures and clips, the pins you hid, and your progress if you tick it. IMPORT PACK… takes one in for the same map; importing a newer one again updates it. A pack shows under MY PINS with its switch and REMOVE PACK, its groups and pins marked with its initials; MAKE MY OWN COPY on its pin's card makes one you can change, and SHOW ANYWAY brings back a pin it hides.
-- The overlay's cog, at its bottom right, rebinds its keys (the overlay's own, MINIMAP, ZOOM IN, ZOOM OUT) without leaving the game. The MINIMAP dock first opens at the top left.
-- Sign in to Wand from Impulse: without a Wand sign-in on this PC, SIGN IN asks for your login and password, which go only to Wand.
-- Wand no longer has to be installed. MISSING lists what Impulse lacks (Wand's trainer files, WebView2) with DOWNLOAD and its progress, and on Windows a link to install Wand itself, the recommended way; COMPONENTS in Settings, App checks for newer trainer files.
-- The first-launch notice lists what Impulse does and does not do, and nothing reaches your account before I AGREE.
+- Korean, Hindi and Indonesian.
+- A language's file lists what it lacks in English, commented out, and marks a text whose English changed as outdated.
 - An update downloads as a zip, about a third of the size.
-- A game's `⋯` OVERLAY has OFF: no overlay and no overlay keys for that game.
-- Linux (experimental): one command installs Impulse as a Steam compatibility tool for games under Proton; a game then starts with Impulse and its trainer. The overlay draws only inside the game; where it can't, Impulse says so and offers OFF. See the README.
-- Korean, Hindi and Indonesian, and every language covers every text of 0.9.0.
 
 ### Fixes
 
 - Impulse hidden in the tray or minimized goes back there when the overlay closes. (#60)
+- The Discord links open the new invite.
 
 ## [0.8.1] - 2026-12-01
 
