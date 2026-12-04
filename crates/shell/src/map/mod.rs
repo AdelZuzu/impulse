@@ -16,6 +16,7 @@ mod picture;
 mod sidebar;
 mod stage;
 mod titles;
+mod views;
 
 use client::{map::state::Layers, media::Media, storage::Paths};
 use gpui_kit::{
@@ -25,7 +26,8 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use model::{Group, Map, MapOffer, Pin};
+use model::{Group, Map, MapOffer, Pin, Region};
+use rustc_hash::FxHashSet;
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{Edge, Press, Size, Toasts, Variant, bar, button, icon, icon_button, text, toast, toggle},
@@ -47,6 +49,7 @@ use panel::{linkable, linked, unlink};
 pub use panel::{map_panel, paneled};
 use sidebar::Sidebar;
 use stage::Stage;
+use views::Reminder;
 
 const CARD_WIDTH: f32 = 340.;
 // Between the map's edges and what floats over it.
@@ -70,6 +73,7 @@ pub struct MapView {
     stage: Entity<Stage>,
     sidebar: Entity<Sidebar>,
     card: Entity<Card>,
+    reminder: Entity<Reminder>,
     linker: Entity<TitlePicker>,
     sidebar_open: bool,
     // In a dock, whose frame closes it.
@@ -126,12 +130,13 @@ impl MapView {
         .detach();
         let sidebar = cx.new(|cx| Sidebar::new(maps.clone(), window, cx));
         let card = cx.new(|cx| Card::new(board.clone(), Media::Videos.dir(paths), paths.map_media(), window, cx));
+        let reminder = cx.new(|cx| Reminder::new(board.clone(), focus.clone(), cx));
         let linker = cx.new(|cx| TitlePicker::new(maps.clone(), library.clone(), cx));
         // The camera lives with the stage.
         let camera = stage.downgrade();
         maps.update(cx, |maps, _| maps.set_camera(move |cx| camera.upgrade().and_then(|stage| stage.read(cx).view())));
         let library = library.clone();
-        Self { maps, library, board, stage, sidebar, card, linker, sidebar_open: true, docked: false, focus }
+        Self { maps, library, board, stage, sidebar, card, reminder, linker, sidebar_open: true, docked: false, focus }
     }
 
     /// The LINK A MAP dialog; whoever draws the page draws it while it is open.
@@ -158,7 +163,7 @@ impl MapView {
         self.card.update(cx, |card, cx| card.hide(window, cx));
         self.maps.update(cx, |maps, cx| maps.close(cx));
         self.stage.update(cx, |stage, _| stage.hide(window));
-        self.sidebar.update(cx, |sidebar, _| sidebar.hide(window));
+        self.sidebar.update(cx, |sidebar, cx| sidebar.hide(window, cx));
     }
 
     fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -236,6 +241,9 @@ impl MapView {
         if !self.sidebar_open && self.sidebar.read(cx).has_focus(window, cx) {
             self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
         }
+        if !self.sidebar_open {
+            self.sidebar.update(cx, |sidebar, cx| sidebar.hide(window, cx));
+        }
         cx.notify();
     }
 
@@ -304,6 +312,17 @@ fn kind(layers: &Layers, (category, group): (usize, usize)) -> String {
     format!("{} / {}", category.name, category.groups[group].name)
 }
 
+/// The map's named regions, one per name (a region in parts): its first part and the ids of all.
+fn named_regions(map: &Map) -> Vec<(&Region, Vec<String>)> {
+    let mut seen = FxHashSet::default();
+    let parts = |name: &str| map.regions.iter().filter(|part| part.name == name).map(|part| part.id.clone()).collect();
+    map.regions
+        .iter()
+        .filter(|region| !region.name.is_empty() && seen.insert(region.name.as_str()))
+        .map(|region| (region, parts(&region.name)))
+        .collect()
+}
+
 /// The first paragraph of markdown as plain text.
 fn plain(markdown: &str) -> String {
     let mut rest = markdown.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
@@ -344,6 +363,7 @@ impl Render for MapView {
             .min_w_0()
             .h_full()
             .child(self.stage.clone().cached(StyleRefinement::default().size_full()))
+            .child(self.reminder.clone().cached(StyleRefinement::default().absolute().top(px(MARGIN)).left(px(MARGIN))))
             .child(self.card.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()));
         // No fill: the modal's or the dock's pop is the surface.
         v_flex()

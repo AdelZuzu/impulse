@@ -1,8 +1,6 @@
 //! The sidebar's tree: the user's pins, the hidden ones, regions, then the categories (the map's, then the user's),
 //! whose boxes show or hide all their groups and whose groups open their lists.
 
-use std::collections::HashSet;
-
 use client::map::state::{Link, Tally, View};
 use gpui_kit::{AnyElement, App, Context, Entity, IntoElement, Role as Aria, Toggled, Window, div, prelude::*, px, rgb};
 use model::Map;
@@ -14,7 +12,7 @@ use tweak_ui::{
 
 use super::{ICON, Sidebar, section, tri};
 use crate::{
-    map::{board::Board, markers::legible},
+    map::{board::Board, markers::legible, named_regions},
     ui::{assets::Icon, key, text::t},
 };
 
@@ -32,15 +30,11 @@ impl Sidebar {
 
     fn regions(&self, map: &Map, board: &Board, cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
-        let hidden = &board.saved.view().hidden_regions;
-        // Regions of one name are a region in parts: one row, shown while any part shows.
-        let mut seen = HashSet::new();
-        let names: Vec<(&str, u32, Vec<String>, bool)> = map
-            .regions
-            .iter()
-            .filter(|region| !region.name.is_empty() && seen.insert(region.name.as_str()))
-            .map(|region| {
-                let parts: Vec<String> = map.regions.iter().filter(|part| part.name == region.name).map(|part| part.id.clone()).collect();
+        let hidden = &board.saved.view().filters.hidden_regions;
+        // A region in parts: one row, shown while any part shows.
+        let names: Vec<(&str, u32, Vec<String>, bool)> = named_regions(map)
+            .into_iter()
+            .map(|(region, parts)| {
                 let shown = parts.iter().any(|part| !hidden.contains(part));
                 (region.name.as_str(), region.color, parts, shown)
             })
@@ -52,9 +46,9 @@ impl Sidebar {
         let every: Vec<String> = map.regions.iter().map(|region| region.id.clone()).collect();
         let check = tri(every.iter().filter(|id| !hidden.contains(*id)).count(), every.len());
         let title = t(cx, key::MAP_REGIONS);
-        let mark = checkbox("map-regions-check", title.clone(), check, cx).on_press(
-            cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_regions, &every, check == Check::On, cx)),
-        );
+        let mark = checkbox("map-regions-check", title.clone(), check, cx).on_press(cx.listener(move |sidebar, _, _, cx| {
+            flip(&sidebar.board, |view| &mut view.filters.hidden_regions, &every, check == Check::On, cx)
+        }));
         let header = section(
             "map-regions",
             self.regions_open,
@@ -79,7 +73,8 @@ impl Sidebar {
                     .child(checkbox(("map-region-box", index), name.to_owned(), shown, cx))
                     .child(div().size(px(8.)).flex_none().bg(rgb(color)))
                     .child(clipped(("map-region-name", index), Text::Body, name.to_owned()).flex_1().min_w_0());
-                let toggle = cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.hidden_regions, &parts, shown, cx));
+                let toggle =
+                    cx.listener(move |sidebar, _, _, cx| flip(&sidebar.board, |view| &mut view.filters.hidden_regions, &parts, shown, cx));
                 let row =
                     control(row, Aria::CheckBox, name.to_owned(), cx).aria_toggled(if shown { Toggled::True } else { Toggled::False });
                 rows.push(row.on_press(toggle).into_any_element());

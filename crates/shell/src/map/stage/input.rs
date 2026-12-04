@@ -143,11 +143,11 @@ impl Stage {
         }
         let saved = self.board.read(cx).saved.clone();
         let view = saved.view();
-        let region = if over && hit.is_none() && mark.is_none() && view.regions {
+        let region = if over && hit.is_none() && mark.is_none() && view.look.regions {
             let at = camera.to_plane(pixel, self.size());
             map.regions
                 .iter()
-                .position(|region| !view.hidden_regions.contains(&region.id) && region.outlines.iter().any(|ring| inside(at, ring)))
+                .position(|region| !view.filters.hidden_regions.contains(&region.id) && region.outlines.iter().any(|ring| inside(at, ring)))
         } else {
             None
         };

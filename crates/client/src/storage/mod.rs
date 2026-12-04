@@ -78,7 +78,7 @@ impl Paths {
     }
 }
 
-/// A map's folder: `view.json`, `progress.json`, `presets/<id>.json`.
+/// A map's folder: `view.json`, `views.json`, `progress.json`, `presets/<id>.json`.
 pub struct MapFiles(PathBuf);
 
 impl MapFiles {
@@ -93,6 +93,10 @@ impl MapFiles {
 
     pub fn view(&self) -> PathBuf {
         self.0.join("view.json")
+    }
+
+    pub fn views(&self) -> PathBuf {
+        self.0.join("views.json")
     }
 
     pub fn progress(&self) -> PathBuf {

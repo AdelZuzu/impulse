@@ -222,14 +222,16 @@ fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> Div {
         .flex_col()
         .children(style)
         .child(title(key::MAP_SHOW_ON_MAP))
-        .when(!map.labels.is_empty(), |menu| menu.child(layer(0, key::MAP_LAYER_LABELS, view.labels, |view| view.labels ^= true)))
-        .when(!map.regions.is_empty(), |menu| menu.child(layer(1, key::MAP_LAYER_REGIONS, view.regions, |view| view.regions ^= true)))
-        .child(layer(2, key::MAP_LAYER_CLUSTERS, view.clusters, |view| view.clusters ^= true))
-        .when(view.clusters && map.frame.is_some(), |menu| {
-            let mini = layer(3, key::MAP_LAYER_MINI_CLUSTERS, view.mini_clusters, |view| view.mini_clusters ^= true);
+        .when(!map.labels.is_empty(), |menu| menu.child(layer(0, key::MAP_LAYER_LABELS, view.look.labels, |view| view.look.labels ^= true)))
+        .when(!map.regions.is_empty(), |menu| {
+            menu.child(layer(1, key::MAP_LAYER_REGIONS, view.look.regions, |view| view.look.regions ^= true))
+        })
+        .child(layer(2, key::MAP_LAYER_CLUSTERS, view.look.clusters, |view| view.look.clusters ^= true))
+        .when(view.look.clusters && map.frame.is_some(), |menu| {
+            let mini = layer(3, key::MAP_LAYER_MINI_CLUSTERS, view.look.mini_clusters, |view| view.look.mini_clusters ^= true);
             menu.child(mini)
         })
-        .when(board.here, |menu| menu.child(layer(4, key::MAP_LAYER_RISES, view.rises, |view| view.rises ^= true)))
+        .when(board.here, |menu| menu.child(layer(4, key::MAP_LAYER_RISES, view.look.rises, |view| view.look.rises ^= true)))
 }
 
 #[derive(Clone, Copy)]

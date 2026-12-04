@@ -30,6 +30,7 @@ use super::{
     Maps,
     board::{Board, BoardEvent},
     markers::Images,
+    views::ViewPicker,
 };
 use crate::{
     Load,
@@ -56,7 +57,7 @@ pub struct Sidebar {
     regions_open: bool,
     marks_open: bool,
     hidden_open: bool,
-    views_open: bool,
+    views: Entity<ViewPicker>,
     // The list's places, made again when what shows changes, and how many of them are drawn.
     listed: Option<list::Listed>,
     shown: usize,
@@ -98,17 +99,19 @@ impl Sidebar {
             _ => {}
         })
         .detach();
+        let focus = cx.focus_handle();
+        let views = cx.new(|_| ViewPicker::new(board.clone(), focus.clone()));
         Self {
             board,
             search,
             _relabel: relabel,
             labeled: false,
-            focus: cx.focus_handle(),
+            focus,
             folded: HashSet::new(),
             regions_open: false,
             marks_open: true,
             hidden_open: false,
-            views_open: false,
+            views,
             listed: None,
             shown: list::SHOWN,
             images: Images::default(),
@@ -124,7 +127,8 @@ impl Sidebar {
         self.focus.contains_focused(window, cx)
     }
 
-    pub fn hide(&mut self, window: &mut Window) {
+    pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.views.update(cx, |views, cx| views.close(window, cx));
         self.listed = None;
         self.stale.extend(self.images.clear());
         for image in self.stale.drain(..) {

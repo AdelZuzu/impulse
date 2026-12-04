@@ -282,6 +282,13 @@ impl Board {
         self.filtered(cx);
     }
 
+    /// Changes the user's views or applies one, and keeps it.
+    pub fn views(&mut self, change: impl FnOnce(&mut Saved, &Layers), cx: &mut Context<Self>) {
+        let layers = self.layers.clone();
+        change(self.saved_mut(), &layers);
+        self.filtered(cx);
+    }
+
     fn filtered(&mut self, cx: &mut Context<Self>) {
         self.save();
         cx.emit(BoardEvent::Filtered);

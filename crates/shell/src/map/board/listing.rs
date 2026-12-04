@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use client::map::state::{Group, Layers, Link, Saved, UserPin, View};
+use client::map::state::{Group, Layers, Link, Saved, Tally, UserPin, View};
 use gpui_kit::Context;
 use model::{Map, Pin};
 use rustc_hash::FxHashSet;
@@ -39,6 +39,11 @@ impl Board {
     /// The open group's category and place in it.
     pub fn scope(&self) -> Option<(usize, usize)> {
         self.scope.as_ref().map(|scope| scope.at)
+    }
+
+    /// The open group's tally, else the map's.
+    pub fn tally(&self) -> Tally {
+        self.scope().map_or_else(|| self.layers.total(), |at| self.layers.group(at).tally)
     }
 
     pub fn scoped_group(&self) -> Option<&Group> {
@@ -134,7 +139,7 @@ impl Board {
 
 /// What UNFOUND ONLY, FOUND ONLY and TELEPORTABLE ONLY (where the trainer `teleports`) leave out.
 fn filtered(view: &View, found: bool, placed: bool, teleports: bool) -> bool {
-    view.unfound_only && found || view.found_only && !found || view.teleport_only && teleports && !placed
+    view.filters.unfound_only && found || view.filters.found_only && !found || view.filters.teleport_only && teleports && !placed
 }
 
 /// What tells which of the user's pins are listed and shown, as the map's are: a frame holds one while it paints.

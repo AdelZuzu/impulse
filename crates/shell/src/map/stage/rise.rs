@@ -28,7 +28,9 @@ impl Stage {
         cx: &mut App,
     ) {
         let board = self.board.read(cx);
-        let (Some(frame), Some(player)) = (&map.frame, board.player.filter(|_| board.here && board.saved.view().rises)) else { return };
+        let (Some(frame), Some(player)) = (&map.frame, board.player.filter(|_| board.here && board.saved.view().look.rises)) else {
+            return;
+        };
         let style = LabelStyle { height: look.count_size, color: rgb(look.palette.light).into(), shadow: true };
         let (ground, area, origin) = ((frame.to_map(player), frame.height(player)), self.size(), self.bounds.origin);
         for (at, position) in places {

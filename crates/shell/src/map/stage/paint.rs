@@ -153,12 +153,10 @@ impl Stage {
 
             let zoom = (camera.span / self.tile).log2() as f32;
             let shows = |(low, high): (f32, f32)| (low..=high).contains(&zoom);
-            let regions = map
-                .regions
-                .iter()
-                .zip(&self.shown.regions)
-                .enumerate()
-                .filter(|(_, (region, _))| prefs.regions && shows(region.zoom) && !prefs.hidden_regions.contains(&region.id));
+            let regions =
+                map.regions.iter().zip(&self.shown.regions).enumerate().filter(|(_, (region, _))| {
+                    prefs.look.regions && shows(region.zoom) && !prefs.filters.hidden_regions.contains(&region.id)
+                });
             for (index, (region, extents)) in regions {
                 // A miter (lyon's limit is 4) reaches up to twice the stroke's width past a corner.
                 let (hovered, pad) = (self.shown.hovered_region == Some(index), f64::from(region.thickness) * 2.);
@@ -226,7 +224,7 @@ impl Stage {
             self.paint_rises(&map, pins.chain(marks), &camera, paint_look, window, cx);
 
             // Over the pins, as place names are on a map.
-            for (label, line) in map.labels.iter().zip(&self.shown.labels).filter(|(label, _)| prefs.labels && shows(label.zoom)) {
+            for (label, line) in map.labels.iter().zip(&self.shown.labels).filter(|(label, _)| prefs.look.labels && shows(label.zoom)) {
                 let at = place(camera.to_view(label.at, area));
                 text(
                     line.clone(),
@@ -272,7 +270,7 @@ impl Stage {
         let deepest = board.saved.view().tile_set_of(map).1.tiles.max_zoom;
         let close = span >= self.tile * 2f64.powi(deepest.into()) * 0.9;
         let view = board.saved.view();
-        let clusters = view.clusters && (self.live.is_none() || view.mini_clusters);
+        let clusters = view.look.clusters && (self.live.is_none() || view.look.mini_clusters);
         let markers = Rc::new(pins::markers(&map.pins, |index| board.shows(map, index), span, close || !clusters));
         self.shown.markers = Some((step, markers.clone()));
         markers

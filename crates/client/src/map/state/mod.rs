@@ -1,11 +1,12 @@
-//! What the user did on a map, a folder per map: `view.json` (filters, layers, the camera: this device's),
-//! `progress.json` (found pins) and `presets/<id>.json` (the user's categories, groups, icons and pins). Records carry ids and change stamps
-//! and a delete leaves a tombstone, so two copies can merge record by record.
+//! What the user did on a map, a folder per map: `view.json` (filters, layers, the camera) and `views.json` (kept
+//! filters), this device's; `progress.json` (found pins) and `presets/<id>.json` (the user's categories, groups, icons and
+//! pins), whose records carry ids and change stamps and a delete leaves a tombstone, so two copies can merge record by record.
 
 mod layers;
 mod legacy;
 mod own;
 mod view;
+mod views;
 
 use std::{
     rc::Rc,
@@ -18,10 +19,12 @@ use rustc_hash::FxHashMap as HashMap;
 use serde::{Deserialize, Serialize};
 
 use self::legacy::Parts;
+use self::views::Views;
 pub use self::{
     layers::{Category, Face, Group, Layers},
     own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
-    view::{Builtin, View},
+    view::{Builtin, Filters, Look, View},
+    views::{Current, SavedView},
 };
 use crate::storage::{self, Paths, Stored};
 
@@ -34,6 +37,7 @@ const MINE: &str = "mine";
 #[derive(Clone, Default)]
 pub struct Saved {
     view: Stored<View>,
+    views: Stored<Views>,
     progress: Stored<Progress>,
     mine: Stored<Preset>,
 }
@@ -186,7 +190,8 @@ impl Saved {
         if first {
             *view.get_mut() = View::first(map);
         }
-        Self { view, progress: Stored::load(files.progress()), mine: Stored::load(files.preset(MINE)) }
+        let (views, progress, mine) = (Stored::load(files.views()), Stored::load(files.progress()), Stored::load(files.preset(MINE)));
+        Self { view, views, progress, mine }
     }
 
     fn memory(Parts { view, progress, mine }: Parts) -> Self {
@@ -199,6 +204,8 @@ impl Saved {
 
     /// Writes what changed (blocking, tiny).
     pub fn flush(&mut self) {
+        // A view before the file naming it as the one on.
+        self.views.flush();
         self.view.flush();
         self.progress.flush();
         self.mine.flush();

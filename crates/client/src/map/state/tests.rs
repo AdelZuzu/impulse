@@ -54,14 +54,14 @@ fn a_saved_region_title_hides_every_region_of_that_name() {
     let mut view: View = serde_json::from_str(r#"{"hidden_regions": ["Camp", "Gone", "Keep"], "hidden_region_ids": ["Camp"]}"#).unwrap();
     view.resolve(&regions);
     // 0.7 saved "Camp" as the id of a region without one: now the regions of that name.
-    assert_eq!((view.hidden_regions, view.hidden_labels), (hidden(&["a", "b", "c"]), hidden(&["Gone"])));
+    assert_eq!((view.filters.hidden_regions, view.hidden_labels), (hidden(&["a", "b", "c"]), hidden(&["Gone"])));
 }
 
 #[test]
 fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     let (dir, paths) = data("trip");
     let mut saved = Saved::load(&paths, &id("../aB"), &map());
-    assert!(saved.view().hidden_groups.contains("g"), "a new map hides what its source hides");
+    assert!(saved.view().filters.hidden_groups.contains("g"), "a new map hides what its source hides");
     saved.toggle_found("p1");
     saved.toggle_found("p2");
     saved.toggle_found("p2");
@@ -88,7 +88,7 @@ fn an_older_file_is_taken_over_once_with_the_same_ids_anywhere() {
     let (dir, paths) = data("older");
     older(&paths, "old-map.json", old.clone());
     let saved = Saved::load(&paths, &id("old-map"), &map());
-    assert!(saved.found("x") && !saved.view().pins_shown() && saved.view().hidden_groups.is_empty());
+    assert!(saved.found("x") && !saved.view().pins_shown() && saved.view().filters.hidden_groups.is_empty());
     assert_eq!(saved.view().camera, Some((0.5, 0.25, 64.)));
     let pins: Vec<_> = saved.pins().map(|pin| (pin.id.clone(), pin.description.as_str(), pin.created)).collect();
     assert_eq!((pins[0].1, pins[0].2, pins[1].2), ("fire", 0, 1));
@@ -143,7 +143,7 @@ fn an_older_file_not_taken_over_shows_from_memory_and_nothing_is_written() {
     // One that is there but cannot be read: not taken for missing.
     fs::create_dir_all(paths.map_state().join("s").join("locked.json")).unwrap();
     let mut locked = Saved::load(&paths, &id("locked"), &map());
-    assert!(locked.view().hidden_groups.contains("g"));
+    assert!(locked.view().filters.hidden_groups.contains("g"));
     locked.toggle_found("y");
     locked.flush();
     assert!(!paths.map_files(&id("locked")).dir().exists());
@@ -217,24 +217,53 @@ fn a_builtin_view_sets_the_filters_it_is_told_by() {
     let map = map();
     let layers = Layers::new(&map, &Saved::default());
     let mut view = View::first(&map);
-    view.labels = false;
+    view.look.labels = false;
     view.apply(Builtin::Nothing, &layers);
     assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Nothing));
     view.apply(Builtin::Found, &layers);
     assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Found));
     view.apply(Builtin::Unfound, &layers);
     assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Unfound));
-    assert!(!view.found_only, "found and unfound at once show nothing");
-    view.hidden_groups.insert("g".to_owned());
-    view.unfound_only = false;
+    assert!(!view.filters.found_only, "found and unfound at once show nothing");
+    view.filters.hidden_groups.insert("g".to_owned());
+    view.filters.unfound_only = false;
     assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Nothing));
-    view.unfound_only = true;
+    view.filters.unfound_only = true;
     assert_eq!(view.builtin(&map, &layers, map.teleport), None);
     view.hidden_labels.insert("Old title".to_owned());
     view.apply(Builtin::Everything, &layers);
     assert_eq!(view.builtin(&map, &layers, map.teleport), Some(Builtin::Everything));
     assert!(view.hidden_labels.is_empty(), "an old build's hidden title would hide its region again");
-    assert!(!view.labels, "a layer is no part of a view");
+    assert!(!view.look.labels, "a layer is no part of a view");
+}
+
+#[test]
+fn a_kept_view_comes_back_tells_a_change_and_survives_a_round_trip() {
+    let ((dir, paths), map) = (data("views"), map());
+    let layers = Layers::new(&map, &Saved::default());
+    let mut saved = Saved::load(&paths, &id("v"), &map);
+    let current = |saved: &Saved| saved.current(&map, &layers, false);
+    saved.view_mut().filters.unfound_only = true;
+    saved.save_view("Bosses".to_owned(), false);
+    assert_eq!(current(&saved), Current::Own { at: 0, changed: false });
+    saved.view_mut().look.labels = false;
+    assert_eq!(current(&saved), Current::Own { at: 0, changed: false }, "a view without its layers ignores them");
+    saved.view_mut().filters.unfound_only = false;
+    assert_eq!(current(&saved), Current::Own { at: 0, changed: true });
+    saved.reset_view();
+    assert!(saved.view().filters.unfound_only);
+    saved.view_mut().apply(Builtin::Everything, &layers);
+    assert_eq!(current(&saved), Current::Builtin(Builtin::Everything));
+    saved.apply_view(0);
+    saved.view_mut().filters.teleport_only = true;
+    saved.update_view();
+    saved.flush();
+    let mut back = Saved::load(&paths, &id("v"), &map);
+    assert_eq!((back.views()[0].name.as_str(), back.views()[0].filters.teleport_only), ("Bosses", true));
+    assert_eq!(back.current(&map, &layers, false), Current::Own { at: 0, changed: false });
+    back.delete_view();
+    assert!(back.views().is_empty() && back.view().active.is_none() && back.view().filters.teleport_only, "the filters stay");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
