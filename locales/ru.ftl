@@ -5,10 +5,10 @@ on = Вкл
 decrease = Уменьшить
 increase = Увеличить
 reveal = Показать пароль
-# previous = Previous
-# next = Next
+previous = Назад
+next = Вперёд
 close = Закрыть
-# cancel = Cancel
+cancel = Отмена
 # A number's marks: between thousands, before decimals.
 number-group = { " " }
 number-decimal = ,
@@ -331,9 +331,9 @@ map-link-title = Привязать карту
 map-link-caption = Выберите свою игру из списка
 map-link-empty = Карт для игры с таким названием нет.
 map-refresh = Обновить
-# map-tour = Map tour
-# map-data = Data
-# map-import-from = Import from { $source }
+map-tour = Тур по карте
+map-data = Данные
+map-import-from = Импорт из { $source }
 map-loading-tag = [ Загрузка ]
 map-loading = Загрузка карты
 map-loading-body = После первой загрузки точки и тайлы сохранятся на диске.
@@ -347,33 +347,32 @@ map-view-everything = Всё
 map-view-nothing = Ничего
 map-view-custom = Выборочно
 map-view-count = { $view } ({ $count })
-# map-my-views = My views
-# map-view-save-current = Save current as view…
-# map-view-rename = Rename
-# map-view-delete = Delete
-# map-view-changed = You changed this view
-# map-view-reset = Reset
-# map-view-update = Update
-# map-view-save-new = Save as new…
-# map-view-show-only = Show only this
-# map-view-show-all = Show everything
-# map-view-save = Save view
-# map-view-rename-title = Rename view
-# map-view-name = Name
-# map-view-cancel = Cancel
-# map-view-keeps = What it keeps
-# map-view-groups = Groups on the map
-# map-view-found = Found filter
-# map-view-all = All
-# map-view-none = None
-# map-view-some = { $names } ({ $shown } of { $all })
-# map-view-kept = Kept per map, on this computer.
+map-my-views = Мои виды
+map-view-save-current = Сохранить текущий как вид…
+map-view-rename = Переименовать
+map-view-delete = Удалить
+map-view-changed = Вид изменён
+map-view-reset = Сбросить
+map-view-update = Обновить
+map-view-save-new = Сохранить как новый…
+map-view-show-only = Показать только это
+map-view-show-all = Показать всё
+map-view-save = Сохранить вид
+map-view-rename-title = Переименовать вид
+map-view-name = Название
+map-view-cancel = Отмена
+map-view-keeps = Что сохраняется
+map-view-groups = Группы на карте
+map-view-found = Фильтр «Найдено»
+map-view-all = Все
+map-view-none = Нет
+map-view-some = { $names } ({ $shown } из { $all })
+map-view-kept = Сохраняются отдельно для каждой карты, на этом ПК.
 map-found = Найдено
 map-found-count = Найдено
 map-found-in = Найдено · { $group }
 map-found-percent = · { $percent }%
-# outdated, English now: Mark as found
-map-mark-found = Отметить
+map-mark-found = Отметить как найденную
 map-mark-all-found = Отметить все как найденные
 map-clear-found = Сбросить найденные
 map-unfound = Не найдено
@@ -386,11 +385,11 @@ map-teleport-height = Высота телепорта
 map-teleport-height-hint = Добавляется к высоте телепорта к точкам и местам карты, в единицах игры
 map-pin-here = Точка здесь
 map-pin-shot = Точка со скриншотом
-# map-confirm-teleport = Confirm teleport
-# map-delete-pin = Delete pin
-# map-delete-pin-hint = Removes it from My pins
-# map-confirm-delete = Confirm delete
-# map-confirm-delete-hint = Press again to delete it for good
+map-confirm-teleport = Подтвердить телепорт
+map-delete-pin = Удалить точку
+map-delete-pin-hint = Удаляет её из «Моих точек»
+map-confirm-delete = Подтвердить удаление
+map-confirm-delete-hint = Нажмите ещё раз, чтобы удалить навсегда
 map-add-pin = Поставить свою точку здесь
 map-my-pin = Моя точка
 map-my-pins = Мои точки
@@ -399,30 +398,30 @@ map-pin-name = Моя точка { $number }
 map-name-field = название точки
 map-note-field = заметка
 map-no-pins = Щёлкните правой кнопкой по карте, чтобы поставить точку.
-# map-group = Group
-# map-group-none = No group
-# map-group-pick = Choose a group
-# map-group-search = Find a group
-# map-built-in = Built in
-# map-my-map = My map
-# map-mine = Mine
-# map-group-new-in = New group in { $category }…
-# map-category-new = New category…
-# map-group-new = New group
-# map-group-name = Name
-# map-group-category = Category
-# map-category-name = New category's name
-# map-group-color = Color
-# map-group-color-follows = The category's
-# map-group-cancel = Cancel
-# map-group-save = Save group
-# map-icon = Icon
-# map-icon-pick = Choose an icon
-# map-icon-search = Find an icon
-# map-icon-default = Default
-# map-icon-upload = Upload…
-# map-my-icons = My icons
-# map-my-icon = My icon
+map-group = Группа
+map-group-none = Без группы
+map-group-pick = Выберите группу
+map-group-search = Найти группу
+map-built-in = Встроенные
+map-my-map = Моя карта
+map-mine = Моё
+map-group-new-in = Новая группа в «{ $category }»…
+map-category-new = Новая категория…
+map-group-new = Новая группа
+map-group-name = Название
+map-group-category = Категория
+map-category-name = Название новой категории
+map-group-color = Цвет
+map-group-color-follows = Как у категории
+map-group-cancel = Отмена
+map-group-save = Сохранить группу
+map-icon = Иконка
+map-icon-pick = Выберите иконку
+map-icon-search = Найти иконку
+map-icon-default = По умолчанию
+map-icon-upload = Загрузить…
+map-my-icons = Мои иконки
+map-my-icon = Моя иконка
 map-regions = Регионы
 map-layer-regions = Регионы
 # Optional selector: $count
@@ -437,18 +436,17 @@ map-show-more = Показать ещё { $count }
 map-nearby = Рядом
 map-copy = Копировать
 map-copied = Скопировано
-# outdated, English now: Hide all { $group } on the map
-map-hide-group = Скрыть { $group } на карте
-# map-hide-group-hint = Bring it back with On map in its list
-# map-this-pin = This pin
+map-hide-group = Скрыть всю группу «{ $group }» на карте
+map-hide-group-hint = Вернуть можно переключателем «На карте» в списке группы
+map-this-pin = Эта точка
 map-pin-hide = Скрыть эту точку
-# map-pin-hide-hint = Off the map and out of the counts
+map-pin-hide-hint = Убирает с карты и из счётчиков
 map-pin-unhide = Показать эту точку
-# map-pin-unhide-hint = Back on the map and in the counts
-# map-pin-copy = Make my own copy
-# map-pin-copy-hint = Hides the original and puts your copy in its group
+map-pin-unhide-hint = Возвращает на карту и в счётчики
+map-pin-copy = Сделать свою копию
+map-pin-copy-hint = Скрывает оригинал и добавляет вашу копию в ту же группу
 map-add-media = Добавить медиа
-# map-media-remove = Remove
+map-media-remove = Удалить
 map-hidden-pins = Скрытые точки
 map-pin-drag = Перенос: Alt + перетащить
 map-video = Видео
@@ -478,110 +476,120 @@ map-this-spot = Это место
 map-pin-name-new = Моя точка { $number }
 map-teleported = Телепорт выполнен
 map-pin-deleted = Точка удалена
-# map-imported = Imported
-# map-import-counts = Found { $found } · new pins { $added } · updated { $updated }
-# map-import-failed = Not imported: { $why }
-# map-pack-export = Export pack…
-# map-pack-import = Import pack…
-# map-pack-export-title = Export pack
-# map-pack-import-title = Import pack
-# map-pack-name = Name
-# map-pack-author = Author
-# map-pack-description = Description
-# map-pack-holds = What it holds
-# map-pack-counts = Pins { $pins } · groups { $groups } · categories { $categories } · hidden { $hidden }
-# map-pack-size = Size about { $size }
-# map-pack-with-progress = With my progress
-# map-pack-with-views = With my views ({ $count })
-# map-pack-views = Views { $count }
-# map-pack-take-progress = With its progress (found only adds)
-# map-pack-save = Export…
-# map-pack-take = Import
-# map-pack-restore = Restore
-# map-pack-cancel = Cancel
-# map-pack-pick = Choose a pack
-# map-pack-file = Map pack
-# map-pack-saved = Pack exported
-# map-pack-not-saved = Not exported: { $why }
-# map-pack-taken = Pack imported
-# map-pack-restored = My map restored
-# map-pack-unreadable = Not a pack, or a damaged one
-# map-pack-by = By { $author } · revision { $revision }
-# map-pack-revision = Revision { $revision }
-# map-pack-elsewhere = This pack is for { $map }: open that map to import it.
-# map-pack-own = Your own map: My map goes back to this version.
-# map-pack-newer = Updates the one you have (revision { $revision }).
-# map-pack-older = Older than the one you have (revision { $revision }).
-# map-pack-same = You have this revision already.
-# map-pack-remove = Remove pack
-# map-pack-remove-again = Press again to remove
-# map-pack-not-removed = Not removed: { $why }
-# map-pack-pin-copy-hint = Yours to change; this one stays in its pack
-# map-pin-show-anyway = Show anyway
-# map-pin-show-anyway-hint = Back on the map, though a pack hides it
-# map-pin-hidden-by = Hidden by { $who }
-# map-hidden-by-you = you
-# map-actions = Actions
-# map-group-new-here = New group here…
-# map-show-all = Show all
-# map-hide-all = Hide all
-# map-group-show = Show on map
-# map-group-hide = Hide on map
-# map-mark-unfound = Mark as not found
-# map-group-edit = Edit group…
-# map-group-edit-title = Edit group
-# map-group-delete = Delete group…
-# map-group-delete-title = Delete group
-# map-group-delete-ask = Delete { $name }? Its pins stay, in My pins.
-# map-category-edit = Edit category…
-# map-category-new-title = New category
-# map-category-edit-title = Edit category
-# map-category-save = Save category
-# map-category-delete = Delete category…
-# map-category-delete-title = Delete category
-# map-category-delete-ask = Delete { $name } and its groups? Their pins stay, in My pins.
-# map-pin-delete = Delete pin…
-# map-pin-delete-ask = Delete { $name } for good?
-# map-delete = Delete
-# map-pack-turn-on = Turn on
-# map-pack-turn-off = Turn off
-# map-pack-remove-menu = Remove pack…
-# map-pack-remove-ask = Remove { $name }? Your found marks on its pins stay.
-# map-pack-remove-yes = Remove
-# map-fold-all = Fold all
-# map-unfold-all = Unfold all
-# map-new = New
-# map-list-which = Which pins
-# map-list-all = All
-# map-list-from-packs = From packs
-# map-pack-details = Details…
-# map-pack-compare = Compare on map
-# map-compare-original = Original
-# map-compare-with-packs = With packs
-# map-pack-changes = What this pack changes
-# map-pack-added = Added
-# map-pack-hidden = Hidden
-# map-pack-replaced = Replaced by its copies
-# map-pack-files = Files
-# map-pack-in-group = { $category } / { $group }
-# map-pack-groups-pins = { $groups ->
-#     [one] 1 group
-#    *[other] { $groups } groups
-# } · { $pins ->
-#     [one] 1 pin
-#    *[other] { $pins } pins
-# }
-# map-pack-pins = { $count ->
-#     [one] 1 pin
-#    *[other] { $count } pins
-# }
-# map-pack-files-count = { $icons ->
-#     [one] 1 icon
-#    *[other] { $icons } icons
-# } · { $media ->
-#     [one] 1 media file
-#    *[other] { $media } media files
-# }
+map-imported = Импортировано
+map-import-counts = Найдено: { $found } · новых точек: { $added } · обновлено: { $updated }
+map-import-failed = Не удалось импортировать: { $why }
+map-pack-export = Экспорт пака…
+map-pack-import = Импорт пака…
+map-pack-export-title = Экспорт пака
+map-pack-import-title = Импорт пака
+map-pack-name = Название
+map-pack-author = Автор
+map-pack-description = Описание
+map-pack-holds = Содержимое
+map-pack-counts = Точек: { $pins } · групп: { $groups } · категорий: { $categories } · скрыто: { $hidden }
+map-pack-size = Размер около { $size }
+map-pack-with-progress = С моим прогрессом
+map-pack-with-views = С моими видами ({ $count })
+map-pack-views = Видов: { $count }
+map-pack-take-progress = С прогрессом из пака (найденное только добавляется)
+map-pack-save = Экспортировать…
+map-pack-take = Импортировать
+map-pack-restore = Восстановить
+map-pack-cancel = Отмена
+map-pack-pick = Выберите пак
+map-pack-file = Пак карты
+map-pack-saved = Пак экспортирован
+map-pack-not-saved = Не удалось экспортировать: { $why }
+map-pack-taken = Пак импортирован
+map-pack-restored = Моя карта восстановлена
+map-pack-unreadable = Это не пак, или файл повреждён
+map-pack-by = Автор: { $author } · ревизия { $revision }
+map-pack-revision = Ревизия { $revision }
+map-pack-elsewhere = Этот пак для карты «{ $map }»: откройте её, чтобы импортировать.
+map-pack-own = Ваш собственный экспорт: «Моя карта» вернётся к этой версии.
+map-pack-newer = Обновит установленный пак (ревизия { $revision }).
+map-pack-older = Старше установленного пака (ревизия { $revision }).
+map-pack-same = Эта ревизия уже установлена.
+map-pack-remove = Удалить пак
+map-pack-remove-again = Нажмите ещё раз, чтобы удалить
+map-pack-not-removed = Не удалось удалить: { $why }
+map-pack-pin-copy-hint = Копию можно менять, а эта точка останется в паке
+map-pin-show-anyway = Всё равно показать
+map-pin-show-anyway-hint = Вернёт на карту, хотя пак её скрывает
+map-pin-hidden-by = Скрыли: { $who }
+map-hidden-by-you = вы
+map-actions = Действия
+map-group-new-here = Новая группа здесь…
+map-show-all = Показать все
+map-hide-all = Скрыть все
+map-group-show = Показать на карте
+map-group-hide = Скрыть на карте
+map-mark-unfound = Отметить как не найденную
+map-group-edit = Изменить группу…
+map-group-edit-title = Изменить группу
+map-group-delete = Удалить группу…
+map-group-delete-title = Удалить группу
+map-group-delete-ask = Удалить группу «{ $name }»? Её точки останутся в «Моих точках».
+map-category-edit = Изменить категорию…
+map-category-new-title = Новая категория
+map-category-edit-title = Изменить категорию
+map-category-save = Сохранить категорию
+map-category-delete = Удалить категорию…
+map-category-delete-title = Удалить категорию
+map-category-delete-ask = Удалить категорию «{ $name }» и её группы? Их точки останутся в «Моих точках».
+map-pin-delete = Удалить точку…
+map-pin-delete-ask = Удалить «{ $name }» навсегда?
+map-delete = Удалить
+map-pack-turn-on = Включить
+map-pack-turn-off = Выключить
+map-pack-remove-menu = Удалить пак…
+map-pack-remove-ask = Удалить пак «{ $name }»? Отметки о найденных точках останутся.
+map-pack-remove-yes = Удалить
+map-fold-all = Свернуть всё
+map-unfold-all = Развернуть всё
+map-new = Новое
+map-list-which = Какие точки
+map-list-all = Все
+map-list-from-packs = Из паков
+map-pack-details = Подробнее…
+map-pack-compare = Сравнить на карте
+map-compare-original = Оригинал
+map-compare-with-packs = С паками
+map-pack-changes = Что меняет этот пак
+map-pack-added = Добавлено
+map-pack-hidden = Скрыто
+map-pack-replaced = Заменено копиями из пака
+map-pack-files = Файлы
+map-pack-in-group = { $category } / { $group }
+map-pack-groups-pins = { $groups ->
+    [one] { $groups } группа
+    [few] { $groups } группы
+    [many] { $groups } групп
+   *[other] { $groups } группы
+} · { $pins ->
+    [one] { $pins } точка
+    [few] { $pins } точки
+    [many] { $pins } точек
+   *[other] { $pins } точки
+}
+map-pack-pins = { $count ->
+    [one] { $count } точка
+    [few] { $count } точки
+    [many] { $count } точек
+   *[other] { $count } точки
+}
+map-pack-files-count = { $icons ->
+    [one] { $icons } иконка
+    [few] { $icons } иконки
+    [many] { $icons } иконок
+   *[other] { $icons } иконки
+} · { $media ->
+    [one] { $media } медиафайл
+    [few] { $media } медиафайла
+    [many] { $media } медиафайлов
+   *[other] { $media } медиафайла
+}
 map-with-key = { $name } ({ $key })
 map-keys-map = На карте
 map-find = Поиск
@@ -589,8 +597,8 @@ map-sidebar-key = Ctrl B
 map-follow-key = F
 map-found-key = M
 map-teleport-key = T
-# map-media-turn = Switch media
-# map-media-turn-key = Shift ← →
+map-media-turn = Переключить медиа
+map-media-turn-key = Shift ← →
 
 ## Overlay
 
@@ -617,7 +625,7 @@ overlay-zoom-in-hotkey = Приблизить
 overlay-zoom-in-hotkey-hint = приближает миникарту; работает, только пока окно игры на переднем плане
 overlay-zoom-out-hotkey = Отдалить
 overlay-zoom-out-hotkey-hint = отдаляет миникарту; работает, только пока окно игры на переднем плане
-# overlay-settings = Overlay settings
+overlay-settings = Настройки оверлея
 overlay-exclusive-title = Полный экран
 overlay-exclusive-body = В режиме «Полный экран» оверлей может не появиться, а игра — свернуться. Выберите «Окно без рамки» в настройках графики игры.
 overlay-exclusive-chip = Полный экран: выберите окно без рамки
@@ -987,14 +995,14 @@ tour-onboarding-hotkeys = Хоткеи работают, пока запущен
 tour-onboarding-settings = В настройках можно настроить оверлей, хоткеи, звуки, язык и оформление Impulse.
 tour-onboarding-remote = Управляйте модами с телефона или через браузер в оверлее Steam.
 tour-onboarding-help = Нужна помощь? Туры и ответы всегда здесь, а также открываются по клавише F1.
-# tour-map-title = The map
-# tour-map-view = Choose what the map shows here, or save the filters you set as a view and come back to them in one click. Packs can bring views of their own.
-# tour-map-menus = Right-click a row to show only that group, mark all its pins found, or edit a group you made. Right-click the map to add your own pin there, or to teleport there where the trainer can.
-# tour-map-layers = Change the map's style and choose what it shows.
-# tour-map-more = This menu holds pins at your position, packs and the map's keys. Open it to go on.
-# tour-map-pin-here = While the game runs, drop a pin where you stand, with a screenshot if you like. Both have hotkeys that work in the game too.
-# tour-map-packs = Is the map out of date, or missing the small things? A pack from another player adds their pins, hides the ones gone from the game and moves the ones that drifted. Import one here, or export yours to share it. You can turn a pack off at any time, and your own pins stay as they are.
-# tour-map-again = You can take this tour again from here at any time.
+tour-map-title = Карта
+tour-map-view = Выбирайте, что показывать на карте, или сохраните настроенные фильтры как вид, чтобы возвращаться к ним в один клик. Паки тоже могут добавлять свои виды.
+tour-map-menus = Нажмите правой кнопкой по строке, чтобы оставить только эту группу, отметить все её точки найденными или изменить свою группу. Нажмите правой кнопкой по карте, чтобы поставить точку или телепортироваться туда, если трейнер это умеет.
+tour-map-layers = Меняйте стиль карты и выбирайте, что на ней показывать.
+tour-map-more = В этом меню находятся точки на вашем месте, паки и горячие клавиши карты. Откройте его, чтобы продолжить.
+tour-map-pin-here = Пока запущена игра, можно поставить точку там, где вы находитесь, при желании со скриншотом. Для обоих действий есть хоткеи, которые работают и в игре.
+tour-map-packs = Карта устарела или на ней не хватает мелочей? Пак от другого игрока добавит его точки, скроет исчезнувшие из игры и сдвинет сместившиеся. Импортируйте чужой пак здесь или экспортируйте свой, чтобы поделиться. Пак можно выключить в любой момент, и ваши собственные точки останутся на месте.
+tour-map-again = Этот тур можно пройти снова отсюда в любой момент.
 answer-missing-game-title = Моей игры нет в списке
 answer-missing-game-body = Impulse показывает игры, которые находит в ваших лаунчерах. Поиск (Ctrl K) находит любую игру с трейнером, а кнопка «Добавить игру» позволяет указать .exe игры, установленной отдельно.
 answer-missing-game-keywords = не найдена нет в списке добавить exe исполняемый файл найти установленные

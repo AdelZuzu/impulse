@@ -5,10 +5,10 @@ on = Wł.
 decrease = Zmniejsz
 increase = Zwiększ
 reveal = Pokaż hasło
-# previous = Previous
-# next = Next
+previous = Poprzedni
+next = Następny
 close = Zamknij
-# cancel = Cancel
+cancel = Anuluj
 # A number's marks: between thousands, before decimals.
 number-group = { " " }
 number-decimal = ,
@@ -331,9 +331,9 @@ map-link-title = Powiąż mapę
 map-link-caption = Który tytuł pasuje do tej gry?
 map-link-empty = Nie znaleziono gry o tej nazwie w katalogach map.
 map-refresh = Odśwież
-# map-tour = Map tour
-# map-data = Data
-# map-import-from = Import from { $source }
+map-tour = Przewodnik po mapie
+map-data = Dane
+map-import-from = Importuj z { $source }
 map-loading-tag = [ Ładowanie ]
 map-loading = Ładowanie mapy
 map-loading-body = Po pierwszym wczytaniu pinezki i kafelki mapy zostają na dysku.
@@ -347,33 +347,32 @@ map-view-everything = Wszystko
 map-view-nothing = Nic
 map-view-custom = Własny
 map-view-count = { $view } ({ $count })
-# map-my-views = My views
-# map-view-save-current = Save current as view…
-# map-view-rename = Rename
-# map-view-delete = Delete
-# map-view-changed = You changed this view
-# map-view-reset = Reset
-# map-view-update = Update
-# map-view-save-new = Save as new…
-# map-view-show-only = Show only this
-# map-view-show-all = Show everything
-# map-view-save = Save view
-# map-view-rename-title = Rename view
-# map-view-name = Name
-# map-view-cancel = Cancel
-# map-view-keeps = What it keeps
-# map-view-groups = Groups on the map
-# map-view-found = Found filter
-# map-view-all = All
-# map-view-none = None
-# map-view-some = { $names } ({ $shown } of { $all })
-# map-view-kept = Kept per map, on this computer.
+map-my-views = Moje widoki
+map-view-save-current = Zapisz bieżący jako widok…
+map-view-rename = Zmień nazwę
+map-view-delete = Usuń
+map-view-changed = Zmieniono ten widok
+map-view-reset = Resetuj
+map-view-update = Zaktualizuj
+map-view-save-new = Zapisz jako nowy…
+map-view-show-only = Pokaż tylko to
+map-view-show-all = Pokaż wszystko
+map-view-save = Zapisz widok
+map-view-rename-title = Zmień nazwę widoku
+map-view-name = Nazwa
+map-view-cancel = Anuluj
+map-view-keeps = Co zapisuje
+map-view-groups = Grupy na mapie
+map-view-found = Filtr znalezionych
+map-view-all = Wszystkie
+map-view-none = Brak
+map-view-some = { $names } ({ $shown } z { $all })
+map-view-kept = Zapisywane osobno dla każdej mapy, na tym komputerze.
 map-found = Znaleziona
 map-found-count = Znalezione
 map-found-in = Znalezione · { $group }
 map-found-percent = · { $percent }%
-# outdated, English now: Mark as found
-map-mark-found = Odhacz
+map-mark-found = Oznacz jako znalezioną
 map-mark-all-found = Oznacz wszystkie jako znalezione
 map-clear-found = Wyczyść znalezione
 map-unfound = Nieznalezione
@@ -386,11 +385,11 @@ map-teleport-height = Wysokość teleportu
 map-teleport-height-hint = Dodawana do wysokości teleportu do pinezek i punktów mapy, w jednostkach gry
 map-pin-here = Przypnij tutaj
 map-pin-shot = Przypnij ze zrzutem
-# map-confirm-teleport = Confirm teleport
-# map-delete-pin = Delete pin
-# map-delete-pin-hint = Removes it from My pins
-# map-confirm-delete = Confirm delete
-# map-confirm-delete-hint = Press again to delete it for good
+map-confirm-teleport = Potwierdź teleport
+map-delete-pin = Usuń pinezkę
+map-delete-pin-hint = Usuwa ją z Moich pinezek
+map-confirm-delete = Potwierdź usunięcie
+map-confirm-delete-hint = Naciśnij ponownie, aby usunąć na stałe
 map-add-pin = Dodaj moją pinezkę tutaj
 map-my-pin = Moja pinezka
 map-my-pins = Moje pinezki
@@ -399,30 +398,30 @@ map-pin-name = Moja pinezka { $number }
 map-name-field = nazwij pinezkę
 map-note-field = notatka
 map-no-pins = Aby dodać pinezkę, kliknij mapę prawym przyciskiem myszy.
-# map-group = Group
-# map-group-none = No group
-# map-group-pick = Choose a group
-# map-group-search = Find a group
-# map-built-in = Built in
-# map-my-map = My map
-# map-mine = Mine
-# map-group-new-in = New group in { $category }…
-# map-category-new = New category…
-# map-group-new = New group
-# map-group-name = Name
-# map-group-category = Category
-# map-category-name = New category's name
-# map-group-color = Color
-# map-group-color-follows = The category's
-# map-group-cancel = Cancel
-# map-group-save = Save group
-# map-icon = Icon
-# map-icon-pick = Choose an icon
-# map-icon-search = Find an icon
-# map-icon-default = Default
-# map-icon-upload = Upload…
-# map-my-icons = My icons
-# map-my-icon = My icon
+map-group = Grupa
+map-group-none = Brak grupy
+map-group-pick = Wybierz grupę
+map-group-search = Szukaj grupy
+map-built-in = Wbudowane
+map-my-map = Moja mapa
+map-mine = Moja
+map-group-new-in = Nowa grupa w: { $category }…
+map-category-new = Nowa kategoria…
+map-group-new = Nowa grupa
+map-group-name = Nazwa
+map-group-category = Kategoria
+map-category-name = Nazwa nowej kategorii
+map-group-color = Kolor
+map-group-color-follows = Kolor kategorii
+map-group-cancel = Anuluj
+map-group-save = Zapisz grupę
+map-icon = Ikona
+map-icon-pick = Wybierz ikonę
+map-icon-search = Szukaj ikony
+map-icon-default = Domyślna
+map-icon-upload = Prześlij…
+map-my-icons = Moje ikony
+map-my-icon = Moja ikona
 map-regions = Regiony
 map-layer-regions = Regiony
 # Optional selector: $count
@@ -437,18 +436,17 @@ map-show-more = Pokaż jeszcze { $count }
 map-nearby = W pobliżu
 map-copy = Kopiuj
 map-copied = Skopiowano
-# outdated, English now: Hide all { $group } on the map
-map-hide-group = Ukryj { $group } na mapie
-# map-hide-group-hint = Bring it back with On map in its list
-# map-this-pin = This pin
+map-hide-group = Ukryj całą grupę { $group } na mapie
+map-hide-group-hint = Przywrócisz ją opcją „Na mapie” na jej liście
+map-this-pin = Ta pinezka
 map-pin-hide = Ukryj tę pinezkę
-# map-pin-hide-hint = Off the map and out of the counts
+map-pin-hide-hint = Znika z mapy i z liczników
 map-pin-unhide = Pokaż tę pinezkę
-# map-pin-unhide-hint = Back on the map and in the counts
-# map-pin-copy = Make my own copy
-# map-pin-copy-hint = Hides the original and puts your copy in its group
+map-pin-unhide-hint = Wraca na mapę i do liczników
+map-pin-copy = Utwórz własną kopię
+map-pin-copy-hint = Ukrywa oryginał i dodaje twoją kopię do tej grupy
 map-add-media = Dodaj media
-# map-media-remove = Remove
+map-media-remove = Usuń
 map-hidden-pins = Ukryte pinezki
 map-pin-drag = Alt + przeciągnij, by przenieść
 map-video = Wideo
@@ -478,110 +476,120 @@ map-this-spot = To miejsce
 map-pin-name-new = Moja pinezka { $number }
 map-teleported = Teleportowano
 map-pin-deleted = Usunięto pinezkę
-# map-imported = Imported
-# map-import-counts = Found { $found } · new pins { $added } · updated { $updated }
-# map-import-failed = Not imported: { $why }
-# map-pack-export = Export pack…
-# map-pack-import = Import pack…
-# map-pack-export-title = Export pack
-# map-pack-import-title = Import pack
-# map-pack-name = Name
-# map-pack-author = Author
-# map-pack-description = Description
-# map-pack-holds = What it holds
-# map-pack-counts = Pins { $pins } · groups { $groups } · categories { $categories } · hidden { $hidden }
-# map-pack-size = Size about { $size }
-# map-pack-with-progress = With my progress
-# map-pack-with-views = With my views ({ $count })
-# map-pack-views = Views { $count }
-# map-pack-take-progress = With its progress (found only adds)
-# map-pack-save = Export…
-# map-pack-take = Import
-# map-pack-restore = Restore
-# map-pack-cancel = Cancel
-# map-pack-pick = Choose a pack
-# map-pack-file = Map pack
-# map-pack-saved = Pack exported
-# map-pack-not-saved = Not exported: { $why }
-# map-pack-taken = Pack imported
-# map-pack-restored = My map restored
-# map-pack-unreadable = Not a pack, or a damaged one
-# map-pack-by = By { $author } · revision { $revision }
-# map-pack-revision = Revision { $revision }
-# map-pack-elsewhere = This pack is for { $map }: open that map to import it.
-# map-pack-own = Your own map: My map goes back to this version.
-# map-pack-newer = Updates the one you have (revision { $revision }).
-# map-pack-older = Older than the one you have (revision { $revision }).
-# map-pack-same = You have this revision already.
-# map-pack-remove = Remove pack
-# map-pack-remove-again = Press again to remove
-# map-pack-not-removed = Not removed: { $why }
-# map-pack-pin-copy-hint = Yours to change; this one stays in its pack
-# map-pin-show-anyway = Show anyway
-# map-pin-show-anyway-hint = Back on the map, though a pack hides it
-# map-pin-hidden-by = Hidden by { $who }
-# map-hidden-by-you = you
-# map-actions = Actions
-# map-group-new-here = New group here…
-# map-show-all = Show all
-# map-hide-all = Hide all
-# map-group-show = Show on map
-# map-group-hide = Hide on map
-# map-mark-unfound = Mark as not found
-# map-group-edit = Edit group…
-# map-group-edit-title = Edit group
-# map-group-delete = Delete group…
-# map-group-delete-title = Delete group
-# map-group-delete-ask = Delete { $name }? Its pins stay, in My pins.
-# map-category-edit = Edit category…
-# map-category-new-title = New category
-# map-category-edit-title = Edit category
-# map-category-save = Save category
-# map-category-delete = Delete category…
-# map-category-delete-title = Delete category
-# map-category-delete-ask = Delete { $name } and its groups? Their pins stay, in My pins.
-# map-pin-delete = Delete pin…
-# map-pin-delete-ask = Delete { $name } for good?
-# map-delete = Delete
-# map-pack-turn-on = Turn on
-# map-pack-turn-off = Turn off
-# map-pack-remove-menu = Remove pack…
-# map-pack-remove-ask = Remove { $name }? Your found marks on its pins stay.
-# map-pack-remove-yes = Remove
-# map-fold-all = Fold all
-# map-unfold-all = Unfold all
-# map-new = New
-# map-list-which = Which pins
-# map-list-all = All
-# map-list-from-packs = From packs
-# map-pack-details = Details…
-# map-pack-compare = Compare on map
-# map-compare-original = Original
-# map-compare-with-packs = With packs
-# map-pack-changes = What this pack changes
-# map-pack-added = Added
-# map-pack-hidden = Hidden
-# map-pack-replaced = Replaced by its copies
-# map-pack-files = Files
-# map-pack-in-group = { $category } / { $group }
-# map-pack-groups-pins = { $groups ->
-#     [one] 1 group
-#    *[other] { $groups } groups
-# } · { $pins ->
-#     [one] 1 pin
-#    *[other] { $pins } pins
-# }
-# map-pack-pins = { $count ->
-#     [one] 1 pin
-#    *[other] { $count } pins
-# }
-# map-pack-files-count = { $icons ->
-#     [one] 1 icon
-#    *[other] { $icons } icons
-# } · { $media ->
-#     [one] 1 media file
-#    *[other] { $media } media files
-# }
+map-imported = Zaimportowano
+map-import-counts = Znalezione: { $found } · nowe pinezki: { $added } · zaktualizowane: { $updated }
+map-import-failed = Nie zaimportowano: { $why }
+map-pack-export = Eksportuj paczkę…
+map-pack-import = Importuj paczkę…
+map-pack-export-title = Eksportuj paczkę
+map-pack-import-title = Importuj paczkę
+map-pack-name = Nazwa
+map-pack-author = Autor
+map-pack-description = Opis
+map-pack-holds = Co zawiera
+map-pack-counts = Pinezki: { $pins } · grupy: { $groups } · kategorie: { $categories } · ukryte: { $hidden }
+map-pack-size = Rozmiar ok. { $size }
+map-pack-with-progress = Z moim postępem
+map-pack-with-views = Z moimi widokami ({ $count })
+map-pack-views = Widoki: { $count }
+map-pack-take-progress = Z postępem z paczki (tylko dodaje znalezione)
+map-pack-save = Eksportuj…
+map-pack-take = Importuj
+map-pack-restore = Przywróć
+map-pack-cancel = Anuluj
+map-pack-pick = Wybierz paczkę
+map-pack-file = Paczka mapy
+map-pack-saved = Wyeksportowano paczkę
+map-pack-not-saved = Nie wyeksportowano: { $why }
+map-pack-taken = Zaimportowano paczkę
+map-pack-restored = Przywrócono Moją mapę
+map-pack-unreadable = To nie jest paczka albo plik jest uszkodzony
+map-pack-by = Autor: { $author } · wersja { $revision }
+map-pack-revision = Wersja { $revision }
+map-pack-elsewhere = Ta paczka jest do mapy { $map }: otwórz tamtą mapę, żeby ją zaimportować.
+map-pack-own = Twoja własna mapa: Moja mapa wróci do tej wersji.
+map-pack-newer = Aktualizuje paczkę, którą już masz (wersja { $revision }).
+map-pack-older = Starsza niż ta, którą już masz (wersja { $revision }).
+map-pack-same = Masz już tę wersję.
+map-pack-remove = Usuń paczkę
+map-pack-remove-again = Naciśnij ponownie, aby usunąć
+map-pack-not-removed = Nie usunięto: { $why }
+map-pack-pin-copy-hint = Możesz ją edytować; ta zostaje w swojej paczce
+map-pin-show-anyway = Pokaż mimo to
+map-pin-show-anyway-hint = Wraca na mapę, mimo że paczka ją ukrywa
+map-pin-hidden-by = Ukryta przez: { $who }
+map-hidden-by-you = ciebie
+map-actions = Akcje
+map-group-new-here = Nowa grupa tutaj…
+map-show-all = Pokaż wszystkie
+map-hide-all = Ukryj wszystkie
+map-group-show = Pokaż na mapie
+map-group-hide = Ukryj na mapie
+map-mark-unfound = Oznacz jako nieznalezioną
+map-group-edit = Edytuj grupę…
+map-group-edit-title = Edytuj grupę
+map-group-delete = Usuń grupę…
+map-group-delete-title = Usuń grupę
+map-group-delete-ask = Usunąć grupę { $name }? Jej pinezki zostaną w Moich pinezkach.
+map-category-edit = Edytuj kategorię…
+map-category-new-title = Nowa kategoria
+map-category-edit-title = Edytuj kategorię
+map-category-save = Zapisz kategorię
+map-category-delete = Usuń kategorię…
+map-category-delete-title = Usuń kategorię
+map-category-delete-ask = Usunąć kategorię { $name } i jej grupy? Ich pinezki zostaną w Moich pinezkach.
+map-pin-delete = Usuń pinezkę…
+map-pin-delete-ask = Usunąć pinezkę { $name } na stałe?
+map-delete = Usuń
+map-pack-turn-on = Włącz
+map-pack-turn-off = Wyłącz
+map-pack-remove-menu = Usuń paczkę…
+map-pack-remove-ask = Usunąć paczkę { $name }? Twoje oznaczenia znalezionych pinezek zostaną.
+map-pack-remove-yes = Usuń
+map-fold-all = Zwiń wszystko
+map-unfold-all = Rozwiń wszystko
+map-new = Nowe
+map-list-which = Które pinezki
+map-list-all = Wszystkie
+map-list-from-packs = Z paczek
+map-pack-details = Szczegóły…
+map-pack-compare = Porównaj na mapie
+map-compare-original = Oryginał
+map-compare-with-packs = Z paczkami
+map-pack-changes = Co zmienia ta paczka
+map-pack-added = Dodane
+map-pack-hidden = Ukryte
+map-pack-replaced = Zastąpione kopiami z paczki
+map-pack-files = Pliki
+map-pack-in-group = { $category } / { $group }
+map-pack-groups-pins = { $groups ->
+    [one] 1 grupa
+    [few] { $groups } grupy
+    [many] { $groups } grup
+   *[other] { $groups } grupy
+} · { $pins ->
+    [one] 1 pinezka
+    [few] { $pins } pinezki
+    [many] { $pins } pinezek
+   *[other] { $pins } pinezki
+}
+map-pack-pins = { $count ->
+    [one] 1 pinezka
+    [few] { $count } pinezki
+    [many] { $count } pinezek
+   *[other] { $count } pinezki
+}
+map-pack-files-count = { $icons ->
+    [one] 1 ikona
+    [few] { $icons } ikony
+    [many] { $icons } ikon
+   *[other] { $icons } ikony
+} · { $media ->
+    [one] 1 plik multimedialny
+    [few] { $media } pliki multimedialne
+    [many] { $media } plików multimedialnych
+   *[other] { $media } pliku multimedialnego
+}
 map-with-key = { $name } ({ $key })
 map-keys-map = Na mapie
 map-find = Szukaj
@@ -589,8 +597,8 @@ map-sidebar-key = Ctrl B
 map-follow-key = F
 map-found-key = M
 map-teleport-key = T
-# map-media-turn = Switch media
-# map-media-turn-key = Shift ← →
+map-media-turn = Przełącz media
+map-media-turn-key = Shift ← →
 
 ## Overlay
 
@@ -617,7 +625,7 @@ overlay-zoom-in-hotkey = Przybliż minimapę
 overlay-zoom-in-hotkey-hint = przybliża minimapę; skrót jest zajęty tylko w aktywnym oknie gry
 overlay-zoom-out-hotkey = Oddal minimapę
 overlay-zoom-out-hotkey-hint = oddala minimapę; skrót jest zajęty tylko w aktywnym oknie gry
-# overlay-settings = Overlay settings
+overlay-settings = Ustawienia nakładki
 overlay-exclusive-title = Wyłączny pełny ekran
 overlay-exclusive-body = W trybie wyłącznego pełnego ekranu nakładka może się nie pojawić, a gra może się zminimalizować. Nakładka działa najlepiej w trybie okna bez ramek. Można go włączyć w ustawieniach obrazu w grze.
 overlay-exclusive-chip = Wyłączny pełny ekran: wybierz okno bez ramek
@@ -987,14 +995,14 @@ tour-onboarding-hotkeys = Skróty działają podczas gry. Żeby zmienić który�
 tour-onboarding-settings = Otwórz Ustawienia, żeby skonfigurować nakładkę, skróty, dźwięki, język i wygląd Impulse.
 tour-onboarding-remote = Steruj modami z telefonu albo z przeglądarki w nakładce Steam.
 tour-onboarding-help = Nie wiesz, co dalej? Przewodniki i odpowiedzi są tutaj, otworzysz je też klawiszem F1.
-# tour-map-title = The map
-# tour-map-view = Choose what the map shows here, or save the filters you set as a view and come back to them in one click. Packs can bring views of their own.
-# tour-map-menus = Right-click a row to show only that group, mark all its pins found, or edit a group you made. Right-click the map to add your own pin there, or to teleport there where the trainer can.
-# tour-map-layers = Change the map's style and choose what it shows.
-# tour-map-more = This menu holds pins at your position, packs and the map's keys. Open it to go on.
-# tour-map-pin-here = While the game runs, drop a pin where you stand, with a screenshot if you like. Both have hotkeys that work in the game too.
-# tour-map-packs = Is the map out of date, or missing the small things? A pack from another player adds their pins, hides the ones gone from the game and moves the ones that drifted. Import one here, or export yours to share it. You can turn a pack off at any time, and your own pins stay as they are.
-# tour-map-again = You can take this tour again from here at any time.
+tour-map-title = Mapa
+tour-map-view = Tutaj wybierasz, co widać na mapie. Ustawione filtry możesz też zapisać jako widok i wracać do nich jednym kliknięciem. Paczki również mogą zawierać własne widoki.
+tour-map-menus = Kliknij wiersz prawym przyciskiem myszy, żeby pokazać tylko tę grupę, oznaczyć wszystkie jej pinezki jako znalezione albo edytować własną grupę. Kliknij prawym przyciskiem na mapę, żeby dodać tam własną pinezkę lub teleportować się, jeśli trainer na to pozwala.
+tour-map-layers = Zmień styl mapy i wybierz, co ma pokazywać.
+tour-map-more = W tym menu znajdziesz przypinanie w miejscu gracza, paczki i skróty mapy. Otwórz je, żeby przejść dalej.
+tour-map-pin-here = Gdy gra działa, postaw pinezkę w miejscu, w którym stoisz, od razu ze zrzutem ekranu lub bez. Obie opcje mają też skróty działające w grze.
+tour-map-packs = Mapa jest nieaktualna albo brakuje na niej szczegółów? Paczka od innego gracza dodaje jego pinezki, ukrywa te usunięte z gry i przesuwa te, które zmieniły miejsce. Tutaj ją zaimportujesz albo wyeksportujesz własną, żeby się nią podzielić. Paczkę możesz w każdej chwili wyłączyć, a twoje własne pinezki zostają bez zmian.
+tour-map-again = Stąd możesz w każdej chwili uruchomić ten przewodnik ponownie.
 answer-missing-game-title = Mojej gry nie ma na liście
 answer-missing-game-body = Impulse wyświetla gry rozpoznane z twoich launcherów. Szukaj (Ctrl K) znajduje każdą grę z trainerem, a Dodaj grę pozwala wskazać plik wykonywalny gry zainstalowanej gdzie indziej.
 answer-missing-game-keywords = nie znaleziono brak lista dodaj exe wykonywalny wykryj zainstalowana
