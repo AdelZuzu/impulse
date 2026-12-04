@@ -1,10 +1,11 @@
-//! EXPORT PACK: My map as a pack the user names, with their progress when ticked, written where they choose.
+//! EXPORT PACK: My map as a pack the user names, with their progress when ticked and their views unless unticked,
+//! written where they choose.
 
 use std::path::Path;
 
 use client::map::{
     pack::SUFFIX,
-    state::{About, Counts},
+    state::{About, Counts, Share},
 };
 use gpui_kit::{
     App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window,
@@ -35,6 +36,8 @@ use crate::{
 };
 
 const WIDTH: f32 = 380.;
+// What an export shares at first; its size is told for it.
+const SHARED: Share = Share { progress: false, views: true };
 
 pub struct PackExport {
     board: Entity<Board>,
@@ -44,8 +47,10 @@ pub struct PackExport {
     name: Entity<InputState>,
     author: Entity<InputState>,
     description: Entity<TextareaState>,
-    progress: bool,
+    share: Share,
     counts: Counts,
+    // The user's views, which go along unless unticked.
+    views: usize,
     // Worded once it is known.
     size: Option<SharedString>,
     busy: bool,
@@ -77,8 +82,8 @@ impl PackExport {
         let typed = Subscription::join(Subscription::join(typed, named), Subscription::join(authored, described));
         let shown = board.read(cx);
         let last = shown.saved.exported().cloned().unwrap_or_default();
-        let (map, export) = (shown.id().cloned(), shown.pack(&title, About::default(), false));
-        let counts = export.as_ref().map(|export| export.counts).unwrap_or_default();
+        let (map, export) = (shown.id().cloned(), shown.pack(&title, About::default(), SHARED));
+        let (counts, views) = (export.as_ref().map(|export| export.counts).unwrap_or_default(), shown.saved.views().len());
         let size = export.map(|export| shown.pack_size(export));
         let words = [(&name, if last.name.is_empty() { title.clone() } else { last.name }), (&author, last.author)];
         for (field, value) in words {
@@ -96,8 +101,8 @@ impl PackExport {
             })
             .detach();
         }
-        let (progress, size, busy, dialog) = (false, None, false, None);
-        Self { board, map, title, name, author, description, progress, counts, size, busy, dialog, _typed: typed }
+        let (share, size, busy, dialog) = (SHARED, None, false, None);
+        Self { board, map, title, name, author, description, share, counts, views, size, busy, dialog, _typed: typed }
     }
 
     fn close(&self, window: &mut Window, cx: &mut App) {
@@ -110,9 +115,9 @@ impl PackExport {
         Some(self.name.read(cx).value().trim().to_owned()).filter(|name| !name.is_empty())
     }
 
-    /// Something to share (progress alone too), named, on the map it opened on.
+    /// Something to share (progress or views alone too), named, on the map it opened on.
     fn ready(&self, cx: &App) -> bool {
-        let holds = self.counts != Counts::default() || self.progress;
+        let holds = self.counts != Counts::default() || self.share.progress || self.share.views && self.views > 0;
         !self.busy && holds && self.named(cx).is_some() && self.board.read(cx).id() == self.map.as_ref()
     }
 
@@ -123,7 +128,7 @@ impl PackExport {
         let description = self.description.read(cx).value().trim().to_owned();
         let about = About { name: name.clone(), author, description, ..About::default() };
         let Some(map) = self.map.clone() else { return };
-        let (title, progress) = (self.title.clone(), self.progress);
+        let (title, share) = (self.title.clone(), self.share);
         let asked = cx.prompt_for_new_path(Path::new(""), Some(&format!("{}.{SUFFIX}", file_name(&name))));
         self.busy = true;
         cx.notify();
@@ -142,7 +147,7 @@ impl PackExport {
             // As picked: the picker asked before a file of that name was replaced.
             let shown = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let export = |this: &mut Self, cx: &mut Context<Self>| {
-                this.board.update(cx, |board, cx| board.export_pack(&map, &title, about, progress, file, cx))
+                this.board.update(cx, |board, cx| board.export_pack(&map, &title, about, share, file, cx))
             };
             let Ok(written) = this.update(cx, export) else { return };
             let written = written.await;
@@ -176,12 +181,19 @@ impl Render for PackExport {
         let holds = part(key::MAP_PACK_HOLDS, cx)
             .child(text(Text::Body, counts(self.counts, cx), cx))
             .children(size.map(|size| text(Text::Meta, size, cx).text_color(tk.color.text_3)))
-            .child(tick("map-pack-progress", t(cx, key::MAP_PACK_WITH_PROGRESS), self.progress, cx).on_press(cx.listener(
+            .child(tick("map-pack-progress", t(cx, key::MAP_PACK_WITH_PROGRESS), self.share.progress, cx).on_press(cx.listener(
                 |export, _, _, cx| {
-                    export.progress ^= true;
+                    export.share.progress ^= true;
                     cx.notify();
                 },
-            )));
+            )))
+            .when(self.views > 0, |holds| {
+                let label = tf(cx, key::MAP_PACK_WITH_VIEWS, &[("count", Arg::Num(self.views as f64))]);
+                holds.child(tick("map-pack-views", label, self.share.views, cx).on_press(cx.listener(|export, _, _, cx| {
+                    export.share.views ^= true;
+                    cx.notify();
+                })))
+            });
         let buttons = h_flex()
             .justify_end()
             .gap(tk.u(2.))

@@ -30,7 +30,7 @@ pub use self::{
     import::Imported,
     layers::{Category, Diff, Face, Group, Hide, Layers},
     own::{IconRef, Link, OwnCategory, OwnGroup, OwnIcon},
-    packs::{About, Counts, Export, Fit, Found, Offer, Pack},
+    packs::{About, Counts, Export, Fit, Found, Offer, Pack, Share},
     stack::pack_of,
     view::{Builtin, Filters, Look, View},
     views::{Current, SavedView},
@@ -51,6 +51,8 @@ pub struct Saved {
     mine: Stored<Preset>,
     /// By id; changed only by a whole pack.
     packs: Vec<Rc<Pack>>,
+    /// ORIGINAL while comparing: no pack on; in memory only.
+    original: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -211,7 +213,7 @@ impl Saved {
             *view.get_mut() = View::first(map);
         }
         let (views, progress, mine) = (Stored::load(files.views()), Stored::load(files.progress()), Stored::load(files.preset(MINE)));
-        Self { view, views, progress, mine, packs: packs::load(&files, id) }
+        Self { view, views, progress, mine, packs: packs::load(&files, id), original: false }
     }
 
     fn memory(Parts { view, progress, mine }: Parts) -> Self {

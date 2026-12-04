@@ -2,6 +2,7 @@
 //! A view of its own, so what moves each frame (a glide, the player, a drag) repaints the map alone.
 
 mod camera;
+mod compare;
 mod input;
 mod label;
 mod marker;

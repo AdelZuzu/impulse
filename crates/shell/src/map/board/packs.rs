@@ -1,24 +1,26 @@
-//! Packs on the board: My map written as one, a file read as one and taken in, off the UI thread; one at a time.
+//! Packs on the board: My map written as one, a file read as one and taken in, off the UI thread, one at a time; and
+//! COMPARE ON MAP.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
 use anyhow::anyhow;
 use blocking::unblock;
 use client::map::{
     pack,
-    state::{About, Export, Fit, Offer},
+    state::{About, Export, Fit, Hide, Layers, Offer, Pack, Saved, Share},
 };
 use gpui_kit::{AppContext as _, Context, Task};
-use model::{Failure, Ref};
+use model::{Failure, Map, Ref};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{Board, BoardEvent, Target};
 use crate::Load;
 
 impl Board {
     /// My map as a pack of `about`'s words, of the map named `title`; `None` while no map is up.
-    pub fn pack(&self, title: &str, about: About, progress: bool) -> Option<Export> {
+    pub fn pack(&self, title: &str, about: About, share: Share) -> Option<Export> {
         let (Load::Ready(_), Some(id)) = (&self.map, &self.id) else { return None };
-        Some(self.saved.export(id, title, about, progress))
+        Some(self.saved.export(id, title, about, share))
     }
 
     /// About how large `export` would be.
@@ -34,17 +36,44 @@ impl Board {
         map: &Ref,
         title: &str,
         about: About,
-        progress: bool,
+        share: Share,
         file: PathBuf,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), Failure>> {
         if !matches!(self.map, Load::Ready(_)) || self.id.as_ref() != Some(map) {
             return Task::ready(Err(anyhow!("not the map shown").into()));
         }
-        let export = self.saved_mut().reserve(map, title, about, progress);
+        let export = self.saved_mut().reserve(map, title, about, share);
         self.save();
         let media = self.paths.map_media();
         cx.background_spawn(async move { Ok(unblock(move || pack::write(&file, &export, &media)).await?) })
+    }
+
+    pub fn compare(&self) -> Option<Compare> {
+        self.compare
+    }
+
+    /// Whether COMPARE ON MAP is offered for pack `id`: on, and not comparing yet.
+    pub fn can_compare(&self, id: &str) -> bool {
+        self.saved.pack_on(id) && self.compare.is_none()
+    }
+
+    /// COMPARE ON MAP from a pack: WITH PACKS first.
+    pub fn start_compare(&mut self, cx: &mut Context<Self>) {
+        self.set_compare(Some(Compare::WithPacks), cx);
+    }
+
+    /// COMPARE ON MAP in `compare`'s way, `None` ending it; begun only while a map is up.
+    pub fn set_compare(&mut self, compare: Option<Compare>, cx: &mut Context<Self>) {
+        if compare == self.compare || compare.is_some() && !matches!(self.map, Load::Ready(_)) {
+            return;
+        }
+        self.compare = compare;
+        let original = compare == Some(Compare::Original);
+        if self.saved.original() != original {
+            self.saved_mut().set_original(original);
+        }
+        self.repacked(cx);
     }
 
     /// Switches pack `id` on or off, here.
@@ -127,4 +156,29 @@ impl Board {
             })?
         })
     }
+}
+
+/// COMPARE ON MAP: the map as no pack changes it, or with the packs on and what they change marked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compare {
+    Original,
+    WithPacks,
+}
+
+/// What WITH PACKS marks: the map's pins the packs on hide, by index, and the packs' copies by id, each with the index
+/// of the pin it stands in for.
+pub struct Changed {
+    pub hidden: Vec<usize>,
+    pub copies: FxHashMap<Rc<str>, usize>,
+}
+
+/// What WITH PACKS marks of `map`.
+pub(super) fn changed(map: &Map, saved: &Saved, layers: &Layers) -> Changed {
+    let index: FxHashMap<&str, usize> = map.pins.iter().enumerate().map(|(at, pin)| (pin.id.as_str(), at)).collect();
+    let copies: FxHashMap<Rc<str>, usize> =
+        (saved.packs_on().flat_map(Pack::pins)).filter_map(|pin| Some((pin.id.clone(), *index.get(pin.stands_for()?)?))).collect();
+    let replaced: FxHashSet<usize> = copies.values().copied().collect();
+    // One a copy stands in for has its arrow, not a ring.
+    let hidden = (0..map.pins.len()).filter(|&at| layers.hider(at) == Hide::Packs && !replaced.contains(&at)).collect();
+    Changed { hidden, copies }
 }

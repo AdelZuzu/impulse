@@ -6,11 +6,13 @@ use serde_json::json;
 use super::*;
 use crate::{
     map::state::{
-        self, About, Diff, Fit, Layers, Link, PinEdit, Saved, Tally, pack_of,
+        self, About, Current, Diff, Fit, Layers, Link, PinEdit, Saved, Share, Tally, pack_of,
         tests::{id, pin},
     },
     storage::Paths,
 };
+
+const PROGRESS: Share = Share { progress: true, views: false };
 
 fn data(name: &str) -> (PathBuf, Paths) {
     let dir = std::env::temp_dir().join(format!("impulse-pack-{name}-{}", std::process::id()));
@@ -57,19 +59,19 @@ fn my_map_travels_as_a_pack_with_its_media_and_its_progress_only_when_asked() {
     saved.toggle_found("p1");
     saved.toggle_found_mine(&loose);
 
-    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), true);
+    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), PROGRESS);
     assert_eq!((export.counts.categories, export.counts.groups, export.counts.pins, export.counts.hidden), (1, 1, 2, 1));
     assert_eq!(export.media.len(), 2, "the shot and the icon worn, not the other");
     let first = saved.exported().unwrap().clone();
     assert_eq!((first.revision, first.id.len()), (1, 32));
-    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), false);
+    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), Share::default());
     assert_eq!((&saved.exported().unwrap().id, saved.exported().unwrap().revision), (&first.id, 2), "the same pack, one on");
     let file = mine.join("camps.impack");
     write(&file, &export, &paths.map_media()).unwrap();
     assert!(size(&export, &paths.map_media()) > 0);
     assert!(!read(&file).unwrap().has_progress(), "no progress unasked");
 
-    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), true);
+    let export = saved.reserve(&id("m"), "Rivers", about("Camps"), PROGRESS);
     write(&file, &export, &paths.map_media()).unwrap();
     let offer = read(&file).unwrap();
     assert_eq!((offer.about.revision, offer.about.name.as_str(), offer.title.as_str(), offer.has_progress()), (3, "Camps", "Rivers", true));
@@ -89,7 +91,7 @@ fn my_map_travels_as_a_pack_with_its_media_and_its_progress_only_when_asked() {
     assert_eq!((&pack.about, pack.hidden.as_slice(), pack.updated > 0), (&offer.about, &["p2".to_owned()][..], true));
     assert!(back.found("p1"));
 
-    let preview = saved.export(&id("m"), "Rivers", about("Camps"), false);
+    let preview = saved.export(&id("m"), "Rivers", about("Camps"), Share::default());
     assert_eq!(saved.exported().unwrap().revision, 3, "a look at it bumps nothing");
     zip(&file, &[(PACK, &preview.json)]);
     assert_eq!(back.fit(&read(&file).unwrap(), &id("m")), Fit::Newer(3));
@@ -110,7 +112,7 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     author.toggle_found_mine(&tent);
     fs::create_dir_all(&mine).unwrap();
     let file = mine.join("camp.impack");
-    write(&file, &author.reserve(&id("m"), "Rivers", about("Camp Spots"), true), &paths.map_media()).unwrap();
+    write(&file, &author.reserve(&id("m"), "Rivers", about("Camp Spots"), PROGRESS), &paths.map_media()).unwrap();
     let offer = read(&file).unwrap();
     let mut friend = Saved::load(&other, &id("m"), &map);
     let own_copy = friend.clone_pin(&map, &map.pins[0]);
@@ -128,6 +130,9 @@ fn a_pack_is_a_layer_of_its_own_over_the_map() {
     assert_eq!(layers.packs[pack.as_str()], Tally { total: 2, found: 1 });
     assert_eq!(layers.group((0, 0)).diff, Diff { added: 1, hidden: 1 }, "its copy of p1; p2 it hides, p1 the friend does");
     assert_eq!(layers.pack_hides[pack.as_str()], 1);
+    friend.set_original(true);
+    assert!(friend.pin(&key(&tent)).is_none() && !friend.hides("p2") && friend.pack_on(&pack), "ORIGINAL: no pack shows, its switch kept");
+    friend.set_original(false);
     let changes = friend.pack(&pack).unwrap().changes(&map);
     assert_eq!(changes.categories, [("Camp".to_owned(), 1, 1)]);
     let added: Vec<_> = changes.added.iter().map(|added| (added.pins, added.new)).collect();
@@ -167,9 +172,10 @@ fn my_own_export_puts_my_map_back_as_it_was() {
     let dropped = saved.add_pin(at, None, "Dropped".to_owned(), None);
     saved.toggle_hidden("p1");
     saved.toggle_found_mine(&dropped);
+    saved.save_view("Kept".to_owned(), false);
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("mine.impack");
-    write(&file, &saved.reserve(&id("m"), "Rivers", about("Mine"), true), &paths.map_media()).unwrap();
+    write(&file, &saved.reserve(&id("m"), "Rivers", about("Mine"), Share { progress: true, views: true }), &paths.map_media()).unwrap();
     let stamp = saved.pin(&kept).unwrap().updated;
 
     saved.edit_pin(&edited, PinEdit::Name("After".to_owned()));
@@ -179,6 +185,7 @@ fn my_own_export_puts_my_map_back_as_it_was() {
     let later = saved.add_pin(at, None, "Later".to_owned(), None);
     saved.toggle_hidden("p1");
     saved.toggle_hidden("p2");
+    saved.delete_view();
     let offer = read(&file).unwrap();
     assert!(saved.fit(&offer, &id("m")).takes());
     saved.restore(&map, &offer, true).unwrap();
@@ -189,7 +196,48 @@ fn my_own_export_puts_my_map_back_as_it_was() {
     assert!(saved.categories().any(|category| category.id == camp), "the category back");
     assert!(saved.hidden("p1") && !saved.hidden("p2"), "hidden as then");
     assert!(saved.pin(&dropped).is_some_and(|pin| saved.found_mine(pin)), "found only added");
+    assert_eq!(saved.views().iter().map(|view| view.name.as_str()).collect::<Vec<_>>(), ["Kept"], "the view back");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_pack_brings_its_authors_views_which_show_while_it_is_on() {
+    let ((mine, paths), (theirs, other)) = (data("views-mine"), data("views-theirs"));
+    let map = map();
+    let mut author = Saved::load(&paths, &id("m"), &map);
+    let camp = author.add_category("Camp".to_owned(), 0xFF0000);
+    let tents = author.add_group("Tents".to_owned(), Link::Own(camp.to_string()), None, None);
+    let layers = Layers::new(&map, &author);
+    author.view_mut().show_only(&[Link::Own(tents.to_string())], &layers);
+    author.save_view("Tents only".to_owned(), false);
+    fs::create_dir_all(&mine).unwrap();
+    let file = mine.join("tents.impack");
+    let export = author.reserve(&id("m"), "Rivers", about("Tents"), Share { progress: false, views: true });
+    assert_eq!(export.counts.views, 1);
+    write(&file, &export, &paths.map_media()).unwrap();
+    let offer = read(&file).unwrap();
+    let mut friend = Saved::load(&other, &id("m"), &map);
+    install(&offer, &other.map_media(), &other.map_files(&id("m"))).unwrap();
+    friend.add_pack(&map, &offer, false).unwrap();
+
+    let pack = offer.about.id.clone();
+    let (layers, theirs_group) = (Layers::new(&map, &friend), Link::Own(format!("{pack}/{tents}")));
+    friend.apply_pack_view(0, 0);
+    assert_eq!(friend.current(&map, &layers, false), Current::Pack { pack: 0, at: 0, changed: false });
+    assert!(!friend.view().hides(&theirs_group) && friend.view().hides(&Link::Map("g".to_owned())), "its groups under its keys");
+    friend.view_mut().hide(&theirs_group, true);
+    assert!(matches!(friend.current(&map, &layers, false), Current::Pack { changed: true, .. }));
+    friend.reset_view();
+    assert!(friend.views().is_empty() && friend.active_view().is_some_and(|view| view.name == "Tents only"), "never the user's");
+    friend.toggle_pack(&pack);
+    assert!(friend.active_view().is_none(), "off, its views go");
+    friend.toggle_pack(&pack);
+    assert!(friend.active_view().is_none(), "on again, its view stays off");
+    friend.apply_pack_view(0, 0);
+    friend.remove_pack(&other.map_files(&id("m")), &pack).unwrap();
+    assert!(friend.view().active.is_none());
+    fs::remove_dir_all(mine).unwrap();
+    fs::remove_dir_all(theirs).unwrap();
 }
 
 #[test]

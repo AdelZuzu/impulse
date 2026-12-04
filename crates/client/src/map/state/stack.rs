@@ -1,11 +1,11 @@
 //! What shows: My map, then each pack that is on, by id. A pack's records are named `<pack id>/<its id>` in memory
-//! (their links too), so they sit among My map's under keys of their own; only My map's are ever changed.
+//! (their links and its views too), so they sit among My map's under keys of their own; only My map's are ever changed.
 
 use std::rc::Rc;
 
 use model::Map;
 
-use super::{Face, IconRef, Layers, Link, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, UserPin, flip};
+use super::{Face, IconRef, Layers, Link, OwnCategory, OwnGroup, OwnIcon, Pack, Saved, SavedView, UserPin, flip};
 
 /// The pack whose record `id` is, by its id; `None`: My map's.
 pub fn pack_of(id: &str) -> Option<&str> {
@@ -60,6 +60,10 @@ impl Pack {
             pin.group.as_mut().map(link);
             pin.icon.as_mut().map(icon);
         }
+        for view in &mut self.views {
+            view.id = key(&view.id);
+            view.filters.hidden_mine = view.filters.hidden_mine.iter().map(|own| key(own)).collect();
+        }
         self.hides = self.hidden.iter().cloned().collect();
         self.badge = initials(&self.about.name).into();
         self
@@ -68,6 +72,11 @@ impl Pack {
     /// Its pins, as kept in memory.
     pub fn pins(&self) -> &[UserPin] {
         &self.layer.pins
+    }
+
+    /// The author's views, as kept in memory.
+    pub fn views(&self) -> &[SavedView] {
+        &self.views
     }
 }
 
@@ -86,9 +95,18 @@ impl Saved {
         self.packs.iter().find(|pack| pack.about.id == id)
     }
 
-    /// The packs that are on, by id.
+    /// The packs that are on, by id; none while ORIGINAL.
     pub fn packs_on(&self) -> impl DoubleEndedIterator<Item = &Pack> {
-        self.packs.iter().filter(|pack| self.pack_on(&pack.about.id)).map(|pack| &**pack)
+        self.packs.iter().filter(|pack| !self.original && self.pack_on(&pack.about.id)).map(|pack| &**pack)
+    }
+
+    /// ORIGINAL while comparing: the map as no pack changes it, the packs' switches as they were.
+    pub fn set_original(&mut self, original: bool) {
+        self.original = original;
+    }
+
+    pub fn original(&self) -> bool {
+        self.original
     }
 
     /// On this device.
@@ -96,10 +114,14 @@ impl Saved {
         !self.view.hidden_presets.contains(id)
     }
 
+    /// Turned off, a view of its own on is no longer on; the filters stay.
     pub fn toggle_pack(&mut self, id: &str) {
-        let off = &mut self.view.get_mut().hidden_presets;
-        if !off.remove(id) {
-            off.insert(id.to_owned());
+        let view = self.view.get_mut();
+        if !view.hidden_presets.remove(id) {
+            view.hidden_presets.insert(id.to_owned());
+            if view.active.as_deref().and_then(pack_of) == Some(id) {
+                view.active = None;
+            }
         }
     }
 

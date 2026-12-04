@@ -1,5 +1,7 @@
-//! DATA's packs: EXPORT PACK… writes My map as one, IMPORT PACK… reads one and takes it in; DETAILS… of one taken in.
+//! DATA's packs: EXPORT PACK… writes My map as one, IMPORT PACK… reads one and takes it in; DETAILS… of one taken in;
+//! COMPARE ON MAP's bar.
 
+mod compare;
 mod details;
 mod export;
 mod import;
@@ -12,7 +14,8 @@ use tweak_ui::{
     widgets::{Toast, Toasts, badge, checkbox, control, text},
 };
 
-pub use details::details;
+pub use compare::CompareBar;
+pub use details::{OnCompare, details};
 pub use export::PackExport;
 pub use import::PackImport;
 
@@ -25,14 +28,14 @@ fn tick<V: 'static>(id: &'static str, label: SharedString, on: bool, cx: &Contex
         .id((id, 0usize))
         .gap(tk.u(2.))
         .child(checkbox((id, 1usize), label.clone(), on, cx))
-        .child(text(Text::Body, label.clone(), cx).text_color(tk.color.text_2));
+        .child(text(Text::Label, label.clone(), cx).text_color(tk.color.text_2));
     control(row, Aria::CheckBox, label, cx).aria_toggled(if on { Toggled::True } else { Toggled::False })
 }
 
 /// What a pack holds, in a line.
 fn counts(counts: Counts, cx: &App) -> SharedString {
     let count = |n: usize| Arg::Num(n as f64);
-    let Counts { categories, groups, pins, hidden } = counts;
+    let Counts { categories, groups, pins, hidden, .. } = counts;
     let counts = [("pins", count(pins)), ("groups", count(groups)), ("categories", count(categories)), ("hidden", count(hidden))];
     tf(cx, key::MAP_PACK_COUNTS, &counts)
 }

@@ -97,9 +97,12 @@ impl Sidebar {
             .gap(tk.u(2.5))
             .child(text(Text::Label, t(cx, key::MAP_VIEW), cx).text_color(tk.color.text_3))
             .child(select);
-        v_flex().child(row).when(matches!(current, Current::Own { changed: true, .. }), |rows| {
-            rows.child(views::changed(&self.board, &self.views, &self.focus, cx))
-        })
+        let changed = match current {
+            Current::Own { changed, .. } => changed.then_some(true),
+            Current::Pack { changed, .. } => changed.then_some(false),
+            _ => None,
+        };
+        v_flex().child(row).children(changed.map(|own| views::changed(&self.board, &self.views, own, &self.focus, cx)))
     }
 
     /// Back to the tree under the group's crumb; ON MAP for the whole group and SHOW ONLY THIS.

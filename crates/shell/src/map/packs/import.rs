@@ -157,6 +157,10 @@ impl Render for PackImport {
             .gap(tk.u(2.))
             .child(eyebrow(t(cx, key::MAP_PACK_HOLDS), cx))
             .child(text(Text::Body, counts(offer.counts, cx), cx))
+            .when(offer.counts.views > 0, |holds| {
+                let views = tf(cx, key::MAP_PACK_VIEWS, &[("count", Arg::Num(offer.counts.views as f64))]);
+                holds.child(text(Text::Body, views, cx).text_color(tk.color.text_2))
+            })
             .when(offer.has_progress() && self.takes(), |holds| {
                 holds.child(tick("map-pack-take-progress", t(cx, key::MAP_PACK_TAKE_PROGRESS), self.progress, cx).on_press(cx.listener(
                     |import, _, _, cx| {

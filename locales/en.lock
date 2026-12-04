@@ -409,6 +409,8 @@ map-pack-holds 4092a53e687fa8a6
 map-pack-counts 718c68d5828c370e
 map-pack-size 5e64267f9527dfdd
 map-pack-with-progress 1c60d8b7dec39ada
+map-pack-with-views eaefde17c350f9cc
+map-pack-views 54d0d1ad44251970
 map-pack-take-progress f437427a0b55ecd4
 map-pack-save d09a92a2270adeb2
 map-pack-take 2dc8859c09d44fb1
@@ -470,6 +472,9 @@ map-list-which 541bbb9810324cfc
 map-list-all 8c6a1496b017baa8
 map-list-from-packs 40ee229893345317
 map-pack-details 5a687430add32621
+map-pack-compare 64519e0593314b54
+map-compare-original 116adacb9db8ea2d
+map-compare-with-packs 8f7e03ebd6887df6
 map-pack-changes 935524082c7a7e42
 map-pack-added 7adee5e659bafd8f
 map-pack-hidden 1c1709014b7a553d

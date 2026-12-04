@@ -31,6 +31,7 @@ use crate::ui::{
 pub fn face(map: &Map, board: &Board, current: Current, cx: &App) -> SharedString {
     match current {
         Current::Own { at, .. } => board.saved.views()[at].name.clone().into(),
+        Current::Pack { pack, at, .. } => board.saved.packs()[pack].views()[at].name.clone().into(),
         Current::Builtin(view) => builtin(view, board.tally(), cx),
         Current::Custom => counted(key::MAP_VIEW_CUSTOM, board.shown_places(map), cx),
     }
@@ -50,22 +51,25 @@ fn counted(view: Key, count: usize, cx: &App) -> SharedString {
     tf(cx, key::MAP_VIEW_COUNT, &[("view", Arg::Str(&t(cx, view))), ("count", Arg::Num(count as f64))])
 }
 
-/// Under VIEW while the user's view differs from what it keeps: RESET, UPDATE, SAVE AS NEW…. `back` takes the focus
-/// from the bar, which goes with them.
-pub fn changed(board: &Entity<Board>, picker: &Entity<ViewPicker>, back: &FocusHandle, cx: &App) -> Div {
+/// Under VIEW while the view on differs from what it keeps: RESET, UPDATE (the user's own), SAVE AS NEW…. `back` takes
+/// the focus from the bar, which goes with them.
+pub fn changed(board: &Entity<Board>, picker: &Entity<ViewPicker>, own: bool, back: &FocusHandle, cx: &App) -> Div {
     let tk = tokens(cx);
     let act = |id: &'static str, name: Key, variant, role| button(id, t(cx, name), variant, role, Size::Sm, cx);
     let (reset, update, picker) = ((board.clone(), back.clone()), (board.clone(), back.clone()), picker.clone());
+    let update = own.then(|| {
+        act("map-view-update", key::MAP_VIEW_UPDATE, Variant::Soft, Role::Accent).on_press(move |_, window, cx| {
+            window.focus(&update.1, cx);
+            update.0.update(cx, |board, cx| board.views(|saved, _| saved.update_view(), cx))
+        })
+    });
     let buttons = h_flex()
         .gap(tk.u(1.5))
         .child(act("map-view-reset", key::MAP_VIEW_RESET, Variant::Ghost, Role::Neutral).on_press(move |_, window, cx| {
             window.focus(&reset.1, cx);
             reset.0.update(cx, |board, cx| board.views(|saved, _| saved.reset_view(), cx))
         }))
-        .child(act("map-view-update", key::MAP_VIEW_UPDATE, Variant::Soft, Role::Accent).on_press(move |_, window, cx| {
-            window.focus(&update.1, cx);
-            update.0.update(cx, |board, cx| board.views(|saved, _| saved.update_view(), cx))
-        }))
+        .children(update)
         .child(
             act("map-view-save-new", key::MAP_VIEW_SAVE_NEW, Variant::Ghost, Role::Neutral)
                 .on_press(move |_, window, cx| picker.update(cx, |picker, cx| picker.save_as(window, cx))),

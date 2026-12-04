@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use client::map::state::Pack;
 use gpui_kit::{
-    App, Div, SharedString, Stateful,
+    App, Div, SharedString, Stateful, Window,
     component::{h_flex, v_flex},
     prelude::*,
     px,
@@ -13,7 +13,7 @@ use i18n::{Arg, Key};
 use model::Map;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Dialog, badge, clipped, dialog, eyebrow, text},
+    widgets::{Dialog, Press, Size, Variant, badge, button, clipped, dialog, eyebrow, text},
 };
 
 use super::pack_badge;
@@ -31,8 +31,11 @@ const WIDTH: f32 = 440.;
 /// A line of a kind: whether it is new, its name and its count.
 type Row = (bool, SharedString, SharedString);
 
-/// DETAILS of `pack` over `map`, its lines made once.
-pub fn details(pack: Rc<Pack>, map: &Map, cx: &App) -> Dialog {
+/// What COMPARE ON MAP does.
+pub type OnCompare = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// DETAILS of `pack` over `map`, its lines made once; with `compare`, COMPARE ON MAP, which closes it first.
+pub fn details(pack: Rc<Pack>, map: &Map, compare: Option<OnCompare>, cx: &App) -> Dialog {
     let changes = pack.changes(map);
     let num = |count: usize| Arg::Num(count as f64);
     let pins = |count: usize| tf(cx, key::MAP_PACK_PINS, &[("count", num(count))]);
@@ -72,7 +75,7 @@ pub fn details(pack: Rc<Pack>, map: &Map, cx: &App) -> Dialog {
             .child(text(Text::Meta, about.author.clone(), cx).text_color(tk.color.text_3));
         let words = (!about.description.is_empty()).then(|| text(Text::Body, about.description.clone(), cx).text_color(tk.color.text_2));
         let kinds = kinds.iter().enumerate().map(|(at, (title, rows))| kind(at, *title, rows, cx));
-        let body = v_flex()
+        let list = v_flex()
             .id("pack-details")
             .max_h(px(480.))
             .overflow_y_scroll()
@@ -81,7 +84,16 @@ pub fn details(pack: Rc<Pack>, map: &Map, cx: &App) -> Dialog {
             .child(who)
             .children(words)
             .children(kinds);
-        card(t(cx, key::MAP_PACK_CHANGES), WIDTH, Some(handle), body, cx)
+        let compare = compare.clone().map(|compare| {
+            let close = handle.clone();
+            let press = button("pack-details-compare", t(cx, key::MAP_PACK_COMPARE), Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(move |_, window, cx| {
+                    close.close(window, cx);
+                    compare(window, cx);
+                });
+            h_flex().justify_end().px(tk.u(4.)).pb(tk.u(4.)).child(press)
+        });
+        card(t(cx, key::MAP_PACK_CHANGES), WIDTH, Some(handle), v_flex().child(list).children(compare), cx)
     })
 }
 
@@ -92,7 +104,7 @@ fn kind(at: usize, title: Key, rows: &[Row], cx: &App) -> Stateful<Div> {
         h_flex()
             .gap(tk.u(2.))
             .when(*new, |line| line.child(badge(t(cx, key::MAP_NEW), Role::Accent, cx)))
-            .child(clipped(("line", index), Text::Body, name.clone()).flex_1().min_w_0().text_color(tk.color.text_2))
+            .child(clipped(("line", index), Text::Name, name.clone()).flex_1().min_w_0().text_color(tk.color.text_2))
             .child(text(Text::Meta, count.clone(), cx).text_color(tk.color.text_3))
     });
     v_flex().id(("pack-details-kind", at)).gap(tk.u(1.5)).child(eyebrow(t(cx, title), cx)).children(lines)

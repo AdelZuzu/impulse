@@ -28,6 +28,7 @@ use rustc_hash::FxHashSet;
 pub use groups::{GroupEdit, Home};
 pub use listing::{Marks, Place};
 pub use media::{Attach, Target};
+pub use packs::{Changed, Compare};
 pub use teleport::Abilities;
 
 use listing::Scope;
@@ -113,6 +114,9 @@ pub struct Board {
     saves: bool,
     // A pack is on its way in.
     packing: bool,
+    // COMPARE ON MAP, and what WITH PACKS marks.
+    compare: Option<Compare>,
+    pub changed: Option<Rc<Changed>>,
     _fixes: Option<(Lease, Subscription)>,
 }
 
@@ -163,6 +167,8 @@ impl Board {
             every,
             saves,
             packing: false,
+            compare: None,
+            changed: None,
             _fixes: None,
         }
     }
@@ -219,7 +225,10 @@ impl Board {
             self.scope = None;
         }
         (self.id, self.locale, self.map, self.icons) = (Some(id), Some(locale), Load::Pending, None);
-        (self.selected, self.mark, self.settled) = (None, None, false);
+        (self.selected, self.mark, self.settled, self.compare) = (None, None, false, None);
+        if self.saved.original() {
+            self.saved_mut().set_original(false);
+        }
         self.watch(cx);
         cx.notify();
     }
@@ -264,7 +273,11 @@ impl Board {
     }
 
     /// The user's state of this map as another board changed it.
-    pub fn adopt(&mut self, saved: Rc<Saved>, cx: &mut Context<Self>) {
+    pub fn adopt(&mut self, mut saved: Rc<Saved>, cx: &mut Context<Self>) {
+        // ORIGINAL is the comparing board's alone.
+        if saved.original() {
+            Rc::make_mut(&mut saved).set_original(false);
+        }
         self.saved = saved;
         self.recount();
         self.want_icons(cx);
@@ -314,6 +327,8 @@ impl Board {
     fn recount(&mut self) {
         if let Load::Ready(map) = &self.map {
             self.layers = Rc::new(Layers::new(map, &self.saved));
+            let with_packs = self.compare == Some(Compare::WithPacks);
+            self.changed = with_packs.then(|| Rc::new(packs::changed(map, &self.saved, &self.layers)));
             self.rescope();
             self.match_marks();
         }
@@ -395,6 +410,9 @@ impl Board {
 
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.open = open;
+        if !open {
+            self.set_compare(None, cx);
+        }
         self.watch(cx);
     }
 

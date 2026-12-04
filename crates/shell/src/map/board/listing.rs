@@ -57,9 +57,9 @@ impl Board {
         self.set_query(String::new(), cx);
     }
 
-    /// FROM PACKS, which goes with its group however the group goes (a reload, another map).
+    /// FROM PACKS, which goes with its group however the group goes (a reload, another map); ORIGINAL sets it aside.
     pub fn packs_only(&self) -> bool {
-        self.packs_only && self.scope.is_some()
+        self.packs_only && self.scope.is_some() && !self.saved.original()
     }
 
     /// FROM PACKS or ALL in the open group's list.

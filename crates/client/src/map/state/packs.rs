@@ -8,7 +8,7 @@ use model::{Map, Ref};
 use rustc_hash::FxHashSet as HashSet;
 use serde::{Deserialize, Serialize};
 
-use super::{IconRef, Preset, Saved, stamp};
+use super::{IconRef, Preset, Saved, SavedView, stamp};
 use crate::{
     map::media,
     storage::{self, MapFiles},
@@ -33,6 +33,9 @@ pub struct Pack {
     pub(super) layer: Preset,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<String>,
+    /// The author's views, when shared.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) views: Vec<SavedView>,
     /// Removed here: a tombstone, for a later sync.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) deleted: bool,
@@ -71,6 +74,14 @@ pub struct Counts {
     pub groups: usize,
     pub pins: usize,
     pub hidden: usize,
+    pub views: usize,
+}
+
+/// What an export shares besides My map.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Share {
+    pub progress: bool,
+    pub views: bool,
 }
 
 /// My map as a pack, ready to be written.
@@ -140,6 +151,7 @@ impl Pack {
         unique(layer.groups.iter().map(|group| &*group.id))?;
         unique(layer.icons.iter().map(|icon| &*icon.id))?;
         unique(layer.pins.iter().map(|pin| &*pin.id))?;
+        unique(pack.views.iter().map(|view| view.id.as_str()))?;
         ensure!(layer.icons.iter().all(|icon| media::canonical(&icon.media, true)), "an icon of an odd name");
         for pin in &mut layer.pins {
             let placed = [pin.at.0, pin.at.1].into_iter().chain(pin.position.into_iter().flatten()).all(f64::is_finite);
@@ -151,7 +163,8 @@ impl Pack {
 
     pub fn counts(&self) -> Counts {
         let layer = &self.layer;
-        Counts { categories: layer.categories.len(), groups: layer.groups.len(), pins: layer.pins.len(), hidden: self.hidden.len() }
+        let (categories, groups, pins) = (layer.categories.len(), layer.groups.len(), layer.pins.len());
+        Counts { categories, groups, pins, hidden: self.hidden.len(), views: self.views.len() }
     }
 
     /// The files its pins and icons show, each once, icons marked.
@@ -212,8 +225,9 @@ impl Saved {
     }
 
     /// My map as a pack of `about`'s words, of `map` named `title`: the id of its last export, else a new one, one
-    /// revision on; its progress too when `progress`. A look at it: `reserve` takes the revision.
-    pub fn export(&self, map: &Ref, title: &str, about: About, progress: bool) -> Export {
+    /// revision on; its progress too when `progress`, the user's views when `views`. A look at it: `reserve` takes the
+    /// revision.
+    pub fn export(&self, map: &Ref, title: &str, about: About, Share { progress, views }: Share) -> Export {
         let last = self.exported();
         let id = last.map_or_else(storage::random_hex::<16>, |last| last.id.clone());
         let about = About { id, revision: last.map_or(1, |last| last.revision + 1), ..about };
@@ -230,7 +244,8 @@ impl Saved {
         };
         let on = |flags: &super::HashMap<String, super::Flag>| flags.iter().filter(|(_, flag)| flag.on).map(|(id, _)| id.clone()).collect();
         let hidden: Vec<String> = on(&self.progress.hidden);
-        let pack = Pack { about, map: map.to_string(), title: title.to_owned(), layer, hidden, ..Pack::default() };
+        let views = if views { self.views().iter().map(SavedView::shared).collect() } else { Vec::new() };
+        let pack = Pack { about, map: map.to_string(), title: title.to_owned(), layer, hidden, views, ..Pack::default() };
         let found = progress.then(|| {
             let mine: HashSet<&str> = self.my_pins().map(|pin| &*pin.id).collect();
             let pins = on(&self.progress.mine).into_iter().filter(|id: &String| mine.contains(id.as_str())).collect();
@@ -243,8 +258,8 @@ impl Saved {
     }
 
     /// `export`, whose revision is taken, written or not: two exports never share one.
-    pub fn reserve(&mut self, map: &Ref, title: &str, about: About, progress: bool) -> Export {
-        let export = self.export(map, title, about, progress);
+    pub fn reserve(&mut self, map: &Ref, title: &str, about: About, share: Share) -> Export {
+        let export = self.export(map, title, about, share);
         self.mine.get_mut().pack = Some(export.about.clone());
         export
     }
@@ -301,7 +316,11 @@ impl Saved {
         let about = About { id: kept.about.id.clone(), revision: kept.about.revision, ..About::default() };
         Pack { about, map: kept.map.clone(), updated: stamp(kept.updated), deleted: true, ..Pack::default() }.write(files)?;
         self.packs.remove(at);
-        self.view.get_mut().hidden_presets.remove(id);
+        let view = self.view.get_mut();
+        view.hidden_presets.remove(id);
+        if view.active.as_deref().and_then(super::pack_of) == Some(id) {
+            view.active = None;
+        }
         Ok(())
     }
 }

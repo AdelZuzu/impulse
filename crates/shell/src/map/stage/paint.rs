@@ -1,4 +1,4 @@
-//! Painting the map: tiles, regions, labels, pins, the user's own, the player.
+//! Painting the map: tiles, regions, labels, pins, the user's own, what the packs change while compared, the player.
 
 use std::{ops::RangeInclusive, rc::Rc, sync::Arc, time::Instant};
 
@@ -29,7 +29,7 @@ use super::{
 use crate::{
     Load,
     map::{
-        board::Marks,
+        board::{Changed, Marks},
         markers::{Look, Marker, SIZE, ink},
     },
     ui::{
@@ -60,6 +60,8 @@ struct Shot<'a> {
     selected: Option<usize>,
     mark: Option<Rc<str>>,
     look: &'a PaintLook,
+    // What the packs change, while WITH PACKS.
+    changed: Option<Rc<Changed>>,
 }
 
 impl Stage {
@@ -86,6 +88,7 @@ impl Stage {
                     selected: board.selected,
                     mark: board.mark.clone(),
                     look: paint_look,
+                    changed: board.changed.clone(),
                 },
             )
         };
@@ -218,6 +221,9 @@ impl Stage {
             }
             let (open, moving) = (shot.mark.as_deref(), self.moving(&camera));
             self.paint_marks(&shot.marks, open, moving.as_ref(), &camera, paint_look.palette, window, cx);
+            if let Some(changed) = &shot.changed {
+                self.paint_changes(&map, changed, &shot.marks, (open, moving.as_ref()), &camera, paint_look, window, cx);
+            }
             let pins =
                 markers.iter().filter(|marker| marker.count == 1).filter_map(|marker| Some((marker.at, map.pins[marker.pin].position?)));
             let marks = shot.marks.order(open).filter_map(|mark| Some((drawn_at(mark, moving.as_ref()), mark.position?)));

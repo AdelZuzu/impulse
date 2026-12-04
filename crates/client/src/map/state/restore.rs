@@ -37,9 +37,11 @@ record!(OwnCategory, OwnGroup, OwnIcon, UserPin);
 
 impl Saved {
     /// My map as `offer`, one of its own exports, holds it: its categories, groups, pins and hidden pins, the rest
-    /// deleted; My icons only added back, as an export leaves out those not worn. Found only added, when `progress`.
+    /// deleted; My icons and views only added back, as an export leaves out icons not worn and views unless asked.
+    /// Found only added, when `progress`.
     pub fn restore(&mut self, map: &Map, offer: &Offer, progress: bool) -> Result<()> {
-        let Pack { layer, hidden, .. } = Pack::parse(&offer.json)?;
+        let Pack { layer, hidden, views, .. } = Pack::parse(&offer.json)?;
+        self.add_views(views);
         let own: HashSet<String> = layer.pins.iter().map(|pin| pin.id.to_string()).collect();
         let mine = self.mine.get_mut();
         retire(&mut mine.categories, &layer.categories);

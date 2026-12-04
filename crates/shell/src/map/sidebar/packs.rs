@@ -1,19 +1,21 @@
-//! The sidebar's packs, under My map's pins: a row each with its switch, badge, name and what it adds and hides, open
-//! to its pins of no group, DETAILS… and REMOVE PACK.
+//! The sidebar's packs, under My map's pins: a row each with its switch, badge, name, what it adds and hides and how
+//! much of it is found, open to its pins of no group, DETAILS… and REMOVE PACK.
+
+use std::rc::Rc;
 
 use client::map::state::{Diff, UserPin};
-use gpui_kit::{AnyElement, Context, IntoElement, MouseButton, Window, component::h_flex, prelude::*};
+use gpui_kit::{AnyElement, App, Context, IntoElement, MouseButton, Window, component::h_flex, prelude::*};
 use tweak_ui::{
     Role, tokens,
     widgets::{Press, Size, Variant, button, checkbox, note},
 };
 
-use super::{Sidebar, changed, menu::Spot, section};
+use super::{Sidebar, changed, menu::Spot, note as count, section, tally};
 use crate::{
     Load,
     map::{
         board::{Board, Target},
-        packs::{details, pack_badge, say},
+        packs::{OnCompare, details, pack_badge, say},
     },
     ui::{
         dialog::show,
@@ -31,10 +33,13 @@ impl Sidebar {
             let switched = id.clone();
             let toggle = checkbox(("map-pack-check", index), pack.about.name.clone(), on, cx)
                 .on_press(cx.listener(move |sidebar, _, _, cx| sidebar.board.update(cx, |board, cx| board.toggle_pack(&switched, cx))));
-            // On, what it adds and hides: its count is what it adds.
-            let added = board.layers.packs.get(id.as_str()).map_or(0, |tally| tally.total);
+            // On, what it adds and hides, then how many of its pins are found: its count is what it adds.
+            let pins = board.layers.packs.get(id.as_str()).copied().unwrap_or_default();
             let hidden = board.layers.pack_hides.get(id.as_str()).copied().unwrap_or(0);
-            let note = changed(Diff { added, hidden }, cx);
+            let note = h_flex()
+                .gap(tokens(cx).u(2.))
+                .child(changed(Diff { added: pins.total, hidden }, cx))
+                .when(pins.found > 0, |row| row.child(count(tally(pins), cx)));
             let folded = id.clone();
             let header = section(
                 ("map-pack", index),
@@ -90,7 +95,11 @@ impl Sidebar {
     pub(super) fn show_details(&self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let board = self.board.read(cx);
         let (Load::Ready(map), Some(pack)) = (&board.map, board.saved.pack(id)) else { return };
-        let dialog = details(pack.clone(), map, cx);
+        let compare = board.can_compare(id).then(|| {
+            let board = self.board.downgrade();
+            Rc::new(move |_: &mut Window, cx: &mut App| _ = board.update(cx, |board, cx| board.start_compare(cx))) as OnCompare
+        });
+        let dialog = details(pack.clone(), map, compare, cx);
         show(dialog, window, cx);
     }
 

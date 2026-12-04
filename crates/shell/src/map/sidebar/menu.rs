@@ -57,6 +57,7 @@ enum Command {
     DeletePin(Rc<str>, String),
     TogglePack(String),
     Details(String),
+    Compare,
     RemovePack(String, String),
     Fold(bool),
 }
@@ -237,6 +238,7 @@ fn act(command: Command, board: &mut Board, cx: &mut Context<Board>) {
         Command::Copy(index) => board.clone_pin(index, cx),
         Command::Adopt(id) => board.adopt_mark(&id, cx),
         Command::TogglePack(id) => board.toggle_pack(&id, cx),
+        Command::Compare => board.start_compare(cx),
         // Dialogs and the sidebar's own: `Sidebar::run`.
         Command::NewGroup(_)
         | Command::NewCategory
@@ -322,6 +324,9 @@ fn offer_pack(id: &str, board: &Board, offer: &mut Offer, cx: &App) {
     let toggle = if board.saved.pack_on(id) { key::MAP_PACK_TURN_OFF } else { key::MAP_PACK_TURN_ON };
     offer.add(toggle, Command::TogglePack(id.to_owned()), cx);
     offer.add(key::MAP_PACK_DETAILS, Command::Details(id.to_owned()), cx);
+    if board.can_compare(id) {
+        offer.add(key::MAP_PACK_COMPARE, Command::Compare, cx);
+    }
     let remove = Command::RemovePack(id.to_owned(), pack.about.name.clone());
     offer.push(Item::new(t(cx, key::MAP_PACK_REMOVE_MENU)).danger().rule(), remove);
 }

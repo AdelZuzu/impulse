@@ -1,7 +1,7 @@
 //! VIEW's list: the built-in views with their counts, the user's with what each keeps, RENAME and DELETE under the one
-//! on, and SAVE CURRENT AS VIEW….
+//! on, each pack's on under its name, and SAVE CURRENT AS VIEW….
 
-use client::map::state::{Builtin, Current};
+use client::map::state::{Builtin, Current, SavedView};
 use gpui_kit::{
     App, Context, Div, ElementId, Entity, FocusHandle, IntoElement, Render, SharedString, Stateful, Window,
     base::Align,
@@ -36,6 +36,8 @@ pub struct ViewPicker {
 enum Pick {
     Builtin(Builtin),
     Own(usize),
+    /// The pack at its place in `packs`, and its view.
+    Pack(usize, usize),
 }
 
 impl ViewPicker {
@@ -75,6 +77,7 @@ impl ViewPicker {
                 |saved, layers| match pick {
                     Pick::Builtin(view) => saved.view_mut().apply(view, layers),
                     Pick::Own(at) => saved.apply_view(at),
+                    Pick::Pack(pack, at) => saved.apply_pack_view(pack, at),
                 },
                 cx,
             )
@@ -111,7 +114,7 @@ impl ViewPicker {
         let words = v_flex()
             .flex_1()
             .min_w_0()
-            .child(clipped((id.clone(), "name"), Text::Body, name.clone()))
+            .child(clipped((id.clone(), "name"), Text::Name, name.clone()))
             .children(about.map(|about| clipped((id.clone(), "about"), Text::Hint, about).text_color(tk.color.text_3)));
         list_option(id, name, here, cx)
             .min_h(px(30.))
@@ -131,28 +134,35 @@ impl Render for ViewPicker {
         let (tk, entering) = (tokens(cx), std::mem::take(&mut self.entering));
         let board = self.board.read(cx);
         let Load::Ready(map) = &board.map else { return div() };
-        let (current, tally) = (board.saved.current(map, &board.layers, board.teleports(map)), board.tally());
+        let (current, tally, saved) = (board.saved.current(map, &board.layers, board.teleports(map)), board.tally(), &board.saved);
+        let views = saved.views();
+        // The packs on with views, at their places in `packs`.
+        let packs: Vec<_> =
+            saved.packs().iter().enumerate().filter(|(_, pack)| saved.pack_on(&pack.about.id) && !pack.views().is_empty()).collect();
         let picked = match current {
             Current::Builtin(view) => Builtin::ALL.iter().position(|each| *each == view),
             Current::Own { at, .. } => Some(Builtin::ALL.len() + at),
+            Current::Pack { pack, at, .. } => {
+                let before: usize = packs.iter().take_while(|(index, _)| *index != pack).map(|(_, pack)| pack.views().len()).sum();
+                Some(Builtin::ALL.len() + views.len() + before + at)
+            }
             Current::Custom => None,
         };
-        let section = |name, cx: &App| eyebrow(t(cx, name), cx).px(tk.u(2.5)).pt(tk.u(2.)).pb(tk.u(1.)).into_any_element();
+        let section = |name, cx: &App| eyebrow(name, cx).px(tk.u(2.5)).pt(tk.u(2.)).pb(tk.u(1.)).into_any_element();
         let options = v_flex().id("map-view-options").max_h(px(360.)).overflow_y_scroll();
-        let mut list = ListBox::new(options, t(cx, key::MAP_VIEW), picked).in_pop(entering).child(section(key::MAP_BUILT_IN, cx));
+        let mut list = ListBox::new(options, t(cx, key::MAP_VIEW), picked).in_pop(entering).child(section(t(cx, key::MAP_BUILT_IN), cx));
         for (slot, view) in Builtin::ALL.into_iter().enumerate() {
             let here = current == Current::Builtin(view);
             list =
                 list.rows([self.option(("map-view-builtin", slot).into(), builtin(view, tally, cx), None, here, Pick::Builtin(view), cx)]);
         }
-        let views = board.saved.views();
         if !views.is_empty() {
-            list = list.child(section(key::MAP_MY_VIEWS, cx));
+            list = list.child(section(t(cx, key::MAP_MY_VIEWS), cx));
         }
+        let about = |view: &SavedView| Some(format!("{} · {}", groups(&view.filters, &board.layers, cx), found(&view.filters, cx)).into());
         for (at, view) in views.iter().enumerate() {
             let here = picked == Some(Builtin::ALL.len() + at);
-            let about = format!("{} · {}", groups(&view.filters, &board.layers, cx), found(&view.filters, cx)).into();
-            list = list.rows([self.option(("map-view-own", at).into(), view.name.clone().into(), Some(about), here, Pick::Own(at), cx)]);
+            list = list.rows([self.option(("map-view-own", at).into(), view.name.clone().into(), about(view), here, Pick::Own(at), cx)]);
             if here {
                 let rename = self.action("map-view-rename", t(cx, key::MAP_VIEW_RENAME), cx).on_press({
                     let id = view.id.clone();
@@ -164,6 +174,15 @@ impl Render for ViewPicker {
                         picker.close(window, cx);
                     }));
                 list = list.child(h_flex().px(tk.u(1.5)).gap(tk.u(1.)).child(rename).child(delete));
+            }
+        }
+        for (index, pack) in packs {
+            list = list.child(section(pack.about.name.clone().into(), cx));
+            for (at, view) in pack.views().iter().enumerate() {
+                let here = matches!(current, Current::Pack { pack, at: on, .. } if pack == index && on == at);
+                // Its id is its pack's key: unique across the packs.
+                let id = SharedString::from(view.id.clone()).into();
+                list = list.rows([self.option(id, view.name.clone().into(), about(view), here, Pick::Pack(index, at), cx)]);
             }
         }
         let save = menu_add("map-view-save", t(cx, key::MAP_VIEW_SAVE_CURRENT), cx)

@@ -55,6 +55,7 @@ pub use link::TitlePicker;
 pub use live::LiveMap;
 pub use maps::{Maps, MapsEvent, NewPin};
 use more::More;
+use packs::CompareBar;
 use panel::{linkable, linked, unlink};
 pub use panel::{map_panel, paneled};
 use sidebar::Sidebar;
@@ -84,6 +85,7 @@ pub struct MapView {
     sidebar: Entity<Sidebar>,
     card: Entity<Card>,
     reminder: Entity<Reminder>,
+    compare: Entity<CompareBar>,
     linker: Entity<TitlePicker>,
     sidebar_open: bool,
     // In a dock, whose frame closes it.
@@ -154,12 +156,13 @@ impl MapView {
         let sidebar = cx.new(|cx| Sidebar::new(maps.clone(), window, cx));
         let card = cx.new(|cx| Card::new(board.clone(), Media::Videos.dir(paths), paths.map_media(), window, cx));
         let reminder = cx.new(|cx| Reminder::new(board.clone(), focus.clone(), cx));
+        let compare = cx.new(|cx| CompareBar::new(board.clone(), focus.clone(), cx));
         let linker = cx.new(|cx| TitlePicker::new(maps.clone(), library.clone(), cx));
         // The camera lives with the stage.
         let camera = stage.downgrade();
         maps.update(cx, |maps, _| maps.set_camera(move |cx| camera.upgrade().and_then(|stage| stage.read(cx).view())));
         let library = library.clone();
-        Self { maps, library, board, stage, sidebar, card, reminder, linker, sidebar_open: true, docked: false, focus }
+        Self { maps, library, board, stage, sidebar, card, reminder, compare, linker, sidebar_open: true, docked: false, focus }
     }
 
     /// The LINK A MAP dialog; whoever draws the page draws it while it is open.
@@ -244,7 +247,7 @@ impl MapView {
             })
     }
 
-    /// Escape: the innermost open thing closes first, the map last.
+    /// Escape: the innermost open thing closes first, then COMPARE ON MAP, the map last.
     fn back(&mut self, _: &CloseMap, window: &mut Window, cx: &mut Context<Self>) {
         let closed =
             self.card.update(cx, |card, cx| card.close_top(window, cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
@@ -255,7 +258,11 @@ impl MapView {
         if self.board.update(cx, |board, cx| board.deselect(cx)) {
             self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
         } else if !self.sidebar.update(cx, |sidebar, cx| sidebar.back(window, cx)) {
-            cx.emit(MapEvent::Close);
+            if self.board.read(cx).compare().is_some() {
+                self.board.update(cx, |board, cx| board.set_compare(None, cx));
+            } else {
+                cx.emit(MapEvent::Close);
+            }
         }
     }
 
@@ -388,6 +395,7 @@ impl Render for MapView {
             .h_full()
             .child(self.stage.clone().cached(StyleRefinement::default().size_full()))
             .child(self.reminder.clone().cached(StyleRefinement::default().absolute().top(px(MARGIN)).left(px(MARGIN))))
+            .child(self.compare.clone().cached(StyleRefinement::default().absolute().top(px(MARGIN)).left_0().right_0()))
             .child(self.card.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()));
         // No fill: the modal's or the dock's pop is the surface.
         v_flex()
