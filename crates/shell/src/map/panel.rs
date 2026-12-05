@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use client::library::Game;
 use gpui_kit::{
-    App, ClickEvent, Div, Entity, IntoElement, ObjectFit, Role as Aria, SharedString, Window, component::h_flex, div, img, prelude::*, px,
+    App, ClickEvent, Div, Entity, IntoElement, ObjectFit, Role as Aria, SharedString, Window, component::h_flex, div, image_cache, img,
+    prelude::*, px, retain_all,
 };
 use tweak_ui::{
     Radius, Role, Text, tokens,
@@ -79,9 +80,11 @@ pub fn map_panel(view: &Entity<MapView>, game: &Arc<Game>, cx: &App) -> Div {
                     .bg(tk.color.sunken)
                     .cursor_pointer()
                     .child(grid(20., tk.color.stroke_1))
-                    // Out of the flow: an image in it takes its own height at the box's width.
+                    // Out of the flow: an image in it takes its own height at the box's width. Its own cache, freed
+                    // with the panel: `img`'s global one keeps every preview until quit.
                     .when_some(offer.thumbnail.clone(), |preview, url| {
-                        preview.child(img(url).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover))
+                        let cache = image_cache(retain_all(SharedString::from(url.clone()))).absolute().top_0().left_0().size_full();
+                        preview.child(cache.child(img(url).size_full().object_fit(ObjectFit::Cover)))
                     });
                 control(preview, Aria::Button, t(cx, key::MAP_OPEN), cx).on_press(opens(view)).into_any_element()
             }

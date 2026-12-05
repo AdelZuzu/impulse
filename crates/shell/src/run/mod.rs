@@ -1,6 +1,7 @@
 //! Running the open game's trainer: LAUNCH + ATTACH, the cheat values going to it, STOP, and what a run keeps.
 
 mod ask;
+mod clock;
 mod elevation;
 mod resume;
 mod tracker;
@@ -10,11 +11,7 @@ use crate::ui::{
     key,
     text::{app_text, text},
 };
-use std::{
-    mem,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{mem, sync::Arc, time::Instant};
 
 pub use ask::{Ask, Closed as AskClosed};
 use blocking::unblock;
@@ -24,6 +21,7 @@ use client::{
     run::{self, Stage},
     trainer::Step,
 };
+use clock::Clock;
 pub use elevation::{Elevation, Hosted, Pending};
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
@@ -88,9 +86,9 @@ enum Play {
         /// Its time and mods are kept.
         closed: bool,
         run: Run,
+        clock: Entity<Clock>,
         _hold: Hold,
         _events: Task<()>,
-        _clock: Task<()>,
     },
     /// The trainer is being taken down: a new run waits until it is gone.
     Stopping {
@@ -177,6 +175,13 @@ impl Runs {
     pub fn since(&self) -> Option<Instant> {
         match self.play {
             Play::Live { since, .. } => Some(since),
+            _ => None,
+        }
+    }
+
+    fn clock(&self) -> Option<&Entity<Clock>> {
+        match &self.play {
+            Play::Live { clock, .. } => Some(clock),
             _ => None,
         }
     }
@@ -412,26 +417,20 @@ impl Runs {
             watch(events).await;
             runs.update(cx, |runs, cx| runs.ended(cx)).ok();
         });
-        let clock = cx.spawn(async move |runs, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if runs.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        });
+        let since = Instant::now();
+        let clock = cx.new(|cx| Clock::new(since, cx));
         let (location, teleport) = self.trainers.read(cx).sheet(&game).map_or((false, false), |sheet| (sheet.location, sheet.teleport));
         let tracker = location.then(|| cx.new(|_| Tracker::new(session.clone())));
         self.trainers.update(cx, |trainers, cx| trainers.reset(&game, cx));
         self.play = Play::Live {
             game: game.clone(),
             process,
-            since: Instant::now(),
+            since,
             closed: false,
             run: Run { session, tracker, teleport },
+            clock,
             _hold: hold,
             _events: watcher,
-            _clock: clock,
         };
         if let Some(kept) = self.trainers.update(cx, |trainers, cx| trainers.run_opened(&game, cx)) {
             self.apply(&kept, cx);

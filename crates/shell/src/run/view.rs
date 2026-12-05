@@ -16,10 +16,10 @@ use gpui_kit::{
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, icon, keycap, panel, pressable, text},
+    widgets::{Press, Size, Variant, icon, keycap, panel, pressable, styled, text},
 };
 
-use super::{Ask, Runs, State};
+use super::{Ask, Runs, State, clock::print};
 use crate::{
     trainer::Trainers,
     ui::{
@@ -108,12 +108,9 @@ pub fn run_button(runs: &Entity<Runs>, ask: &Entity<Ask>, game: &Game, covered: 
 pub fn session_panel(runs: &Runs, trainers: &Trainers, game: &Game, strip: bool, scope: AnyElement, cx: &App) -> Div {
     let tk = tokens(cx);
     let running = matches!(runs.state(&game.id), State::Live);
+    let live = runs.clock().filter(|_| running);
     let last = trainers.game_profile(&game.id).last;
-    let (title, time) = match runs.since().filter(|_| running) {
-        Some(since) => (t(cx, key::RUN_SESSION), since.elapsed()),
-        None if last > 0 => (t(cx, key::RUN_LAST_SESSION), Duration::from_secs(last)),
-        None => (t(cx, key::RUN_SESSION), Duration::ZERO),
-    };
+    let title = t(cx, if live.is_none() && last > 0 { key::RUN_LAST_SESSION } else { key::RUN_SESSION });
     let sheet = trainers.sheet(&game.id);
     let total = sheet.map_or(game.mods as usize, |sheet| sheet.cheats.len());
     let active = match (running, sheet) {
@@ -125,7 +122,11 @@ pub fn session_panel(runs: &Runs, trainers: &Trainers, game: &Game, strip: bool,
         .child(text(Text::Code, active, cx).text_color(if running { tk.color.accent.ink } else { tk.color.text_4 }))
         .child(text(Text::Code, format!("/ {total}"), cx).text_color(tk.color.text_4));
     let clock = |role: Text| {
-        text(role, clock(time), cx).line_height(relative(1.15)).text_color(if running { tk.color.text_1 } else { tk.color.text_4 })
+        let face = styled(div(), role, tk).line_height(relative(1.15)).text_color(if running { tk.color.text_1 } else { tk.color.text_4 });
+        match live {
+            Some(clock) => face.child(clock.clone()),
+            None => face.child(print(Duration::from_secs(last))),
+        }
     };
     let box_el = panel(cx).flex().px(tk.u(4.));
     if strip {
@@ -160,12 +161,6 @@ pub fn run_note(runs: &Runs, game: &GameId, cx: &App) -> Div {
         State::Stopping => text(Text::Meta, t(cx, key::RUN_STOPPING), cx).text_color(tk.color.accent.ink),
         State::Idle | State::Live => text(Text::Meta, t(cx, key::RUN_IDLE), cx).text_color(tk.color.text_3),
     }
-}
-
-/// `01:02:03`.
-fn clock(time: Duration) -> String {
-    let secs = time.as_secs();
-    format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
 fn caption(label: SharedString, cx: &App) -> Div {

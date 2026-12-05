@@ -37,6 +37,7 @@ One entity per slice owns its state and emits events; views read it and send its
 - A caption is a catalog message (`t(cx, key::X)`), never a literal. A kept text follows a language change (`input`, `relabel`, or observe `Texts`). A new `Texts` in the same language reloads nothing: compare `content_locale` first.
 - A tour's target is a `ui::anchor` const; the view wraps it in the kit's `anchor` and names no tour. Its texts are `tour-{id}-{step}` keys in the steps' order.
 - Media loads through `client::media` or `img(url)` (`ui::art`'s http client, same cache). Logic without GPUI goes to `client`; app files are its `Stored<T>`.
+- Art of the open game (the banner, the map preview) sits under `image_cache(retain_all(id))` keyed by what it shows: `img`'s own cache keeps every picture decoded until quit.
 - Sources come only through the `Arc<Registry>`. `Cached(Some)` shows at once; `Fresh(Err)` never empties a copy (marks it `stale`); a failure shows as `why`, never its chain. Sources are asked in `content_locale(cx)`.
 - `Trainers` loads the open game's trainer only (the API cuts a client off after about ten trainer requests); a copy no longer in use goes at the next open or release; a language switch reloads the open one and outdates the rest. It never knows the run: a run holds its game's copy (`hold`), a newer copy waits until it drops.
 - `Library` owns the open game; react to `LibraryEvent`. Only the latest list lands (`listing::Library::land`); an open, a browse or a reload drops its task. A game not installed has no run, session panel or SESSION dock.
@@ -46,12 +47,13 @@ One entity per slice owns its state and emits events; views read it and send its
 - A capture's outcome goes to its asker. A capture hides its keys from every app and ends on its outcome, a click outside, the window going inactive, another game or the overlay opening. A held chord is never refused silently: `rebind` makes a `Conflict`, the popover answers it and gives the focus back.
 - Ctrl+K and F1 come through `Page`'s keystroke observer, not a binding; not over the game, the map, a dialog or a tour.
 - Every header control calls `occlude()`: GPUI picks the window control area by the first hitbox.
-- What repaints often is its own entity; never `cx.notify()` the page from a per-frame or per-record path. A list's rows are made on input, never in `render`.
+- What repaints often is its own entity; never `cx.notify()` the page from a per-frame or per-record path. A list's rows are made on input, never in `render`. Nothing on the page loops (`motion::cycle`) while a run lasts; the session's time is `run`'s `Clock`, never a notify of `Runs`.
 - Nothing reaches the account before the disclaimer's consent (`Registry::consent`). The sign-in password lives only in its field, emptied as the dialog closes. Only `http(s)` links open, anywhere.
 - Quit: the tray icon drops first (quitting skips drops), a live trainer stops, then quit on `Ended` or after 5 s. An update's `restart` is refused while `Runs::is_active`.
 
 ## Traps
 - `Page` is drawn cached: an entity it reads must be observed; a changed global reaches cached views only through `cx.refresh_windows()`.
+- A view's notify redraws every view above it, and a child view not drawn `cached` is made again with its parent. A cached view's box is the style given to `cached` alone: the sidebar and the HUD's MODS body are; the cheat list, sized by its rows, cannot be.
 - The cheat list's menu, flash and editor hold an index: `CheatList::drop_state` whenever the trainer or game changes. A capture targets a cheat by id.
 - `reload` (caches cleared) stops the run first.
 - The kit's `keycap` and `clipped` cut text only inside a parent with `min_w_0`.

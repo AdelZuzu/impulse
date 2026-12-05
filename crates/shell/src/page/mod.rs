@@ -12,13 +12,9 @@ mod update_notice;
 
 use std::sync::Arc;
 
-use client::{
-    Registry,
-    library::{Game, GameId},
-    storage::Paths,
-};
+use client::{Registry, library::Game, storage::Paths};
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, IntoElement, KeystrokeEvent, Modifiers, Render, ScrollHandle, Window,
+    AnyElement, App, Context, Div, Entity, IntoElement, KeystrokeEvent, Modifiers, Render, ScrollHandle, StyleRefinement, Window,
     component::{h_flex, scroll::ScrollableElement, v_flex},
     div,
     prelude::*,
@@ -41,13 +37,13 @@ use crate::{
     plugins::{Plugins, PluginsView},
     remote::{Remote, RemoteView, Serve},
     resources::{Resources, ResourcesEvent, ResourcesView},
-    run::{Ask, Elevation, Runs, session_panel},
+    run::{Ask, Elevation, RunEvent, Runs, session_panel},
     settings::{Folders, Looked, Panels, Settings, SettingsView, Tabs},
     setup::Setup,
     sounds::{Cues, SoundsView},
     sources::Sources,
     systray::TrayIcon,
-    trainer::Trainers,
+    trainer::{TrainerEvent, Trainers},
     update::{UpdatePanel, Updates},
 };
 use disclaimer::Disclaimer;
@@ -204,25 +200,28 @@ impl Page {
         let help = cx.new(|cx| Help::new(bridge, settings.clone(), window, cx));
         let marks = {
             let (trainers, runs) = (trainers.clone(), runs.clone());
-            move |game: &GameId, cx: &App| Marks {
-                favorite: trainers.read(cx).game_profile(game).favorite,
-                live: runs.read(cx).is_live(game),
-            }
-        };
-        let starred = {
-            let trainers = trainers.clone();
-            move |cx: &App| trainers.read(cx).favorites().cloned().collect()
+            move |cx: &App| Marks { favorites: trainers.read(cx).favorites().cloned().collect(), live: runs.read(cx).live().cloned() }
         };
         let touring = {
             let help = help.clone();
             move |cx: &App| help.read(cx).touring(cx)
         };
         let sidebar = cx.new(|cx| {
-            // What `marks`, `starred` and `touring` read.
-            cx.observe(&trainers, |_, _, cx| cx.notify()).detach();
-            cx.observe(&runs, |_, _, cx| cx.notify()).detach();
+            // What `marks` and `touring` read: a cheat's value or key leaves the list alone.
+            cx.subscribe(&trainers, |sidebar: &mut Sidebar, _, event: &TrainerEvent, cx| {
+                if matches!(event, TrainerEvent::Changed(_)) {
+                    sidebar.remark(cx);
+                }
+            })
+            .detach();
+            cx.subscribe(&runs, |sidebar: &mut Sidebar, _, event: &RunEvent, cx| {
+                if !matches!(event, RunEvent::Pressed(_)) {
+                    sidebar.remark(cx);
+                }
+            })
+            .detach();
             cx.observe(&help, |_, _, cx| cx.notify()).detach();
-            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, starred, touring, window, cx)
+            Sidebar::new(library.clone(), settings.clone(), picker.clone(), marks, touring, window, cx)
         });
         cx.subscribe_in(&update_notice, window, |page, _, _: &Settled, window, cx| {
             page.help.update(cx, |help, cx| help.onboard(window, cx));
@@ -434,7 +433,9 @@ impl Render for Page {
                     .flex_1()
                     .min_h_0()
                     .items_start()
-                    .child(self.sidebar.clone())
+                    .child(
+                        self.sidebar.clone().cached(StyleRefinement::default().w(px(self.sidebar.read(cx).width(cx))).h_full().flex_none()),
+                    )
                     .child(self.pane(window, cx))
                     // After the pane, whose hitboxes would cover it.
                     .children(sidebar_edge(&self.sidebar, cx))

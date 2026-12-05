@@ -2,12 +2,14 @@
 //! the docks' toggles between them, the docks with the slices' views in them, the settings' cog at the bottom right.
 
 mod gear;
+mod mods;
 mod pins;
 
 use client::{library::Game, storage::Paths};
 use gpui_kit::{
-    App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Hsla, IntoElement, KeyBinding, Pixels, Render, Size, Window, actions,
-    component::{h_flex, scroll::ScrollableElement, v_flex},
+    App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Hsla, IntoElement, KeyBinding, Pixels, Render, Size, StyleRefinement,
+    Window, actions,
+    component::{h_flex, v_flex},
     div, point,
     prelude::*,
     px, size,
@@ -18,6 +20,7 @@ use tweak_ui::{
 };
 
 use gear::Gear;
+use mods::Mods;
 
 use super::{
     Layer, Pressed, Slot,
@@ -139,6 +142,7 @@ pub struct Hud {
     maps: Entity<Maps>,
     map: Entity<MapView>,
     cheat_list: Entity<CheatList>,
+    mods: Entity<Mods>,
     docks: Entity<Docks>,
     minimap: Entity<Minimap>,
     // The HUD window over the game while Impulse is behind it.
@@ -266,6 +270,7 @@ impl Hud {
             hotkeys,
             maps,
             map,
+            mods: cx.new(|_| Mods(cheat_list.clone())),
             cheat_list,
             docks,
             minimap,
@@ -389,9 +394,7 @@ impl Render for Hud {
             .into_iter()
             .filter_map(|spec| {
                 let content = match (spec.id, game) {
-                    (MODS, Some(_)) => {
-                        div().id(MODS).size_full().p(tk.u(4.)).overflow_y_scrollbar().child(self.cheat_list.clone()).into_any_element()
-                    }
+                    (MODS, Some(_)) => self.mods.clone().cached(StyleRefinement::default().size_full()).into_any_element(),
                     (MODS, None) => div().p(tk.u(4.)).child(vacant(self.library.read(cx), cx)).into_any_element(),
                     (MAP, Some(_)) if mapped => self.map.clone().into_any_element(),
                     (MINIMAP, Some(_)) if minimapped && self.maps.read(cx).live_map().read(cx).ready(cx) => {

@@ -7,7 +7,7 @@ use client::{
 };
 use gpui_kit::{
     App, Context, Div, Entity, Hsla, IntoElement, ObjectFit, Render, ScrollHandle, SharedString, Stateful, Window, base::Align,
-    component::h_flex, div, img, linear_color_stop, linear_gradient, prelude::*, px,
+    component::h_flex, div, image_cache, img, linear_color_stop, linear_gradient, prelude::*, px, retain_all,
 };
 use i18n::{Arg, Key};
 use tweak_ui::{
@@ -281,10 +281,12 @@ pub fn banner(game: &Game, trainers: &Trainers, art_shown: bool, cx: &App) -> Di
             hero.when_some(game.hero.clone(), |hero, url| {
                 // Not every Steam app has hero art; the title thumbnail always exists.
                 let spare = game.thumbnail.clone();
-                hero.child(cover().child(art(url).with_fallback(move || match spare.clone() {
+                // A cache per game: `img`'s global one keeps every banner decoded until quit.
+                let cache = image_cache(retain_all(SharedString::from(game.id.to_string()))).size_full();
+                hero.child(cover().child(cache.child(art(url).with_fallback(move || match spare.clone() {
                     Some(url) => art(url).into_any_element(),
                     None => div().into_any_element(),
-                })))
+                }))))
             })
             .child(cover().bg(linear_gradient(
                 90.,

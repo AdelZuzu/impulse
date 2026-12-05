@@ -21,6 +21,11 @@ pub(super) fn text(
     cx: &mut App,
 ) {
     let line_height = style.height * 1.3;
+    // Culled before shaping, as most of a map's labels are off the view: no line is wider than an em per byte.
+    let reach = style.height * text.len() as f32;
+    if !window.content_mask().bounds.intersects(&Bounds::new(at - point(reach, line_height / 2.), size(reach * 2., line_height + px(1.)))) {
+        return;
+    }
     // GPUI keeps shapes between frames, and a shape does not hold its color: the shadow's costs a lookup.
     let shape = |color: Hsla, window: &mut Window| {
         let run = TextRun { len: text.len(), font: look.font.clone(), color, background_color: None, underline: None, strikethrough: None };

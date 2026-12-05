@@ -2,6 +2,7 @@
 //! notice before there is a game. Its edge sizes it: free, a rail of thumbnails, or hidden.
 
 use std::{
+    collections::HashSet,
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -18,9 +19,7 @@ use gpui_kit::{
     px,
 };
 use tweak_ui::{
-    Radius, Role, Text,
-    motion::cycle,
-    tokens,
+    Radius, Role, Text, tokens,
     widgets::{
         Edge, Press, Side, Size, Span, Variant, WithTip, anchor, bar, clipped, control, eyebrow, grip, icon, list_row, panel, pressable,
         text, text_field, tip,
@@ -52,15 +51,23 @@ const BARE: Span = Span { stops: &[0.], ..SPAN };
 /// A drag moves the edge on every pointer move: the width is written once it rests.
 const SETTLE: Duration = Duration::from_millis(300);
 
-/// What other slices mark on a game's row.
+/// What other slices mark on the rows.
+#[derive(Default, PartialEq)]
 pub struct Marks {
-    pub favorite: bool,
-    pub live: bool,
+    /// The starred games, installed or not.
+    pub favorites: HashSet<GameId>,
+    pub live: Option<GameId>,
 }
 
-type MarksOf = Box<dyn Fn(&GameId, &App) -> Marks>;
-type Starred = Box<dyn Fn(&App) -> Vec<GameId>>;
+type MarksOf = Box<dyn Fn(&App) -> Marks>;
 type Touring = Box<dyn Fn(&App) -> bool>;
+
+/// A row as made on input; its number is its place across both sections, before any filter.
+enum Entry {
+    Game(Arc<Game>),
+    /// An index into `away`.
+    Away(usize),
+}
 
 /// A starred catalog game not installed.
 struct Away {
@@ -85,15 +92,17 @@ pub struct Sidebar {
     settings: Entity<Settings>,
     picker: Entity<GamePicker>,
     filter: Entity<InputState>,
-    marks: MarksOf,
-    /// The starred games, installed or not.
-    starred: Starred,
+    marks_of: MarksOf,
+    /// What `marks_of` gave last: the rows are made again only when it changes.
+    marks: Marks,
     /// A tour runs: it shows the list open and leaves the user's width as it was.
     touring: Touring,
     /// The starred games the list does not hold, by name; made again only when they or the catalog change.
     away: Vec<Away>,
     /// What `away` was made of: the catalog and the ids, sorted.
     away_of: (Weak<Vec<model::Game>>, Vec<GameId>),
+    /// Favorites (those not installed after them), then the rest.
+    sections: [Vec<Entry>; 2],
     /// As the user dragged it; the prefs keep it once it rests.
     width: f32,
     /// A width the prefs do not have yet.
@@ -102,18 +111,21 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    #[expect(clippy::too_many_arguments, reason = "the slices the list reads, over the window")]
+    /// Whoever owns what `marks` reads calls `remark` when it may have changed.
     pub fn new(
         library: Entity<Library>,
         settings: Entity<Settings>,
         picker: Entity<GamePicker>,
-        marks: impl Fn(&GameId, &App) -> Marks + 'static,
-        starred: impl Fn(&App) -> Vec<GameId> + 'static,
+        marks: impl Fn(&App) -> Marks + 'static,
         touring: impl Fn(&App) -> bool + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&library, |_, _, cx| cx.notify()).detach();
+        cx.observe(&library, |sidebar, _, cx| {
+            sidebar.relist(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let (filter, typed) = filter_input(key::LIBRARY_FILTER, window, cx);
         typed.detach();
@@ -123,19 +135,53 @@ impl Sidebar {
             async {}
         })
         .detach();
-        Self {
+        let mut sidebar = Self {
             library,
             settings,
             picker,
             filter,
-            marks: Box::new(marks),
-            starred: Box::new(starred),
+            marks: marks(cx),
+            marks_of: Box::new(marks),
             touring: Box::new(touring),
             away: Vec::new(),
             away_of: (Weak::new(), Vec::new()),
+            sections: Default::default(),
             width,
             unsaved: false,
             _save: Task::ready(()),
+        };
+        sidebar.relist(cx);
+        sidebar
+    }
+
+    /// Takes the marks again: new favorites make the rows again, any change redraws them.
+    pub fn remark(&mut self, cx: &mut Context<Self>) {
+        let marks = (self.marks_of)(cx);
+        if marks == self.marks {
+            return;
+        }
+        let relist = marks.favorites != self.marks.favorites;
+        self.marks = marks;
+        if relist {
+            self.relist(cx);
+        }
+        cx.notify();
+    }
+
+    fn relist(&mut self, cx: &App) {
+        self.refresh_away(cx);
+        let favorites = &self.marks.favorites;
+        let games = self.library.read(cx).games().iter().map(|game| Entry::Game(game.clone()));
+        let (mut starred, rest): (Vec<_>, Vec<_>) =
+            games.partition(|entry| matches!(entry, Entry::Game(game) if favorites.contains(&game.id)));
+        starred.extend((0..self.away.len()).map(Entry::Away));
+        self.sections = [starred, rest];
+    }
+
+    fn search<'a>(&'a self, entry: &'a Entry) -> &'a str {
+        match entry {
+            Entry::Game(game) => &game.search,
+            Entry::Away(at) => &self.away[*at].search,
         }
     }
 
@@ -190,7 +236,7 @@ impl Sidebar {
             Load::Ready(list) => Arc::downgrade(&list.catalog),
             _ => Weak::new(),
         };
-        let mut ids: Vec<GameId> = (self.starred)(cx).into_iter().filter(|id| library.game(id).is_none()).collect();
+        let mut ids: Vec<GameId> = self.marks.favorites.iter().filter(|id| library.game(id).is_none()).cloned().collect();
         ids.sort();
         if catalog.ptr_eq(&self.away_of.0) && ids == self.away_of.1 {
             return;
@@ -210,7 +256,7 @@ impl Sidebar {
         self.away_of = (catalog, ids);
     }
 
-    fn game_row(&self, number: usize, game: &Game, rail: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn game_row(&self, number: usize, game: &Game, rail: bool, cx: &mut Context<Self>) -> AnyElement {
         let warn = tokens(cx).color.warning.ink;
         let (id, name) = (game.id.clone(), SharedString::from(&game.name));
         let row = self
@@ -219,7 +265,7 @@ impl Sidebar {
         if rail {
             return row.tip(tip(name).side(Side::Right)).into_any_element();
         }
-        row.when((self.marks)(&game.id, cx).live, |row| row.child(live_label(window, cx)))
+        row.when(self.marks.live.as_ref() == Some(&game.id), |row| row.child(live_label(cx)))
             .when(game.support == Support::UpdatePending, |row| row.child(icon(Icon::Warn.path(), 14., warn)))
             .into_any_element()
     }
@@ -323,7 +369,7 @@ impl Sidebar {
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shape = self.shape(cx);
         if shape == Shape::Hidden {
             return div().into_any_element();
@@ -331,35 +377,27 @@ impl Render for Sidebar {
         let rail = shape == Shape::Rail;
         // The rail has no filter: what was typed waits for the list's return.
         let query = if rail { String::new() } else { self.filter.read(cx).value().to_lowercase() };
-        let games = self.library.read(cx).games().to_vec();
-        let (starred, rest): (Vec<_>, Vec<_>) = games.iter().partition(|game| (self.marks)(&game.id, cx).favorite);
-        self.refresh_away(cx);
-        let away = &self.away;
-        let sectioned = !starred.is_empty() || !away.is_empty();
-        let mut number = 0;
+        let count = self.library.read(cx).games().len();
+        let sectioned = !self.sections[0].is_empty();
+        let mut first = 1;
         let mut rows = Vec::new();
-        for (title, section, away) in [(t(cx, key::LIBRARY_FAVORITES), starred, &away[..]), (t(cx, key::LIBRARY_GAMES), rest, &[])] {
-            // Numbers follow the order and stay through the filter.
-            let mut next = || {
-                number += 1;
-                number
-            };
-            let shown: Vec<_> = section.into_iter().map(|game| (next(), game)).collect();
-            let away: Vec<_> = away.iter().map(|away| (next(), away)).collect();
-            let shown: Vec<_> = shown.into_iter().filter(|(_, game)| game.search.contains(&query)).collect();
-            let away: Vec<_> = away.into_iter().filter(|(_, away)| away.search.contains(&query)).collect();
-            let count = shown.len() + away.len();
-            if rail && !rows.is_empty() && count > 0 {
+        for (title, at) in [(t(cx, key::LIBRARY_FAVORITES), 0), (t(cx, key::LIBRARY_GAMES), 1)] {
+            let section = &self.sections[at];
+            let shown: Vec<_> = (first..).zip(section).filter(|(_, entry)| self.search(entry).contains(&query)).collect();
+            first += section.len();
+            if rail && !rows.is_empty() && !shown.is_empty() {
                 let tk = tokens(cx);
                 rows.push(div().flex_none().w(px(CELL)).my(tk.u(1.5)).border_t_1().border_color(tk.color.stroke_1).into_any_element());
-            } else if !rail && sectioned && count > 0 {
-                rows.push(section_title(title, count, cx).into_any_element());
+            } else if !rail && sectioned && !shown.is_empty() {
+                rows.push(section_title(title, shown.len(), cx).into_any_element());
             }
-            rows.extend(shown.into_iter().map(|(number, game)| self.game_row(number, game, rail, window, cx)));
-            rows.extend(away.into_iter().map(|(number, away)| self.away_row(number, away, rail, cx)));
+            rows.extend(shown.into_iter().map(|(number, entry)| match entry {
+                Entry::Game(game) => self.game_row(number, game, rail, cx),
+                Entry::Away(at) => self.away_row(number, &self.away[*at], rail, cx),
+            }));
         }
         let tk = tokens(cx);
-        if rows.is_empty() && !games.is_empty() {
+        if rows.is_empty() && self.sections.iter().any(|section| !section.is_empty()) {
             rows.push(
                 text(Text::Meta, t(cx, key::LIBRARY_NO_MATCH), cx)
                     .px(tk.u(2.))
@@ -379,7 +417,7 @@ impl Render for Sidebar {
             .w(px(width))
             .flex_none()
             .h_full()
-            .when(!rail, |bar| bar.child(self.head(games.len(), cx)))
+            .when(!rail, |bar| bar.child(self.head(count, cx)))
             .child(list)
             .child(self.add(rail, cx))
             .into_any_element()
@@ -411,10 +449,9 @@ fn thumb(url: Option<String>, faint: bool, side: f32, cx: &App) -> Div {
         .when_some(url, |lead, url| lead.child(img(url).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(faint)))
 }
 
-/// Blinks while motion is full: the kit's loop is still at a lower level or under the system's reduced motion.
-fn live_label(window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let dim = cycle("live", Duration::from_millis(1200), window, cx).is_some_and(|at| at >= 0.5);
-    text(Text::Tag, t(cx, key::LIBRARY_LIVE), cx).text_color(tokens(cx).color.accent.ink).opacity(if dim { 0.35 } else { 1. })
+// Still: a loop would redraw the page every frame of a run.
+fn live_label(cx: &App) -> impl IntoElement {
+    text(Text::Tag, t(cx, key::LIBRARY_LIVE), cx).text_color(tokens(cx).color.accent.ink)
 }
 
 fn section_title(title: SharedString, count: usize, cx: &App) -> impl IntoElement {
